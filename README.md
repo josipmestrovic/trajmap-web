@@ -28,6 +28,8 @@ python -m app.worker
 
 Without the worker, jobs stay queued. The app is at http://127.0.0.1:5000.
 
+The app creates the data/ folder (database, uploads, generated sample matrix) on first run; it is gitignored and never committed.
+
 ## Tests
 
 ```powershell
