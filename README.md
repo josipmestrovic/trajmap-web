@@ -34,5 +34,7 @@ The app creates the data/ folder (database, uploads, generated sample matrix) on
 
 ```powershell
 pip install -r requirements-dev.txt
-pytest
+python -m pytest
 ```
+
+GitHub Actions runs these same tests on every push to main and on every pull request. A red check does not block main.
