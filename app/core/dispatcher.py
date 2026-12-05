@@ -122,7 +122,7 @@ def _handle_shift2graph(params: dict, session_id: str, job_id: str) -> dict:
         title=params.get("title", ""),
         label=params.get("label", ""),
         y_min=float(params.get("y_min", 0.0)),
-        y_max=float(params.get("y_max", 5.0)),
+        y_max=float(params["y_max"]) if "y_max" in params else None,
         y_step=float(params.get("y_step", 1.0)),
         y_tick=float(params.get("y_tick", 0.1)),
         x_min=float(params.get("x_min", 0.0)),

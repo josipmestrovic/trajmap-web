@@ -15,7 +15,7 @@ import matplotlib.colors as mcolors
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-from matplotlib.ticker import MultipleLocator
+from matplotlib.ticker import AutoMinorLocator, MaxNLocator, MultipleLocator
 
 from .errors import TrajMapError
 
@@ -184,7 +184,7 @@ def shift2graph(
     label: str,
     *,
     y_min: float = 0.0,
-    y_max: float = 5.0,
+    y_max: float | None = None,
     y_step: float = 1.0,
     y_tick: float = 0.1,
     x_min: float = 0.0,
@@ -195,7 +195,11 @@ def shift2graph(
     color: str = "black",
     dpi: int = 300,
 ) -> dict:
-    """Draw a shift graph (raw series plus a rolling average)."""
+    """Draw a shift graph (raw series plus a rolling average).
+
+    An omitted upper limit starts at 5 Å and expands to fit larger shifts.
+    An explicitly supplied upper limit remains fixed.
+    """
     from .. import config  # local import to avoid a cycle when the package loads
 
     if color not in config.ALLOWED_GRAPH_COLORS:
@@ -208,22 +212,47 @@ def shift2graph(
         )
     if y_step <= 0 or x_step <= 0:
         raise TrajMapError("y_step and x_step must be positive.")
+    auto_y_max = y_max is None
+    if y_max is None:
+        y_max = 5.0
     if y_min >= y_max:
         raise TrajMapError("y_min must be less than y_max.")
 
     values = shift_data["shift"].astype("float64")
     rolling = values.rolling(roll_avg).mean()
+    expanded_ticks = None
+    if auto_y_max:
+        # A rolling mean cannot exceed the largest finite raw shift.
+        finite = values[np.isfinite(values)]
+        if not finite.empty and finite.max() > y_max:
+            peak = float(finite.max())
+            span = peak - y_min
+            padded_top = peak + max(y_step / 2, span * 0.1)
+            if (padded_top - y_min) / y_step > 100:
+                # Keep the number of tick artists bounded for large ranges.
+                ticks = MaxNLocator(nbins=10).tick_values(y_min, padded_top)
+                expanded_ticks = ticks[ticks >= y_min]
+            else:
+                steps = int(np.ceil((padded_top - y_min) / y_step))
+                expanded_ticks = y_min + np.arange(steps + 1) * y_step
+            y_max = float(expanded_ticks[-1])
 
     fig, ax = plt.subplots()
     try:
         ax.plot(shift_data["frame"], values, linewidth=0.3, color=color, label=label)
-        ax.plot(shift_data["frame"], rolling, linewidth=1, color=color)
+        ax.plot(shift_data["frame"], rolling, linewidth=1, color=color, label="Rolling average")
         ax.legend(loc="upper left", fancybox=True, shadow=True, prop={"size": 7.5})
         ax.set_xlim(x_min, x_max)
-        ax.set_ylim(y_min, y_max)  # proposal: y_max does set the top of the axis
+        ax.set_ylim(y_min, y_max)
         ax.set_xticks(np.arange(x_min, x_max + x_step, step=x_step))
-        ax.set_yticks(np.arange(y_min, y_max, step=y_step))
-        ax.yaxis.set_minor_locator(MultipleLocator(y_tick))
+        if expanded_ticks is None:
+            ax.set_yticks(np.arange(y_min, y_max, step=y_step))
+        else:
+            ax.set_yticks(expanded_ticks)
+        if expanded_ticks is not None and 0 < y_tick < (y_max - y_min) / 100:
+            ax.yaxis.set_minor_locator(AutoMinorLocator())
+        else:
+            ax.yaxis.set_minor_locator(MultipleLocator(y_tick))
         ax.xaxis.set_minor_locator(MultipleLocator(x_tick))
         ax.set_title(title)
         ax.set_xlabel("Frame")
