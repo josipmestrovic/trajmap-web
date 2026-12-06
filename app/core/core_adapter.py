@@ -1,5 +1,5 @@
-"""Call Matej Kožić's preprocessing function. The import is lazy so the app
-and the tests start without mdtraj."""
+"""Call Matej Kožić's preprocessing and map functions. The import is lazy so
+the app and the tests start without mdtraj."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ import os
 import sys
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 from .errors import TrajMapError
@@ -88,3 +89,92 @@ def preprocess(topology, trajectory, stride, molecule, out_csv, workdir) -> dict
         "n_frames": n_frames,
         "molecule": molecule_name,
     }
+
+
+def _whole_number(value, label: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise TrajMapError(f"{label} must be a whole number.")
+    return value
+
+
+def render_map(
+    matrix,
+    out_png,
+    title,
+    *,
+    x_major,
+    x_minor,
+    y_major,
+    y_minor,
+    vmin,
+    vmax,
+    cmap,
+    aspect,
+) -> dict:
+    """Draw a trajectory map with TM_CORE.matrix2map.
+
+    csv2matrix has already dropped the empty reference frame. This puts that
+    column back so the core's own axis numbers stay in place. The core then
+    pads one extra row and column.
+    """
+    for value, label in (
+        (x_major, "x_major"),
+        (x_minor, "x_minor"),
+        (y_major, "y_major"),
+        (y_minor, "y_minor"),
+    ):
+        if _whole_number(value, label) <= 0:
+            raise TrajMapError(f"{label} must be greater than 0.")
+    if not isinstance(vmin, (int, float)) or isinstance(vmin, bool):
+        raise TrajMapError("vmin must be a number.")
+    if not isinstance(vmax, (int, float)) or isinstance(vmax, bool):
+        raise TrajMapError("vmax must be a number.")
+    if float(vmin) >= float(vmax):
+        raise TrajMapError("vmin must be less than vmax.")
+    cmap_code = _whole_number(cmap, "cmap")
+    if cmap_code not in range(6):
+        raise TrajMapError("cmap must be a whole number from 0 to 5.")
+    aspect_code = _whole_number(aspect, "aspect")
+    if aspect_code not in (0, 1):
+        raise TrajMapError("aspect must be 0 (auto) or 1 (square pixels).")
+
+    values = np.asarray(matrix, dtype=float)
+    if values.ndim != 2 or values.shape[0] == 0 or values.shape[1] == 0:
+        raise TrajMapError("The CSV matrix has no data.")
+    n_residues, n_frames = values.shape
+    reference = np.full((n_residues, 1), np.nan)
+    drawing = np.hstack((reference, values))
+    core_cmap = "Greys" if cmap_code == 5 else cmap_code
+    params = [
+        x_major,
+        x_minor,
+        y_major,
+        y_minor,
+        float(vmin),
+        float(vmax),
+        int(n_residues),
+        core_cmap,
+        aspect_code,
+    ]
+
+    out_png_path = Path(out_png).resolve()
+    core = _load_core()
+    import matplotlib.pyplot as plt
+
+    plt.close("all")
+    try:
+        try:
+            with open(os.devnull, "w", encoding="utf-8") as sink, contextlib.redirect_stdout(sink):
+                core.matrix2map(drawing, str(out_png_path), "" if title is None else str(title), params)
+        except (ValueError, TypeError, ZeroDivisionError, OSError, KeyError) as exc:
+            message = str(exc).strip() or "Could not draw the trajectory map."
+            if isinstance(exc, OSError):
+                message = "Could not draw the trajectory map."
+            raise TrajMapError(message) from exc
+    finally:
+        plt.close("all")
+
+    if not out_png_path.is_file():
+        raise TrajMapError("Could not draw the trajectory map.")
+
+    return {"n_residues": int(n_residues), "n_frames": int(n_frames)}

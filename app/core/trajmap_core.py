@@ -1,8 +1,9 @@
 """Local matrix and plot functions.
 
 Preprocessing goes through app/core/core_adapter.py into
-vendor/trajmap/TM_CORE.traj2pdb2csv. This module still draws the map, the
-shift graph, the average, and the difference.
+vendor/trajmap/TM_CORE.traj2pdb2csv. The trajectory map goes through the same
+adapter into TM_CORE.matrix2map. This module still draws the shift graph, the
+average, and the difference.
 """
 
 from __future__ import annotations
@@ -14,7 +15,6 @@ import matplotlib
 
 matplotlib.use("Agg")  # before pyplot is imported, so drawing does not need a display
 
-import matplotlib.colors as mcolors
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
@@ -23,36 +23,6 @@ from matplotlib.ticker import MultipleLocator
 from .errors import TrajMapError
 
 logger = logging.getLogger("trajmap")
-
-
-# ---------------------------------------------------------------------------
-# Colormaps. turbo (6) and the joke map (666) are left out.
-# ---------------------------------------------------------------------------
-
-def _build_capped(base_name: str, low_color: str, high_color: str):
-    base = matplotlib.colormaps[base_name].resampled(256)
-    colors = base(np.linspace(0, 1, 256))
-    colors[250:] = mcolors.to_rgba(high_color)
-    colors[:5] = mcolors.to_rgba(low_color)
-    return mcolors.LinearSegmentedColormap.from_list(f"{base_name}_capped", colors)
-
-
-_CMAP_REGISTRY = {
-    0: "magma",
-    1: "seismic",
-    2: _build_capped("viridis", "blue", "red"),
-    3: _build_capped("seismic", "cyan", "fuchsia"),
-    4: matplotlib.colormaps["viridis"].resampled(8),
-    5: "Greys",
-}
-
-
-def _resolve_cmap(cmap_code: int):
-    if cmap_code not in _CMAP_REGISTRY:
-        raise TrajMapError(
-            f"Unknown or disallowed cmap code: {cmap_code}. Allowed: 0-5."
-        )
-    return _CMAP_REGISTRY[cmap_code]
 
 
 # ---------------------------------------------------------------------------
@@ -77,9 +47,9 @@ def csv2matrix(csv_path: str) -> pd.DataFrame:
             f"The CSV has non-numeric values in columns: {non_numeric}"
         )
 
-    # Matej's reference frame 1. After this drop, web frame 0 is his frame 2:
-    # the web counts from 0 and TM_CORE from 1. Numbering is aligned when the
-    # map moves onto TM_CORE.
+    # Matej's reference frame 1 is dropped on read. render_map puts that column
+    # back before TM_CORE draws, so the picture still counts from his numbers.
+    # Inside this module, row 0 is residue 1 and column 0 is frame 2.
     if matrix.iloc[:, 0].isna().all():
         matrix = matrix.iloc[:, 1:]
         if matrix.shape[0] == 0 or matrix.shape[1] == 0:
@@ -94,62 +64,6 @@ def csv2matrix(csv_path: str) -> pd.DataFrame:
         )
 
     return matrix
-
-
-# ---------------------------------------------------------------------------
-# matrix2map
-# ---------------------------------------------------------------------------
-
-def matrix2map(
-    matrix: pd.DataFrame,
-    output_path: str,
-    title: str,
-    *,
-    x_major: int = 25,
-    x_minor: int = 5,
-    y_major: int = 20,
-    y_minor: int = 5,
-    vmin: float = 0.0,
-    vmax: float = 7.0,
-    cmap: int = 0,
-    aspect: int = 0,
-    dpi: int = 300,
-) -> dict:
-    """Draw a trajectory map (displacement heatmap) and save the image."""
-    if x_major <= 0 or y_major <= 0:
-        raise TrajMapError("x_major and y_major must be positive numbers.")
-    if vmin >= vmax:
-        raise TrajMapError("vmin must be less than vmax.")
-    if aspect not in (0, 1):
-        raise TrajMapError("aspect must be 0 (auto) or 1 (square pixels).")
-
-    resolved_cmap = _resolve_cmap(cmap)
-    n_residues, n_frames = matrix.shape
-
-    fig, ax = plt.subplots()
-    try:
-        arr = np.array(matrix)
-        ax.imshow(
-            arr,
-            cmap=resolved_cmap,
-            vmin=vmin,
-            vmax=vmax,
-            aspect=("auto" if aspect == 0 else "equal"),
-        )
-        ax.invert_yaxis()
-        ax.set_title(f"TrajMap {title}")
-        ax.set_xticks(np.arange(0, n_frames + 1, step=x_major))
-        ax.set_yticks(np.arange(0, n_residues, step=y_major))
-        ax.yaxis.set_minor_locator(MultipleLocator(y_minor))
-        ax.xaxis.set_minor_locator(MultipleLocator(x_minor))
-        ax.set_ylabel("Residue")
-        ax.set_xlabel("Frame")
-        fig.colorbar(ax.images[0], ax=ax, label="Shift / Å", fraction=0.029, pad=0.028)
-        fig.savefig(output_path, dpi=dpi, bbox_inches="tight")
-    finally:
-        plt.close(fig)
-
-    return {"output_path": output_path, "n_residues": n_residues, "n_frames": n_frames}
 
 
 # ---------------------------------------------------------------------------

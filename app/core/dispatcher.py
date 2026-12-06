@@ -1,6 +1,7 @@
 """Dispatcher: turns {function, params} from the web into function calls and
 resolves every path inside the session directory. Preprocessing calls Matej
-Kožić's traj2pdb2csv. Matrix and plot jobs stay in trajmap_core."""
+Kožić's traj2pdb2csv, and the trajectory map calls his matrix2map. Shift,
+average, and difference stay in trajmap_core."""
 
 from __future__ import annotations
 
@@ -9,7 +10,7 @@ from typing import Callable
 import pandas as pd
 
 from . import trajmap_core as core
-from .core_adapter import preprocess
+from .core_adapter import preprocess, render_map
 from .errors import TrajMapError
 from .. import sessions
 
@@ -79,24 +80,33 @@ def _handle_validate_csv(params: dict, session_id: str, job_id: str) -> dict:
     }
 
 
+def _map_number(params: dict, name: str, default, caster):
+    try:
+        return caster(params.get(name, default))
+    except (TypeError, ValueError) as exc:
+        raise TrajMapError(f"{name} must be a number.") from exc
+
+
 def _handle_matrix2map(params: dict, session_id: str, job_id: str) -> dict:
-    csv_path = _in_path(session_id, params["csv_path"])
+    try:
+        csv_path = _in_path(session_id, params["csv_path"])
+    except KeyError as exc:
+        raise TrajMapError("csv_path is required.") from exc
     matrix = core.csv2matrix(csv_path)
     output_path = _out_path(session_id, job_id, "map.png")
 
-    meta = core.matrix2map(
+    meta = render_map(
         matrix,
         output_path,
         params.get("title", ""),
-        x_major=int(params.get("x_major", 25)),
-        x_minor=int(params.get("x_minor", 5)),
-        y_major=int(params.get("y_major", 20)),
-        y_minor=int(params.get("y_minor", 5)),
-        vmin=float(params.get("vmin", 0.0)),
-        vmax=float(params.get("vmax", 7.0)),
-        cmap=int(params.get("cmap", 0)),
-        aspect=int(params.get("aspect", 0)),
-        dpi=int(params.get("dpi", 300)),
+        x_major=_map_number(params, "x_major", 25, int),
+        x_minor=_map_number(params, "x_minor", 5, int),
+        y_major=_map_number(params, "y_major", 20, int),
+        y_minor=_map_number(params, "y_minor", 5, int),
+        vmin=_map_number(params, "vmin", 0.0, float),
+        vmax=_map_number(params, "vmax", 7.0, float),
+        cmap=_map_number(params, "cmap", 0, int),
+        aspect=_map_number(params, "aspect", 0, int),
     )
     return {"outputs": ["map.png"], "metadata": meta}
 

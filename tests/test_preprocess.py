@@ -277,7 +277,8 @@ def test_csv2matrix_rejects_a_file_whose_only_column_is_empty(tmp_path):
 
 def test_preprocess_synthetic_protein(tmp_path):
     pytest.importorskip("mdtraj")
-    from app.core.trajmap_core import csv2matrix, matrix2map
+    from app.core.core_adapter import render_map
+    from app.core.trajmap_core import csv2matrix
 
     pdb = _synthetic_protein(tmp_path / "protein.pdb")
     out_csv = tmp_path / "matrix.csv"
@@ -296,7 +297,19 @@ def test_preprocess_synthetic_protein(tmp_path):
     matrix = csv2matrix(str(out_csv))
     assert matrix.shape == (12, 1)
     map_path = tmp_path / "map.png"
-    drawn = matrix2map(matrix, str(map_path), "synthetic")
+    drawn = render_map(
+        matrix,
+        map_path,
+        "synthetic",
+        x_major=25,
+        x_minor=5,
+        y_major=20,
+        y_minor=5,
+        vmin=0.0,
+        vmax=7.0,
+        cmap=0,
+        aspect=0,
+    )
     assert map_path.is_file()
     assert drawn["n_residues"] == 12
     assert drawn["n_frames"] == 1
