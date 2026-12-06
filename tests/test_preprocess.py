@@ -83,7 +83,7 @@ def test_dna_is_normalized_to_lowercase(monkeypatch, tmp_path):
     assert calls[0]["molecule"] == "dna"
     assert result["molecule"] == "dna"
     assert result["n_residues"] == 1
-    assert result["n_frames"] == 2
+    assert result["n_frames"] == 1
 
 
 def test_relative_paths_reach_the_core_as_absolute(monkeypatch, tmp_path):
@@ -103,6 +103,117 @@ def test_relative_paths_reach_the_core_as_absolute(monkeypatch, tmp_path):
     assert Path(call["trajectories"]) == (tmp_path / "trajectory.pdb").resolve()
     assert Path(call["savename"]) == (tmp_path / "out" / "matrix.csv").resolve()
     assert Path(call["cwd"]) == (tmp_path / "work").resolve()
+
+
+def test_cwd_is_restored_when_the_core_raises(monkeypatch, tmp_path):
+    topology = tmp_path / "topology.pdb"
+    trajectory = tmp_path / "trajectory.pdb"
+    topology.write_text("topology", encoding="utf-8")
+    trajectory.write_text("trajectory", encoding="utf-8")
+    fake = types.ModuleType("TM_CORE")
+
+    def traj2pdb2csv(*_args, **_kwargs):
+        raise ValueError("Number of frames mismatch!")
+
+    fake.traj2pdb2csv = traj2pdb2csv
+    monkeypatch.setitem(sys.modules, "TM_CORE", fake)
+    previous = Path.cwd()
+
+    with pytest.raises(TrajMapError, match="Number of frames mismatch"):
+        preprocess(topology, trajectory, 1, "protein", tmp_path / "out.csv", tmp_path / "work")
+
+    assert Path.cwd() == previous
+
+
+def _point_data_at(monkeypatch, tmp_path):
+    from app import config
+
+    data = tmp_path / "data"
+    monkeypatch.setattr(config, "DATA_DIR", data)
+    monkeypatch.setattr(config, "SESSIONS_DIR", data / "sessions")
+    monkeypatch.setattr(config, "SAMPLE_DIR", data / "sample")
+    monkeypatch.setattr(config, "DB_PATH", data / "trajmap.db")
+    return data
+
+
+def test_api_queues_preprocess_and_rejects_old_names(monkeypatch, tmp_path):
+    data = _point_data_at(monkeypatch, tmp_path)
+    from app import create_app
+
+    client = create_app().test_client()
+    accepted = client.post("/api/jobs", json={
+        "function": "preprocess",
+        "params": {
+            "topology_path": "uploads/topology.pdb",
+            "trajectory_path": "uploads/trajectory.pdb",
+            "stride": 1,
+            "molecule": "protein",
+        },
+    })
+    assert accepted.status_code == 200
+    body = accepted.get_json()
+    assert body["status"] == "queued"
+    assert body["job_id"]
+    assert (data / "trajmap.db").is_file()
+
+    for name in ("traj2pdb", "pdb2csv"):
+        rejected = client.post("/api/jobs", json={"function": name, "params": {}})
+        assert rejected.status_code == 400
+
+
+def test_dispatcher_sends_preprocess_into_the_job_directory(monkeypatch, tmp_path):
+    data = _point_data_at(monkeypatch, tmp_path)
+    from app.core import dispatcher
+
+    seen = []
+
+    def fake_preprocess(topology, trajectory, stride, molecule, out_csv, workdir):
+        seen.append({
+            "stride": stride,
+            "out_csv": Path(out_csv),
+            "workdir": Path(workdir),
+        })
+        return {"n_residues": 12, "n_frames": 1, "molecule": molecule}
+
+    monkeypatch.setattr(dispatcher, "preprocess", fake_preprocess)
+    session_id = "session-one"
+    params = {
+        "topology_path": "uploads/topology.pdb",
+        "trajectory_path": "uploads/trajectory.pdb",
+        "molecule": "protein",
+    }
+
+    result = dispatcher.run_job(
+        "preprocess",
+        {**params, "stride": "2"},
+        session_id,
+        "job-two",
+    )
+    assert result["outputs"] == ["matrix.csv"]
+    job_dir = data / "sessions" / session_id / "results" / "job-two"
+    assert seen[0]["workdir"] == job_dir
+    assert seen[0]["out_csv"] == job_dir / "matrix.csv"
+    assert type(seen[0]["stride"]) is int
+    assert seen[0]["stride"] == 2
+
+    dispatcher.run_job("preprocess", params, session_id, "job-default")
+    assert type(seen[1]["stride"]) is int
+    assert seen[1]["stride"] == 1
+
+    with pytest.raises(TrajMapError, match="topology_path and trajectory_path"):
+        dispatcher.run_job(
+            "preprocess",
+            {"trajectory_path": "uploads/trajectory.pdb"},
+            session_id,
+            "job-missing-topology",
+        )
+    with pytest.raises(TrajMapError, match="topology_path and trajectory_path"):
+        dispatcher.run_job(
+            "preprocess",
+            {"topology_path": "uploads/topology.pdb"},
+            session_id,
+            "job-missing-trajectory",
+        )
 
 
 def _synthetic_protein(path: Path) -> Path:
@@ -142,5 +253,5 @@ def test_preprocess_synthetic_protein(tmp_path):
     assert out_csv.is_file()
     assert (workdir / "traj2pdb_output.pdb").is_file()
     assert result["molecule"] == "protein"
-    assert result["n_residues"] >= 1
-    assert result["n_frames"] >= 1
+    assert result["n_residues"] == 12
+    assert result["n_frames"] == 1

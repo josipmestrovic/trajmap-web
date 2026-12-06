@@ -52,12 +52,17 @@ def _handle_preprocess(params: dict, session_id: str, job_id: str) -> dict:
     except ValueError as exc:
         raise TrajMapError(str(exc)) from exc
 
+    try:
+        stride = int(params.get("stride", 1))
+    except (TypeError, ValueError) as exc:
+        raise TrajMapError("Stride must be a whole number.") from exc
+
     output_path = _out_path(session_id, job_id, "matrix.csv")
     workdir = sessions.job_results_dir(session_id, job_id)
     meta = preprocess(
         topology,
         trajectory,
-        params.get("stride"),
+        stride,
         params.get("molecule"),
         output_path,
         workdir,

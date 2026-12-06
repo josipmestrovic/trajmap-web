@@ -80,8 +80,12 @@ def preprocess(topology, trajectory, stride, molecule, out_csv, workdir) -> dict
     if matrix.shape[0] == 0 or matrix.shape[1] == 0:
         raise TrajMapError("Could not read the trajectory or topology file.")
 
+    n_frames = int(matrix.shape[1])
+    if matrix.iloc[:, 0].isna().all():
+        n_frames -= 1
+
     return {
         "n_residues": int(matrix.shape[0]),
-        "n_frames": int(matrix.shape[1]),
+        "n_frames": n_frames,
         "molecule": molecule_name,
     }
