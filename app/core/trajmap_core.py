@@ -76,6 +76,8 @@ def csv2matrix(csv_path: str) -> pd.DataFrame:
 
     if matrix.iloc[:, 0].isna().all():
         matrix = matrix.iloc[:, 1:]
+        if matrix.shape[0] == 0 or matrix.shape[1] == 0:
+            raise TrajMapError("The CSV matrix has no data.")
 
     if matrix.isna().any().any():
         raise TrajMapError("The CSV contains empty (NaN) values.")

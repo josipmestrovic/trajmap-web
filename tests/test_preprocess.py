@@ -266,6 +266,15 @@ def test_csv2matrix_still_rejects_other_empty_columns(tmp_path):
         csv2matrix(str(after_reference))
 
 
+def test_csv2matrix_rejects_a_file_whose_only_column_is_empty(tmp_path):
+    from app.core.trajmap_core import csv2matrix
+
+    csv_path = tmp_path / "only-empty.csv"
+    csv_path.write_text("1\nnan\nnan\n", encoding="utf-8")
+    with pytest.raises(TrajMapError, match="The CSV matrix has no data"):
+        csv2matrix(str(csv_path))
+
+
 def test_preprocess_synthetic_protein(tmp_path):
     pytest.importorskip("mdtraj")
     from app.core.trajmap_core import csv2matrix, matrix2map
