@@ -240,8 +240,36 @@ def _synthetic_protein(path: Path) -> Path:
     return path
 
 
+def test_csv2matrix_drops_an_empty_reference_column(tmp_path):
+    from app.core.trajmap_core import csv2matrix
+
+    csv_path = tmp_path / "reference.csv"
+    csv_path.write_text("1,2,3\n,1.0,2.0\n,3.0,4.0\n", encoding="utf-8")
+
+    matrix = csv2matrix(str(csv_path))
+
+    assert matrix.shape == (2, 2)
+    assert matrix.iloc[0].tolist() == [1.0, 2.0]
+
+
+def test_csv2matrix_still_rejects_other_empty_columns(tmp_path):
+    from app.core.trajmap_core import csv2matrix
+
+    later = tmp_path / "later.csv"
+    later.write_text("1,2\n1.0,\n2.0,3.0\n", encoding="utf-8")
+    with pytest.raises(TrajMapError, match="The CSV contains empty \\(NaN\\) values"):
+        csv2matrix(str(later))
+
+    after_reference = tmp_path / "after-reference.csv"
+    after_reference.write_text("1,2,3\n,1.0,\n,2.0,3.0\n", encoding="utf-8")
+    with pytest.raises(TrajMapError, match="The CSV contains empty \\(NaN\\) values"):
+        csv2matrix(str(after_reference))
+
+
 def test_preprocess_synthetic_protein(tmp_path):
     pytest.importorskip("mdtraj")
+    from app.core.trajmap_core import csv2matrix, matrix2map
+
     pdb = _synthetic_protein(tmp_path / "protein.pdb")
     out_csv = tmp_path / "matrix.csv"
     workdir = tmp_path / "work"
@@ -255,3 +283,11 @@ def test_preprocess_synthetic_protein(tmp_path):
     assert result["molecule"] == "protein"
     assert result["n_residues"] == 12
     assert result["n_frames"] == 1
+
+    matrix = csv2matrix(str(out_csv))
+    assert matrix.shape == (12, 1)
+    map_path = tmp_path / "map.png"
+    drawn = matrix2map(matrix, str(map_path), "synthetic")
+    assert map_path.is_file()
+    assert drawn["n_residues"] == 12
+    assert drawn["n_frames"] == 1

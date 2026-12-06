@@ -74,6 +74,9 @@ def csv2matrix(csv_path: str) -> pd.DataFrame:
             f"The CSV has non-numeric values in columns: {non_numeric}"
         )
 
+    if matrix.iloc[:, 0].isna().all():
+        matrix = matrix.iloc[:, 1:]
+
     if matrix.isna().any().any():
         raise TrajMapError("The CSV contains empty (NaN) values.")
 
