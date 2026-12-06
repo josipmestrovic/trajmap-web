@@ -229,7 +229,7 @@ def test_shift_graph_rejects_a_reversed_axis_and_draws_one_frame(monkeypatch, tm
     assert list(line.get_xdata()) == [50.0]
     assert list(line.get_ydata()) == [1.0]
     assert list(captured["ax"].get_xticks()) == [50.0]
-    assert captured["ax"].get_ylim() == (0.0, 5.0)
+    assert captured["ax"].get_ylim() == (0.0, 2.0)
 
 
 def test_numbers_accept_exact_integers_and_reject_the_rest():
@@ -246,3 +246,149 @@ def test_numbers_accept_exact_integers_and_reject_the_rest():
     for bad in ("nan", "inf", float("nan"), float("inf"), True):
         with pytest.raises(TrajMapError, match="vmin must be a finite number"):
             _finite_number(bad, "vmin")
+
+
+def _drawn_axis(monkeypatch):
+    from app.core import trajmap_core
+
+    captured = {}
+    real_subplots = trajmap_core.plt.subplots
+
+    def spy(*args, **kwargs):
+        fig, ax = real_subplots(*args, **kwargs)
+        captured["ax"] = ax
+        return fig, ax
+
+    monkeypatch.setattr(trajmap_core.plt, "subplots", spy)
+    return captured
+
+
+def test_sample_shift_axis_tops_out_at_seven(monkeypatch, tmp_path):
+    data = _point_data_at(monkeypatch, tmp_path)
+    from app.core import dispatcher
+    from app.core.sample_data import get_sample_csv_path
+
+    session_id = "session-one"
+    uploads = data / "sessions" / session_id / "uploads"
+    uploads.mkdir(parents=True)
+    sample = Path(get_sample_csv_path())
+    (uploads / "sample_matrix.csv").write_bytes(sample.read_bytes())
+    dispatcher.run_job(
+        "matrix2shift",
+        {
+            "csv_path": "uploads/sample_matrix.csv",
+            "res1": 11,
+            "res2": 11,
+            "time1": 2,
+            "time2": 101,
+        },
+        session_id,
+        "job-shift",
+    )
+    captured = _drawn_axis(monkeypatch)
+    dispatcher.run_job(
+        "shift2graph",
+        {
+            "shift_csv_path": "results/job-shift/shift.csv",
+            "title": "Shift",
+            "label": "region",
+            "roll_avg": 10,
+        },
+        session_id,
+        "job-graph",
+    )
+    ax = captured["ax"]
+    assert ax.get_ylim()[1] == 7
+    for line in ax.lines:
+        finite = [value for value in line.get_ydata() if value == value]
+        assert max(finite) <= 7
+
+
+def test_explicit_y_max_is_kept_and_the_legend_names_the_average(monkeypatch, tmp_path):
+    from app.core.trajmap_core import shift2graph
+
+    frames = list(range(2, 22))
+    series = pd.DataFrame({"frame": frames, "shift": [6.0] * len(frames)})
+    captured = _drawn_axis(monkeypatch)
+    shift2graph(series, str(tmp_path / "kept.png"), "Shift", "region", y_max=5)
+    assert captured["ax"].get_ylim() == (0.0, 5.0)
+
+    captured = _drawn_axis(monkeypatch)
+    shift2graph(series, str(tmp_path / "auto.png"), "Shift", "region")
+    assert captured["ax"].get_ylim()[1] == 7
+    assert captured["ax"].lines[1].get_label() == "rolling average"
+
+
+def test_single_frame_top_comes_from_the_raw_value(monkeypatch, tmp_path):
+    from app.core.trajmap_core import shift2graph
+
+    series = pd.DataFrame({"frame": [8], "shift": [3.2]})
+    captured = _drawn_axis(monkeypatch)
+    shift2graph(
+        series,
+        str(tmp_path / "one.png"),
+        "Shift",
+        "region",
+        x_min=7.5,
+        x_max=8.5,
+    )
+    assert len(captured["ax"].lines) == 1
+    assert captured["ax"].get_ylim()[1] == 4
+
+
+def test_nan_series_is_rejected_before_drawing(monkeypatch, tmp_path):
+    from app.core.trajmap_core import shift2graph
+
+    captured = _drawn_axis(monkeypatch)
+    series = pd.DataFrame({"frame": [2], "shift": [float("nan")]})
+    with pytest.raises(TrajMapError, match="No finite shift values to plot"):
+        shift2graph(
+            series,
+            str(tmp_path / "empty.png"),
+            "Shift",
+            "region",
+            x_min=1.5,
+            x_max=2.5,
+        )
+    assert "ax" not in captured
+
+
+def test_frame_tick_does_not_widen_the_x_axis(monkeypatch, tmp_path):
+    from app.core.trajmap_core import shift2graph
+
+    series = pd.DataFrame({"frame": [50], "shift": [1.0]})
+    captured = _drawn_axis(monkeypatch)
+    shift2graph(
+        series,
+        str(tmp_path / "narrow.png"),
+        "Shift",
+        "region",
+        x_min=0,
+        x_max=10,
+    )
+    assert captured["ax"].get_xlim() == (0.0, 10.0)
+    assert 50 not in list(captured["ax"].get_xticks())
+
+
+def test_y_max_of_zero_is_rejected(monkeypatch, tmp_path):
+    data = _point_data_at(monkeypatch, tmp_path)
+    from app.core import dispatcher
+
+    session_id = "session-one"
+    uploads = data / "sessions" / session_id / "uploads"
+    uploads.mkdir(parents=True)
+    pd.DataFrame({"frame": [2, 3], "shift": [1.0, 2.0]}).to_csv(
+        uploads / "shift.csv", index=False
+    )
+    with pytest.raises(TrajMapError, match="y_min must be less than y_max"):
+        dispatcher.run_job(
+            "shift2graph",
+            {
+                "shift_csv_path": "uploads/shift.csv",
+                "title": "Shift",
+                "label": "region",
+                "y_max": 0,
+            },
+            session_id,
+            "job-zero",
+        )

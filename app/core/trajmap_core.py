@@ -9,6 +9,7 @@ average, and the difference.
 from __future__ import annotations
 
 import logging
+import math
 from typing import Sequence
 
 import matplotlib
@@ -109,7 +110,7 @@ def shift2graph(
     label: str,
     *,
     y_min: float = 0.0,
-    y_max: float = 5.0,
+    y_max: float | None = None,
     y_step: float = 1.0,
     y_tick: float = 0.1,
     x_min: float = 0.0,
@@ -120,8 +121,9 @@ def shift2graph(
     color: str = "black",
     dpi: int = 300,
 ) -> dict:
-    """Draw a shift graph. The x axis runs from x_min to x_max and its labels
-    do not pass x_max. One point is a marker, with a tick on that frame."""
+    """Draw a shift graph. The y axis fits the data unless y_max is set.
+    The x axis runs from x_min to x_max. One point is a marker, and its tick
+    is drawn only when that frame lies inside the x limits."""
     from .. import config  # local import to avoid a cycle when the package loads
 
     if color not in config.ALLOWED_GRAPH_COLORS:
@@ -135,13 +137,28 @@ def shift2graph(
         )
     if y_step <= 0 or x_step <= 0:
         raise TrajMapError("y_step and x_step must be positive.")
-    if y_min >= y_max:
-        raise TrajMapError("y_min must be less than y_max.")
     if x_min >= x_max:
         raise TrajMapError("x_min must be less than x_max.")
 
     values = shift_data["shift"].astype("float64")
     rolling = None if single_point else values.rolling(roll_avg).mean()
+    finite = values.to_numpy()
+    finite = finite[np.isfinite(finite)]
+    if rolling is not None:
+        rolled = rolling.to_numpy()
+        finite = np.concatenate((finite, rolled[np.isfinite(rolled)]))
+    if finite.size == 0:
+        raise TrajMapError("No finite shift values to plot.")
+
+    if y_max is None:
+        data_max = float(np.max(finite))
+        target = data_max + 0.05 * (data_max - y_min)
+        steps = math.ceil((target - y_min) / y_step - 1e-12)
+        if steps < 1:
+            steps = 1
+        y_max = y_min + steps * y_step
+    if y_min >= y_max:
+        raise TrajMapError("y_min must be less than y_max.")
 
     fig, ax = plt.subplots()
     try:
@@ -157,20 +174,27 @@ def shift2graph(
             )
         else:
             ax.plot(shift_data["frame"], values, linewidth=0.3, color=color, label=label)
-            ax.plot(shift_data["frame"], rolling, linewidth=1, color=color)
+            ax.plot(
+                shift_data["frame"],
+                rolling,
+                linewidth=1,
+                color=color,
+                label="rolling average",
+            )
         ax.legend(loc="upper left", fancybox=True, shadow=True, prop={"size": 7.5})
-        ax.set_xlim(x_min, x_max)
         ax.set_ylim(y_min, y_max)  # proposal: y_max does set the top of the axis
-        if single_point:
-            ax.set_xticks(np.asarray(shift_data["frame"], dtype=float))
+        frame = float(shift_data["frame"].iloc[0])
+        if single_point and x_min <= frame <= x_max:
+            ax.set_xticks([frame])
         else:
             ax.set_xticks(np.arange(x_min, x_max + 1e-9, step=x_step))
-        ax.set_yticks(np.arange(y_min, y_max, step=y_step))
+        ax.set_yticks(np.arange(y_min, y_max + 1e-9, step=y_step))
         ax.yaxis.set_minor_locator(MultipleLocator(y_tick))
         ax.xaxis.set_minor_locator(MultipleLocator(x_tick))
         ax.set_title(title)
         ax.set_xlabel("Frame")
         ax.set_ylabel("Shift / Å")
+        ax.set_xlim(x_min, x_max)
         fig.savefig(output_path, dpi=dpi)
     finally:
         plt.close(fig)
