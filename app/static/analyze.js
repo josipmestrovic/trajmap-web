@@ -73,13 +73,18 @@ document.getElementById("shift-run").addEventListener("click", async () => {
         if (shiftResult.status === "failed") { status.textContent = shiftResult.error_message; return; }
 
         const shiftCsvPath = `results/${shiftJobId}/${shiftResult.outputs.outputs[0]}`;
-        const graphJobId = await createJob("shift2graph", {
+        const graphParams = {
             shift_csv_path: shiftCsvPath,
             title: "Shift graph",
             label: "region",
             roll_avg: parseInt(document.getElementById("roll-avg").value, 10),
             color: document.getElementById("shift-color").value,
-        });
+        };
+        const yMin = document.getElementById("y-min").value;
+        const yMax = document.getElementById("y-max").value;
+        if (yMin !== "") graphParams.y_min = parseFloat(yMin);
+        if (yMax !== "") graphParams.y_max = parseFloat(yMax);
+        const graphJobId = await createJob("shift2graph", graphParams);
         goToResults(graphJobId);
     } catch (e) {
         status.textContent = e.message;

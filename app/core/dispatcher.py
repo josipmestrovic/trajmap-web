@@ -1,8 +1,9 @@
 """Dispatcher: turns {function, params} from the web into function calls and
 resolves every path inside the session directory. Preprocessing calls Matej
 Kožić's traj2pdb2csv, and the trajectory map calls his matrix2map. Shift,
-average, and difference stay in trajmap_core. The shift graph axis follows
-the frames in its CSV unless the caller sets the limits."""
+average, and difference stay in trajmap_core. The shift graph x-axis follows
+the frames in its CSV unless the caller sets the limits. The y-axis fits the
+data unless y_max is set."""
 
 from __future__ import annotations
 
@@ -191,13 +192,21 @@ def _handle_shift2graph(params: dict, session_id: str, job_id: str) -> dict:
     elif x_min >= x_max:
         raise TrajMapError("x_min must be less than x_max.")
 
+    y_min = _finite_number(params.get("y_min", 0.0), "y_min")
+    if "y_max" in params:
+        y_max = _finite_number(params["y_max"], "y_max")
+        if y_min >= y_max:
+            raise TrajMapError("y_min must be less than y_max.")
+    else:
+        y_max = None
+
     meta = core.shift2graph(
         shift_data,
         output_path,
         title=params.get("title", ""),
         label=params.get("label", ""),
-        y_min=_finite_number(params.get("y_min", 0.0), "y_min"),
-        y_max=_finite_number(params.get("y_max", 5.0), "y_max"),
+        y_min=y_min,
+        y_max=y_max,
         y_step=_finite_number(params.get("y_step", 1.0), "y_step"),
         y_tick=_finite_number(params.get("y_tick", 0.1), "y_tick"),
         x_min=x_min,
