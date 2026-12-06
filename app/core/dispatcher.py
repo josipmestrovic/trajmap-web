@@ -1,22 +1,20 @@
 """Dispatcher: turns {function, params} from the web into function calls and
-resolves every path inside the session directory. This is the only module that
-knows both mock_science and trajmap_core."""
+resolves every path inside the session directory. Preprocessing calls Matej
+Kožić's traj2pdb2csv. Matrix and plot jobs stay in trajmap_core."""
 
 from __future__ import annotations
 
-from pathlib import Path
 from typing import Callable
 
 import pandas as pd
 
-from . import mock_science as science  # TODO: replace with the delivered core when it is wired in
 from . import trajmap_core as core
+from .core_adapter import preprocess
 from .errors import TrajMapError
 from .. import sessions
 
 FUNCTION_NAMES = {
-    "traj2pdb",
-    "pdb2csv",
+    "preprocess",
     "validate_csv",
     "matrix2map",
     "matrix2shift",
@@ -45,22 +43,30 @@ def run_job(function: str, params: dict, session_id: str, job_id: str) -> dict:
     return handler(params, session_id, job_id)
 
 
-def _handle_traj2pdb(params: dict, session_id: str, job_id: str) -> dict:
-    topology = _in_path(session_id, params["topology_path"])
-    trajectory = _in_path(session_id, params["trajectory_path"])
-    stride = int(params.get("stride", 1))
-    output_path = _out_path(session_id, job_id, "trajectory.pdb")
+def _handle_preprocess(params: dict, session_id: str, job_id: str) -> dict:
+    try:
+        topology = _in_path(session_id, params["topology_path"])
+        trajectory = _in_path(session_id, params["trajectory_path"])
+    except KeyError as exc:
+        raise TrajMapError("topology_path and trajectory_path are required.") from exc
+    except ValueError as exc:
+        raise TrajMapError(str(exc)) from exc
 
-    meta = science.traj2pdb(topology, trajectory, stride, output_path)
-    return {"outputs": ["trajectory.pdb"], "metadata": meta}
+    try:
+        stride = int(params.get("stride", 1))
+    except (TypeError, ValueError) as exc:
+        raise TrajMapError("Stride must be a whole number.") from exc
 
-
-def _handle_pdb2csv(params: dict, session_id: str, job_id: str) -> dict:
-    pdb_path = _in_path(session_id, params["pdb_path"])
-    n_residues = int(params["n_residues"])
     output_path = _out_path(session_id, job_id, "matrix.csv")
-
-    meta = science.pdb2csv(pdb_path, output_path, n_residues)
+    workdir = sessions.job_results_dir(session_id, job_id)
+    meta = preprocess(
+        topology,
+        trajectory,
+        stride,
+        params.get("molecule"),
+        output_path,
+        workdir,
+    )
     return {"outputs": ["matrix.csv"], "metadata": meta}
 
 
@@ -157,8 +163,7 @@ def _handle_matrix_subtract(params: dict, session_id: str, job_id: str) -> dict:
 
 
 _HANDLERS: dict[str, Callable[[dict, str, str], dict]] = {
-    "traj2pdb": _handle_traj2pdb,
-    "pdb2csv": _handle_pdb2csv,
+    "preprocess": _handle_preprocess,
     "validate_csv": _handle_validate_csv,
     "matrix2map": _handle_matrix2map,
     "matrix2shift": _handle_matrix2shift,

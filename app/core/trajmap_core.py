@@ -1,6 +1,9 @@
-"""Local matrix and plot functions. traj2pdb and pdb2csv are intentionally
-absent: they need mdtraj and the original PDB parser, and live as temporary
-stand-ins in app/core/mock_science.py."""
+"""Local matrix and plot functions.
+
+Preprocessing goes through app/core/core_adapter.py into
+vendor/trajmap/TM_CORE.traj2pdb2csv. This module still draws the map, the
+shift graph, the average, and the difference.
+"""
 
 from __future__ import annotations
 
@@ -73,6 +76,14 @@ def csv2matrix(csv_path: str) -> pd.DataFrame:
         raise TrajMapError(
             f"The CSV has non-numeric values in columns: {non_numeric}"
         )
+
+    # Matej's reference frame 1. After this drop, web frame 0 is his frame 2:
+    # the web counts from 0 and TM_CORE from 1. Numbering is aligned when the
+    # map moves onto TM_CORE.
+    if matrix.iloc[:, 0].isna().all():
+        matrix = matrix.iloc[:, 1:]
+        if matrix.shape[0] == 0 or matrix.shape[1] == 0:
+            raise TrajMapError("The CSV matrix has no data.")
 
     if matrix.isna().any().any():
         raise TrajMapError("The CSV contains empty (NaN) values.")

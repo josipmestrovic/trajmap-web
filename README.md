@@ -6,7 +6,7 @@ This is a development version.
 
 ## Run
 
-Python 3.12.
+Python 3.12. Preprocessing a trajectory needs mdtraj; the other analyses do not.
 
 `python run.py` keeps the terminal busy, so the worker goes in a second window.
 

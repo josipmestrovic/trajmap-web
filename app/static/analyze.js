@@ -1,5 +1,5 @@
 // /analyze page: upload, create a job, wait, then chain the next step
-// (for example traj2pdb -> pdb2csv -> matrix2map).
+// (for example preprocess, then a map or a shift graph).
 
 async function pollJob(jobId) {
     while (true) {
@@ -10,7 +10,7 @@ async function pollJob(jobId) {
     }
 }
 
-// --- 1) Preprocessing (traj2pdb -> pdb2csv) ---
+// --- 1) Preprocessing ---
 document.getElementById("preproc-run").addEventListener("click", async () => {
     const status = document.getElementById("preproc-status");
     try {
@@ -18,22 +18,19 @@ document.getElementById("preproc-run").addEventListener("click", async () => {
         const topologyPath = await uploadFile(document.getElementById("topology-file"));
         const trajectoryPath = await uploadFile(document.getElementById("trajectory-file"));
         const stride = parseInt(document.getElementById("stride").value, 10);
+        const molecule = document.getElementById("molecule-type").value;
 
-        status.textContent = "Running traj2pdb...";
-        const trajJobId = await createJob("traj2pdb", {
-            topology_path: topologyPath, trajectory_path: trajectoryPath, stride,
+        status.textContent = "Running preprocessing...";
+        const jobId = await createJob("preprocess", {
+            topology_path: topologyPath,
+            trajectory_path: trajectoryPath,
+            stride,
+            molecule,
         });
-        const trajResult = await pollJob(trajJobId);
-        if (trajResult.status === "failed") { status.textContent = trajResult.error_message; return; }
+        const result = await pollJob(jobId);
+        if (result.status === "failed") { status.textContent = result.error_message; return; }
 
-        status.textContent = "Running pdb2csv...";
-        const nResidues = parseInt(document.getElementById("n-residues").value, 10);
-        const pdbPath = `results/${trajJobId}/${trajResult.outputs.outputs[0]}`;
-        const csvJobId = await createJob("pdb2csv", { pdb_path: pdbPath, n_residues: nResidues });
-        const csvResult = await pollJob(csvJobId);
-        if (csvResult.status === "failed") { status.textContent = csvResult.error_message; return; }
-
-        status.textContent = `Done. Matrix ready at results/${csvJobId}/${csvResult.outputs.outputs[0]}`;
+        status.textContent = `Done. Matrix ready at results/${jobId}/${result.outputs.outputs[0]}`;
     } catch (e) {
         status.textContent = e.message;
     }
