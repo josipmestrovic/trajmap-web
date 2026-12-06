@@ -121,7 +121,7 @@ def shift2graph(
     dpi: int = 300,
 ) -> dict:
     """Draw a shift graph. The x axis runs from x_min to x_max and its labels
-    do not pass x_max. One point is drawn without a rolling average."""
+    do not pass x_max. One point is a marker, with a tick on that frame."""
     from .. import config  # local import to avoid a cycle when the package loads
 
     if color not in config.ALLOWED_GRAPH_COLORS:
@@ -145,13 +145,26 @@ def shift2graph(
 
     fig, ax = plt.subplots()
     try:
-        ax.plot(shift_data["frame"], values, linewidth=0.3, color=color, label=label)
-        if rolling is not None:
+        if single_point:
+            ax.plot(
+                shift_data["frame"],
+                values,
+                linestyle="None",
+                marker="o",
+                markersize=5,
+                color=color,
+                label=label,
+            )
+        else:
+            ax.plot(shift_data["frame"], values, linewidth=0.3, color=color, label=label)
             ax.plot(shift_data["frame"], rolling, linewidth=1, color=color)
         ax.legend(loc="upper left", fancybox=True, shadow=True, prop={"size": 7.5})
         ax.set_xlim(x_min, x_max)
         ax.set_ylim(y_min, y_max)  # proposal: y_max does set the top of the axis
-        ax.set_xticks(np.arange(x_min, x_max + 1e-9, step=x_step))
+        if single_point:
+            ax.set_xticks(np.asarray(shift_data["frame"], dtype=float))
+        else:
+            ax.set_xticks(np.arange(x_min, x_max + 1e-9, step=x_step))
         ax.set_yticks(np.arange(y_min, y_max, step=y_step))
         ax.yaxis.set_minor_locator(MultipleLocator(y_tick))
         ax.xaxis.set_minor_locator(MultipleLocator(x_tick))

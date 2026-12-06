@@ -202,6 +202,17 @@ def test_shift_graph_rejects_a_reversed_axis_and_draws_one_frame(monkeypatch, tm
             "job-reversed",
         )
 
+    from app.core import trajmap_core
+
+    captured = {}
+    real_subplots = trajmap_core.plt.subplots
+
+    def spy(*args, **kwargs):
+        fig, ax = real_subplots(*args, **kwargs)
+        captured["ax"] = ax
+        return fig, ax
+
+    monkeypatch.setattr(trajmap_core.plt, "subplots", spy)
     dispatcher.run_job(
         "shift2graph",
         {"shift_csv_path": "uploads/one.csv", "title": "Shift", "label": "region"},
@@ -209,6 +220,16 @@ def test_shift_graph_rejects_a_reversed_axis_and_draws_one_frame(monkeypatch, tm
         "job-one",
     )
     assert (data / "sessions" / session_id / "results" / "job-one" / "graph.png").is_file()
+    line = captured["ax"].lines[0]
+    assert len(captured["ax"].lines) == 1
+    assert line.get_marker() == "o"
+    assert line.get_linestyle() == "None"
+    assert line.get_markersize() == 5
+    assert line.get_color() == "black"
+    assert list(line.get_xdata()) == [50.0]
+    assert list(line.get_ydata()) == [1.0]
+    assert list(captured["ax"].get_xticks()) == [50.0]
+    assert captured["ax"].get_ylim() == (0.0, 5.0)
 
 
 def test_numbers_accept_exact_integers_and_reject_the_rest():
