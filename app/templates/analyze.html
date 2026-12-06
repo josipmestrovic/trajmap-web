@@ -21,7 +21,7 @@
 
 <section class="workflow">
     <h2>2) Trajectory map</h2>
-    <p>Render a heatmap from a displacement matrix.</p>
+    <p>Render a heatmap from a displacement matrix. Frame 1 is the empty reference, real frames start at 2, and residues start at 1. The picture is large and is scaled to fit this page.</p>
     <label>Matrix CSV (upload your own, or use the path from step 1) <input type="file" id="map-csv-file"></label>
     <label>Title <input type="text" id="map-title" value="My analysis"></label>
     <label>vmin <input type="number" id="map-vmin" value="0" step="0.1"></label>
@@ -42,12 +42,12 @@
 
 <section class="workflow">
     <h2>3) Shift graph</h2>
-    <p>Plot displacement of a single residue or region over time (inclusive range).</p>
+    <p>Plot displacement of a single residue or region over time (inclusive range). Residues start at 1. Frame 1 is the empty reference, so the first real frame is 2.</p>
     <label>Matrix CSV <input type="file" id="shift-csv-file"></label>
-    <label>Residue 1 <input type="number" id="res1" value="0" min="0"></label>
-    <label>Residue 2 (same as Residue 1 for a single residue) <input type="number" id="res2" value="0" min="0"></label>
-    <label>Frame 1 <input type="number" id="time1" value="0" min="0"></label>
-    <label>Frame 2 <input type="number" id="time2" value="99" min="0"></label>
+    <label>Residue 1 <input type="number" id="res1" value="1" min="1"></label>
+    <label>Residue 2 (same as Residue 1 for a single residue) <input type="number" id="res2" value="1" min="1"></label>
+    <label>Frame 1 <input type="number" id="time1" value="2" min="2"></label>
+    <label>Frame 2 <input type="number" id="time2" value="101" min="2"></label>
     <label>Rolling average window <input type="number" id="roll-avg" value="10" min="1"></label>
     <label>Color
         <select id="shift-color">
