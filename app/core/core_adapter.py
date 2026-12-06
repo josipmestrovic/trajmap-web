@@ -4,7 +4,6 @@ and the tests start without mdtraj."""
 from __future__ import annotations
 
 import contextlib
-import io
 import os
 import sys
 from pathlib import Path
@@ -57,7 +56,7 @@ def preprocess(topology, trajectory, stride, molecule, out_csv, workdir) -> dict
     try:
         os.chdir(workdir_path)
         try:
-            with contextlib.redirect_stdout(io.StringIO()):
+            with open(os.devnull, "w", encoding="utf-8") as sink, contextlib.redirect_stdout(sink):
                 core.traj2pdb2csv(
                     str(topology_path),
                     str(trajectory_path),
