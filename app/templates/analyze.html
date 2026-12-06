@@ -9,8 +9,13 @@
     <label>Topology (.gro/.pdb) <input type="file" id="topology-file"></label>
     <label>Trajectory (.xtc/.nc/.pdb) <input type="file" id="trajectory-file"></label>
     <label>Stride <input type="number" id="stride" value="1" min="1"></label>
-    <button class="button" id="preproc-run">Run traj2pdb + pdb2csv</button>
-    <label>Number of residues (used for pdb2csv) <input type="number" id="n-residues" value="60" min="1"></label>
+    <label>Molecule type
+        <select id="molecule-type">
+            <option value="protein">Protein</option>
+            <option value="DNA">DNA</option>
+        </select>
+    </label>
+    <button class="button" id="preproc-run">Run preprocessing</button>
     <p id="preproc-status"></p>
 </section>
 
