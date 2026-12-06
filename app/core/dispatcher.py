@@ -111,17 +111,48 @@ def _handle_matrix2map(params: dict, session_id: str, job_id: str) -> dict:
     return {"outputs": ["map.png"], "metadata": meta}
 
 
+def _whole_number(value, label: str) -> int:
+    if isinstance(value, bool):
+        raise TrajMapError(f"{label} must be a whole number.")
+    try:
+        return int(value)
+    except (TypeError, ValueError) as exc:
+        raise TrajMapError(f"{label} must be a whole number.") from exc
+
+
+def _shift_range_error(n_residues: int, n_frames: int) -> TrajMapError:
+    last_frame = n_frames + 1
+    return TrajMapError(
+        f"This matrix has frames 2-{last_frame} and residues 1-{n_residues} "
+        "(frame 1 is the empty reference)."
+    )
+
+
 def _handle_matrix2shift(params: dict, session_id: str, job_id: str) -> dict:
     csv_path = _in_path(session_id, params["csv_path"])
     matrix = core.csv2matrix(csv_path)
+    n_residues, n_frames = matrix.shape
+    # The form uses the core's numbers: residue 1 is row 0, frame 2 is column 0.
+    res1 = _whole_number(params.get("res1"), "res1")
+    res2 = _whole_number(params.get("res2"), "res2")
+    frame1 = _whole_number(params.get("time1"), "time1")
+    frame2 = _whole_number(params.get("time2"), "time2")
+    if not (
+        n_frames >= 1
+        and 1 <= res1 <= res2 <= n_residues
+        and 2 <= frame1 <= frame2 <= n_frames + 1
+    ):
+        raise _shift_range_error(n_residues, n_frames)
 
     shift_data = core.matrix2shift(
         matrix,
-        res1=int(params["res1"]),
-        res2=int(params["res2"]),
-        time1=int(params["time1"]),
-        time2=int(params["time2"]),
+        res1=res1 - 1,
+        res2=res2 - 1,
+        time1=frame1 - 2,
+        time2=frame2 - 2,
     )
+    shift_data = shift_data.copy()
+    shift_data["frame"] = shift_data["frame"] + 2
     output_path = _out_path(session_id, job_id, "shift.csv")
     shift_data.to_csv(output_path, index=False)
     return {"outputs": ["shift.csv"], "metadata": {"n_points": len(shift_data)}}
@@ -141,8 +172,8 @@ def _handle_shift2graph(params: dict, session_id: str, job_id: str) -> dict:
         y_max=float(params.get("y_max", 5.0)),
         y_step=float(params.get("y_step", 1.0)),
         y_tick=float(params.get("y_tick", 0.1)),
-        x_min=float(params.get("x_min", 0.0)),
-        x_max=float(params.get("x_max", 100.0)),
+        x_min=float(params.get("x_min", 2.0)),
+        x_max=float(params["x_max"]) if "x_max" in params else float(shift_data["frame"].max()),
         x_step=float(params.get("x_step", 20.0)),
         x_tick=float(params.get("x_tick", 10.0)),
         roll_avg=int(params.get("roll_avg", 10)),

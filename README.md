@@ -30,7 +30,7 @@ Without the worker, jobs stay queued. The app is at http://127.0.0.1:5000.
 
 The app creates the data/ folder (database, uploads, generated sample matrix) on first run; it is gitignored and never committed.
 
-Frame 1 of a matrix is the empty reference frame. Real frames start at 2, and residues start at 1. The trajectory map is a large picture, about 4800 pixels wide; the results page scales it to the window.
+Frame 1 of a matrix is the empty reference frame. Real frames start at 2, and residues start at 1. The trajectory map and the shift graph use those numbers. The map is a large picture, about 4800 pixels wide; the results page scales it to the window.
 
 ## Tests
 
