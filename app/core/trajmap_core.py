@@ -120,14 +120,16 @@ def shift2graph(
     color: str = "black",
     dpi: int = 300,
 ) -> dict:
-    """Draw a shift graph (raw series plus a rolling average)."""
+    """Draw a shift graph. The x axis runs from x_min to x_max and its labels
+    do not pass x_max. One point is drawn without a rolling average."""
     from .. import config  # local import to avoid a cycle when the package loads
 
     if color not in config.ALLOWED_GRAPH_COLORS:
         raise TrajMapError(
             f"Color '{color}' is not allowed. Allowed: {sorted(config.ALLOWED_GRAPH_COLORS)}"
         )
-    if roll_avg < 1 or roll_avg >= len(shift_data):
+    single_point = len(shift_data) == 1
+    if not single_point and (roll_avg < 1 or roll_avg >= len(shift_data)):
         raise TrajMapError(
             f"roll_avg must be between 1 and {len(shift_data) - 1} (points: {len(shift_data)})."
         )
@@ -135,18 +137,21 @@ def shift2graph(
         raise TrajMapError("y_step and x_step must be positive.")
     if y_min >= y_max:
         raise TrajMapError("y_min must be less than y_max.")
+    if x_min >= x_max:
+        raise TrajMapError("x_min must be less than x_max.")
 
     values = shift_data["shift"].astype("float64")
-    rolling = values.rolling(roll_avg).mean()
+    rolling = None if single_point else values.rolling(roll_avg).mean()
 
     fig, ax = plt.subplots()
     try:
         ax.plot(shift_data["frame"], values, linewidth=0.3, color=color, label=label)
-        ax.plot(shift_data["frame"], rolling, linewidth=1, color=color)
+        if rolling is not None:
+            ax.plot(shift_data["frame"], rolling, linewidth=1, color=color)
         ax.legend(loc="upper left", fancybox=True, shadow=True, prop={"size": 7.5})
         ax.set_xlim(x_min, x_max)
         ax.set_ylim(y_min, y_max)  # proposal: y_max does set the top of the axis
-        ax.set_xticks(np.arange(x_min, x_max + x_step, step=x_step))
+        ax.set_xticks(np.arange(x_min, x_max + 1e-9, step=x_step))
         ax.set_yticks(np.arange(y_min, y_max, step=y_step))
         ax.yaxis.set_minor_locator(MultipleLocator(y_tick))
         ax.xaxis.set_minor_locator(MultipleLocator(x_tick))

@@ -1,10 +1,12 @@
 """Dispatcher: turns {function, params} from the web into function calls and
 resolves every path inside the session directory. Preprocessing calls Matej
 Kožić's traj2pdb2csv, and the trajectory map calls his matrix2map. Shift,
-average, and difference stay in trajmap_core."""
+average, and difference stay in trajmap_core. The shift graph axis follows
+the frames in its CSV unless the caller sets the limits."""
 
 from __future__ import annotations
 
+import math
 from typing import Callable
 
 import pandas as pd
@@ -80,11 +82,28 @@ def _handle_validate_csv(params: dict, session_id: str, job_id: str) -> dict:
     }
 
 
-def _map_number(params: dict, name: str, default, caster):
+def _whole_number(value, label: str) -> int:
+    if isinstance(value, bool) or value is None:
+        raise TrajMapError(f"{label} must be a whole number.")
     try:
-        return caster(params.get(name, default))
+        number = float(value)
     except (TypeError, ValueError) as exc:
-        raise TrajMapError(f"{name} must be a number.") from exc
+        raise TrajMapError(f"{label} must be a whole number.") from exc
+    if not math.isfinite(number) or not number.is_integer():
+        raise TrajMapError(f"{label} must be a whole number.")
+    return int(number)
+
+
+def _finite_number(value, label: str) -> float:
+    if isinstance(value, bool) or value is None:
+        raise TrajMapError(f"{label} must be a finite number.")
+    try:
+        number = float(value)
+    except (TypeError, ValueError) as exc:
+        raise TrajMapError(f"{label} must be a finite number.") from exc
+    if not math.isfinite(number):
+        raise TrajMapError(f"{label} must be a finite number.")
+    return number
 
 
 def _handle_matrix2map(params: dict, session_id: str, job_id: str) -> dict:
@@ -99,25 +118,16 @@ def _handle_matrix2map(params: dict, session_id: str, job_id: str) -> dict:
         matrix,
         output_path,
         params.get("title", ""),
-        x_major=_map_number(params, "x_major", 25, int),
-        x_minor=_map_number(params, "x_minor", 5, int),
-        y_major=_map_number(params, "y_major", 20, int),
-        y_minor=_map_number(params, "y_minor", 5, int),
-        vmin=_map_number(params, "vmin", 0.0, float),
-        vmax=_map_number(params, "vmax", 7.0, float),
-        cmap=_map_number(params, "cmap", 0, int),
-        aspect=_map_number(params, "aspect", 0, int),
+        x_major=_whole_number(params.get("x_major", 25), "x_major"),
+        x_minor=_whole_number(params.get("x_minor", 5), "x_minor"),
+        y_major=_whole_number(params.get("y_major", 20), "y_major"),
+        y_minor=_whole_number(params.get("y_minor", 5), "y_minor"),
+        vmin=_finite_number(params.get("vmin", 0.0), "vmin"),
+        vmax=_finite_number(params.get("vmax", 7.0), "vmax"),
+        cmap=_whole_number(params.get("cmap", 0), "cmap"),
+        aspect=_whole_number(params.get("aspect", 0), "aspect"),
     )
     return {"outputs": ["map.png"], "metadata": meta}
-
-
-def _whole_number(value, label: str) -> int:
-    if isinstance(value, bool):
-        raise TrajMapError(f"{label} must be a whole number.")
-    try:
-        return int(value)
-    except (TypeError, ValueError) as exc:
-        raise TrajMapError(f"{label} must be a whole number.") from exc
 
 
 def _shift_range_error(n_residues: int, n_frames: int) -> TrajMapError:
@@ -163,22 +173,40 @@ def _handle_shift2graph(params: dict, session_id: str, job_id: str) -> dict:
     shift_data = pd.read_csv(shift_csv_path)
     output_path = _out_path(session_id, job_id, "graph.png")
 
+    x_min_given = "x_min" in params
+    x_max_given = "x_max" in params
+    x_min = (
+        _finite_number(params["x_min"], "x_min")
+        if x_min_given
+        else float(shift_data["frame"].min())
+    )
+    x_max = (
+        _finite_number(params["x_max"], "x_max")
+        if x_max_given
+        else float(shift_data["frame"].max())
+    )
+    if not x_min_given and not x_max_given and x_min == x_max:
+        x_min -= 0.5
+        x_max += 0.5
+    elif x_min >= x_max:
+        raise TrajMapError("x_min must be less than x_max.")
+
     meta = core.shift2graph(
         shift_data,
         output_path,
         title=params.get("title", ""),
         label=params.get("label", ""),
-        y_min=float(params.get("y_min", 0.0)),
-        y_max=float(params.get("y_max", 5.0)),
-        y_step=float(params.get("y_step", 1.0)),
-        y_tick=float(params.get("y_tick", 0.1)),
-        x_min=float(params.get("x_min", 2.0)),
-        x_max=float(params["x_max"]) if "x_max" in params else float(shift_data["frame"].max()),
-        x_step=float(params.get("x_step", 20.0)),
-        x_tick=float(params.get("x_tick", 10.0)),
-        roll_avg=int(params.get("roll_avg", 10)),
+        y_min=_finite_number(params.get("y_min", 0.0), "y_min"),
+        y_max=_finite_number(params.get("y_max", 5.0), "y_max"),
+        y_step=_finite_number(params.get("y_step", 1.0), "y_step"),
+        y_tick=_finite_number(params.get("y_tick", 0.1), "y_tick"),
+        x_min=x_min,
+        x_max=x_max,
+        x_step=_whole_number(params.get("x_step", 20), "x_step"),
+        x_tick=_finite_number(params.get("x_tick", 10.0), "x_tick"),
+        roll_avg=_whole_number(params.get("roll_avg", 10), "roll_avg"),
         color=params.get("color", "black"),
-        dpi=int(params.get("dpi", 300)),
+        dpi=_whole_number(params.get("dpi", 300), "dpi"),
     )
     return {"outputs": ["graph.png"], "metadata": meta}
 
