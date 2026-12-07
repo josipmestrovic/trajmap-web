@@ -2,15 +2,14 @@
 
 Preprocessing goes through app/core/core_adapter.py into
 vendor/trajmap/TM_CORE.traj2pdb2csv. The trajectory map goes through the same
-adapter into TM_CORE.matrix2map. This module still draws the shift graph, the
-average, and the difference.
+adapter into TM_CORE.matrix2map. Average and difference go through the same
+adapter into TM_CORE.matrix_average and TM_CORE.matrix_diff. This module
+still draws the shift graph.
 """
 
 from __future__ import annotations
 
-import logging
 import math
-from typing import Sequence
 
 import matplotlib
 
@@ -22,8 +21,6 @@ import pandas as pd
 from matplotlib.ticker import MultipleLocator
 
 from .errors import TrajMapError
-
-logger = logging.getLogger("trajmap")
 
 
 # ---------------------------------------------------------------------------
@@ -200,33 +197,3 @@ def shift2graph(
         plt.close(fig)
 
     return {"output_path": output_path}
-
-
-# ---------------------------------------------------------------------------
-# matrix_average / matrix_subtract
-# ---------------------------------------------------------------------------
-
-def matrix_average(matrices: Sequence[pd.DataFrame]) -> pd.DataFrame:
-    """Average of two or more matrices of the same shape."""
-    if len(matrices) < 2:
-        raise TrajMapError("At least 2 matrices are required for an average.")
-    shape = matrices[0].shape
-    for m in matrices[1:]:
-        if m.shape != shape:
-            raise TrajMapError(
-                f"Matrices do not have the same shape: {shape} vs {m.shape}."
-            )
-    total = matrices[0].copy()
-    for m in matrices[1:]:
-        total = total + m.values
-    return total / len(matrices)
-
-
-def matrix_subtract(matrix_a: pd.DataFrame, matrix_b: pd.DataFrame) -> pd.DataFrame:
-    """Difference A - B. Both matrices must have the same shape."""
-    if matrix_a.shape != matrix_b.shape:
-        raise TrajMapError(
-            f"Matrices do not have the same shape: {matrix_a.shape} vs {matrix_b.shape}. "
-            "A difference is not possible (for example, simulations of different length)."
-        )
-    return matrix_a - matrix_b

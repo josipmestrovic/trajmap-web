@@ -1,9 +1,10 @@
 """Dispatcher: turns {function, params} from the web into function calls and
 resolves every path inside the session directory. Preprocessing calls Matej
-Kožić's traj2pdb2csv, and the trajectory map calls his matrix2map. Shift,
-average, and difference stay in trajmap_core. The shift graph x-axis follows
-the frames in its CSV unless the caller sets the limits. The y-axis fits the
-data unless y_max is set."""
+Kožić's traj2pdb2csv, and the trajectory map calls his matrix2map. Average
+and difference go through the adapter into matrix_average and matrix_diff.
+The shift graph stays in trajmap_core. Its x-axis follows the frames in its
+CSV unless the caller sets the limits. The y-axis fits the data unless y_max
+is set."""
 
 from __future__ import annotations
 
@@ -13,7 +14,7 @@ from typing import Callable
 import pandas as pd
 
 from . import trajmap_core as core
-from .core_adapter import preprocess, render_map
+from .core_adapter import average, difference, preprocess, render_map
 from .errors import TrajMapError
 from .. import sessions
 
@@ -223,7 +224,7 @@ def _handle_shift2graph(params: dict, session_id: str, job_id: str) -> dict:
 def _handle_matrix_average(params: dict, session_id: str, job_id: str) -> dict:
     csv_paths = [_in_path(session_id, p) for p in params["csv_paths"]]
     matrices = [core.csv2matrix(p) for p in csv_paths]
-    result = core.matrix_average(matrices)
+    result = average(matrices)
     output_path = _out_path(session_id, job_id, "average.csv")
     result.to_csv(output_path, index=False)
     return {"outputs": ["average.csv"], "metadata": {"n_matrices": len(matrices)}}
@@ -234,7 +235,7 @@ def _handle_matrix_subtract(params: dict, session_id: str, job_id: str) -> dict:
     path_b = _in_path(session_id, params["csv_path_b"])
     matrix_a = core.csv2matrix(path_a)
     matrix_b = core.csv2matrix(path_b)
-    result = core.matrix_subtract(matrix_a, matrix_b)
+    result = difference(matrix_a, matrix_b)
     output_path = _out_path(session_id, job_id, "difference.csv")
     result.to_csv(output_path, index=False)
     return {"outputs": ["difference.csv"], "metadata": {}}
