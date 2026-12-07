@@ -20,8 +20,10 @@ JOB_TIMEOUT_SECONDS = int(os.environ.get("TRAJMAP_JOB_TIMEOUT", str(30 * 60)))  
 
 WORKER_POLL_INTERVAL_SECONDS = 2
 
-# Public cmap codes. turbo (6) and the joke map (666) are left out.
-ALLOWED_CMAP_CODES = {0, 1, 2, 3, 4, 5}
+# Colormap codes TM_CORE.matrix2map accepts: 0 magma, 1 seismic,
+# 2 viridis_capped, 3 seismic_capped, 4 viridis_segmented.
+# Code 5 (Greys) is not in the core. turbo (6) and the joke map (666) stay out.
+ALLOWED_CMAP_CODES = {0, 1, 2, 3, 4}
 ALLOWED_GRAPH_COLORS = {"black", "blue", "red", "green", "orange", "purple", "gray"}
 
 MATRIX_MAX_DIM = 10_000  # reject an oversized CSV

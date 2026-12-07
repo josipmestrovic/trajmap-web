@@ -108,6 +108,28 @@ def _finite_number(value, label: str) -> float:
     return number
 
 
+def _map_color_limits(params: dict, cmap: int) -> tuple[float, float]:
+    """Range for matrix2map.
+
+    The core draws whatever vmin and vmax it is given. Seismic maps (1 and 3)
+    stay symmetric around zero here, including when only one limit was sent.
+    """
+    seismic = cmap in (1, 3)
+    has_min = "vmin" in params
+    has_max = "vmax" in params
+    if seismic and has_min != has_max:
+        if has_min:
+            vmin = _finite_number(params["vmin"], "vmin")
+            return vmin, -vmin
+        vmax = _finite_number(params["vmax"], "vmax")
+        return -vmax, vmax
+    if not has_min and not has_max:
+        return (-7.0, 7.0) if seismic else (0.0, 7.0)
+    vmin = _finite_number(params["vmin"], "vmin") if has_min else 0.0
+    vmax = _finite_number(params["vmax"], "vmax") if has_max else 7.0
+    return vmin, vmax
+
+
 def _handle_matrix2map(params: dict, session_id: str, job_id: str) -> dict:
     try:
         csv_path = _in_path(session_id, params["csv_path"])
@@ -115,6 +137,8 @@ def _handle_matrix2map(params: dict, session_id: str, job_id: str) -> dict:
         raise TrajMapError("csv_path is required.") from exc
     matrix = core.csv2matrix(csv_path)
     output_path = _out_path(session_id, job_id, "map.png")
+    cmap = _whole_number(params.get("cmap", 0), "cmap")
+    vmin, vmax = _map_color_limits(params, cmap)
 
     meta = render_map(
         matrix,
@@ -124,9 +148,9 @@ def _handle_matrix2map(params: dict, session_id: str, job_id: str) -> dict:
         x_minor=_whole_number(params.get("x_minor", 5), "x_minor"),
         y_major=_whole_number(params.get("y_major", 20), "y_major"),
         y_minor=_whole_number(params.get("y_minor", 5), "y_minor"),
-        vmin=_finite_number(params.get("vmin", 0.0), "vmin"),
-        vmax=_finite_number(params.get("vmax", 7.0), "vmax"),
-        cmap=_whole_number(params.get("cmap", 0), "cmap"),
+        vmin=vmin,
+        vmax=vmax,
+        cmap=cmap,
         aspect=_whole_number(params.get("aspect", 0), "aspect"),
     )
     return {"outputs": ["map.png"], "metadata": meta}

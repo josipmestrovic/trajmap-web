@@ -37,17 +37,81 @@ document.getElementById("preproc-run").addEventListener("click", async () => {
 });
 
 // --- 2) Trajectory map ---
+// True until the user types a color range. The seismic default -7..7 then
+// returns to 0..7 when a sequential map is chosen again. A typed range stays.
+let seismicRangeUntouched = true;
+
+function mapLimit(id) {
+    return document.getElementById(id);
+}
+
+function readMapLimit(input) {
+    if (input.value.trim() === "") return null;
+    const value = Number(input.value);
+    return Number.isFinite(value) ? value : null;
+}
+
+function writeMapLimits(vmin, vmax) {
+    mapLimit("map-vmin").value = String(vmin);
+    mapLimit("map-vmax").value = String(vmax);
+}
+
+function isSeismicCode(code) {
+    return code === "1" || code === "3";
+}
+
+document.getElementById("map-cmap").addEventListener("change", () => {
+    const code = document.getElementById("map-cmap").value;
+    const vmin = readMapLimit(mapLimit("map-vmin"));
+    const vmax = readMapLimit(mapLimit("map-vmax"));
+    const symmetric = vmin !== null && vmax !== null && Math.abs(vmin + vmax) < 1e-9 && vmax > 0;
+    if (isSeismicCode(code) && !symmetric) {
+        let magnitude = Math.max(Math.abs(vmin ?? 0), Math.abs(vmax ?? 0));
+        if (!Number.isFinite(magnitude) || magnitude === 0) magnitude = 7;
+        const stillDefault = seismicRangeUntouched && magnitude === 7;
+        writeMapLimits(-magnitude, magnitude);
+        seismicRangeUntouched = stillDefault;
+    } else if (
+        (code === "0" || code === "2" || code === "4")
+        && seismicRangeUntouched
+        && vmin === -7
+        && vmax === 7
+    ) {
+        writeMapLimits(0, 7);
+    }
+});
+
+function onMapLimitInput() {
+    seismicRangeUntouched = false;
+    const code = document.getElementById("map-cmap").value;
+    if (!isSeismicCode(code)) return;
+    const value = readMapLimit(this);
+    if (value === null || value === 0) return;
+    const magnitude = Math.abs(value);
+    writeMapLimits(-magnitude, magnitude);
+}
+
+document.getElementById("map-vmin").addEventListener("input", onMapLimitInput);
+document.getElementById("map-vmax").addEventListener("input", onMapLimitInput);
+
 document.getElementById("map-run").addEventListener("click", async () => {
     const status = document.getElementById("map-status");
     try {
+        const cmap = parseInt(document.getElementById("map-cmap").value, 10);
+        const vmin = parseFloat(document.getElementById("map-vmin").value);
+        const vmax = parseFloat(document.getElementById("map-vmax").value);
+        if ((cmap === 1 || cmap === 3) && !(Number.isFinite(vmin) && Number.isFinite(vmax) && vmax > 0 && Math.abs(vmin + vmax) < 1e-9)) {
+            status.textContent = "The color range must be symmetric around zero.";
+            return;
+        }
         status.textContent = "Uploading matrix...";
         const csvPath = await uploadFile(document.getElementById("map-csv-file"));
         const jobId = await createJob("matrix2map", {
             csv_path: csvPath,
             title: document.getElementById("map-title").value,
-            vmin: parseFloat(document.getElementById("map-vmin").value),
-            vmax: parseFloat(document.getElementById("map-vmax").value),
-            cmap: parseInt(document.getElementById("map-cmap").value, 10),
+            vmin,
+            vmax,
+            cmap,
         });
         goToResults(jobId);
     } catch (e) {

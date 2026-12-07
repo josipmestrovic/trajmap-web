@@ -4,6 +4,7 @@ The import is lazy so the app and the tests start without mdtraj."""
 from __future__ import annotations
 
 import contextlib
+import math
 import os
 import sys
 from pathlib import Path
@@ -11,6 +12,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from .. import config
 from .errors import TrajMapError
 
 _CORE_DIR = Path(__file__).resolve().parents[2] / "vendor" / "trajmap"
@@ -115,7 +117,9 @@ def render_map(
 
     csv2matrix has already dropped the empty reference frame. This puts that
     column back so the core's own axis numbers stay in place. The core then
-    pads one extra row and column.
+    pads one extra row and column. Colormap codes are the core's 0-4. Seismic
+    maps (1 and 3) need vmin = -vmax, because the core does not make that
+    range symmetric.
     """
     for value, label in (
         (x_major, "x_major"),
@@ -129,11 +133,16 @@ def render_map(
         raise TrajMapError("vmin must be a number.")
     if not isinstance(vmax, (int, float)) or isinstance(vmax, bool):
         raise TrajMapError("vmax must be a number.")
-    if float(vmin) >= float(vmax):
+    if isinstance(cmap, bool) or not isinstance(cmap, int) or cmap not in config.ALLOWED_CMAP_CODES:
+        raise TrajMapError("cmap must be a whole number from 0 to 4.")
+    cmap_code = cmap
+    vmin_value = float(vmin)
+    vmax_value = float(vmax)
+    if cmap_code in (1, 3):
+        if not (vmax_value > 0 and math.isclose(vmin_value, -vmax_value, rel_tol=0, abs_tol=1e-9)):
+            raise TrajMapError("vmin and vmax must be symmetric around zero for a seismic map.")
+    elif vmin_value >= vmax_value:
         raise TrajMapError("vmin must be less than vmax.")
-    cmap_code = _whole_number(cmap, "cmap")
-    if cmap_code not in range(6):
-        raise TrajMapError("cmap must be a whole number from 0 to 5.")
     aspect_code = _whole_number(aspect, "aspect")
     if aspect_code not in (0, 1):
         raise TrajMapError("aspect must be 0 (auto) or 1 (square pixels).")
@@ -144,16 +153,15 @@ def render_map(
     n_residues, n_frames = values.shape
     reference = np.full((n_residues, 1), np.nan)
     drawing = np.hstack((reference, values))
-    core_cmap = "Greys" if cmap_code == 5 else cmap_code
     params = [
         x_major,
         x_minor,
         y_major,
         y_minor,
-        float(vmin),
-        float(vmax),
+        vmin_value,
+        vmax_value,
         int(n_residues),
-        core_cmap,
+        cmap_code,
         aspect_code,
     ]
 

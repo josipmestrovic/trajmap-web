@@ -56,10 +56,11 @@ def test_render_map_passes_core_params_and_closes_figures(monkeypatch, tmp_path)
     matrix = np.arange(6, dtype=float).reshape(2, 3)
     out = tmp_path / "map.png"
 
-    result = render_map(matrix, out, "Title", **_map_kwargs(cmap=5))
+    result = render_map(matrix, out, "Title", **_map_kwargs(cmap=4))
 
     call = calls[0]
-    assert call["params"] == [25, 5, 20, 5, 0.0, 7.0, 2, "Greys", 0]
+    assert call["params"] == [25, 5, 20, 5, 0.0, 7.0, 2, 4, 0]
+    assert type(call["params"][7]) is int
     assert call["matrix"].shape == (2, 4)
     assert np.isnan(call["matrix"][:, 0]).all()
     assert call["matrix"][0, 1] == 0
@@ -167,4 +168,103 @@ def test_dispatcher_casts_map_parameters(monkeypatch, tmp_path):
     assert type(seen[0]["x_major"]) is int
     assert seen[0]["x_major"] == 25
     assert seen[0]["cmap"] == 0
+    assert seen[0]["vmin"] == 0.0
+    assert seen[0]["vmax"] == 7.0
     assert seen[0]["title"] == "Cast"
+
+
+@pytest.mark.parametrize("cmap_code", [0, 1, 2, 3, 4])
+def test_render_map_passes_core_colormap_codes_as_ints(monkeypatch, tmp_path, cmap_code):
+    calls = []
+    _install_core_stub(monkeypatch, calls)
+    limits = {"vmin": -7.0, "vmax": 7.0} if cmap_code in (1, 3) else {}
+    render_map(np.ones((2, 2)), tmp_path / "map.png", "title", **_map_kwargs(cmap=cmap_code, **limits))
+    assert calls[0]["params"][7] == cmap_code
+    assert type(calls[0]["params"][7]) is int
+
+
+@pytest.mark.parametrize("cmap_code", [5, 6, -1, 666, 1.5, True, "1"])
+def test_render_map_rejects_a_colormap_outside_the_core(monkeypatch, tmp_path, cmap_code):
+    calls = []
+    _install_core_stub(monkeypatch, calls)
+    with pytest.raises(TrajMapError, match="cmap must be a whole number from 0 to 4"):
+        render_map(np.ones((2, 2)), tmp_path / "map.png", "title", **_map_kwargs(cmap=cmap_code))
+    assert calls == []
+
+
+@pytest.mark.parametrize("cmap_code", [1, 3])
+def test_seismic_range_must_be_symmetric(monkeypatch, tmp_path, cmap_code):
+    calls = []
+    _install_core_stub(monkeypatch, calls)
+    with pytest.raises(TrajMapError, match="symmetric around zero"):
+        render_map(np.ones((2, 2)), tmp_path / "bad.png", "title", **_map_kwargs(cmap=cmap_code, vmin=0, vmax=7))
+    assert calls == []
+
+    render_map(np.ones((2, 2)), tmp_path / "ok.png", "title", **_map_kwargs(cmap=cmap_code, vmin=-7, vmax=7))
+    assert calls[0]["params"][4] == -7.0
+    assert calls[0]["params"][5] == 7.0
+
+
+def test_magma_still_accepts_a_positive_range(monkeypatch, tmp_path):
+    calls = []
+    _install_core_stub(monkeypatch, calls)
+    render_map(np.ones((2, 2)), tmp_path / "map.png", "title", **_map_kwargs(cmap=0, vmin=0, vmax=7))
+    assert calls[0]["params"][4] == 0.0
+    assert calls[0]["params"][5] == 7.0
+
+
+def test_zero_matrix_reaches_the_core_with_a_symmetric_range(monkeypatch, tmp_path):
+    calls = []
+    _install_core_stub(monkeypatch, calls)
+    result = render_map(np.zeros((3, 4)), tmp_path / "zero.png", "difference", **_map_kwargs(cmap=1, vmin=-7, vmax=7))
+    vmin, vmax = calls[0]["params"][4], calls[0]["params"][5]
+    assert vmin == -vmax
+    assert vmax > 0
+    assert result == {"n_residues": 3, "n_frames": 4}
+
+
+def _run_map_job(monkeypatch, tmp_path, params, job_id="job-limits"):
+    data = _point_data_at(monkeypatch, tmp_path)
+    from app.core import dispatcher
+
+    session_id = "session-one"
+    uploads = data / "sessions" / session_id / "uploads"
+    uploads.mkdir(parents=True, exist_ok=True)
+    (uploads / "matrix.csv").write_text("0,1\n1.5,2.5\n", encoding="utf-8")
+    seen = []
+
+    def fake_render_map(matrix, out_png, title, **kwargs):
+        seen.append(kwargs)
+        Path(out_png).write_bytes(b"png")
+        return {"n_residues": 1, "n_frames": 2}
+
+    monkeypatch.setattr(dispatcher, "render_map", fake_render_map)
+    dispatcher.run_job(
+        "matrix2map",
+        {"csv_path": "uploads/matrix.csv", **params},
+        session_id,
+        job_id,
+    )
+    return seen[0]
+
+
+def test_dispatcher_defaults_seismic_limits_and_keeps_magma(monkeypatch, tmp_path):
+    magma = _run_map_job(monkeypatch, tmp_path, {"cmap": 0}, "job-magma")
+    assert magma["vmin"] == 0.0 and magma["vmax"] == 7.0
+
+    seismic = _run_map_job(monkeypatch, tmp_path, {"cmap": 1}, "job-seismic")
+    assert seismic["vmin"] == -7.0 and seismic["vmax"] == 7.0
+
+    capped = _run_map_job(monkeypatch, tmp_path, {"cmap": 3}, "job-capped")
+    assert capped["vmin"] == -7.0 and capped["vmax"] == 7.0
+
+    from_text = _run_map_job(monkeypatch, tmp_path, {"cmap": "1"}, "job-text")
+    assert from_text["cmap"] == 1
+    assert type(from_text["cmap"]) is int
+    assert from_text["vmin"] == -7.0 and from_text["vmax"] == 7.0
+
+
+def test_dispatcher_mirrors_a_single_seismic_limit(monkeypatch, tmp_path):
+    seen = _run_map_job(monkeypatch, tmp_path, {"cmap": 1, "vmin": -5})
+    assert seen["vmin"] == -5.0
+    assert seen["vmax"] == 5.0
