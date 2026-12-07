@@ -1,5 +1,5 @@
-"""Call Matej Kožić's preprocessing and map functions. The import is lazy so
-the app and the tests start without mdtraj."""
+"""Call Matej Kožić's preprocessing, map, average, and difference functions.
+The import is lazy so the app and the tests start without mdtraj."""
 
 from __future__ import annotations
 
@@ -178,3 +178,58 @@ def render_map(
         raise TrajMapError("Could not draw the trajectory map.")
 
     return {"n_residues": int(n_residues), "n_frames": int(n_frames)}
+
+
+def _same_shape(left: pd.DataFrame, right: pd.DataFrame, *, difference: bool) -> None:
+    if left.shape == right.shape:
+        return
+    message = f"Matrices do not have the same shape: {left.shape} vs {right.shape}."
+    if difference:
+        message += (
+            " A difference is not possible (for example, simulations of different length)."
+        )
+    raise TrajMapError(message)
+
+
+def _frame_from(values, template: pd.DataFrame) -> pd.DataFrame:
+    return pd.DataFrame(np.asarray(values), index=template.index, columns=template.columns)
+
+
+def average(matrices) -> pd.DataFrame:
+    """Element-wise mean of two or more matrices, by position.
+
+    Values go to TM_CORE.matrix_average as plain arrays, so column labels are
+    not aligned. The result keeps the columns and index of the first matrix.
+    NaN stays NaN.
+    """
+    if len(matrices) < 2:
+        raise TrajMapError("At least 2 matrices are required for an average.")
+    first = matrices[0]
+    for matrix in matrices[1:]:
+        _same_shape(first, matrix, difference=False)
+
+    core = _load_core()
+    try:
+        with open(os.devnull, "w", encoding="utf-8") as sink, contextlib.redirect_stdout(sink):
+            values = core.matrix_average(*[matrix.to_numpy() for matrix in matrices])
+    except ValueError as exc:
+        message = str(exc).strip() or "Could not average the matrices."
+        raise TrajMapError(message) from exc
+    return _frame_from(values, first)
+
+
+def difference(matrix_a: pd.DataFrame, matrix_b: pd.DataFrame) -> pd.DataFrame:
+    """Element-wise difference A - B, by position.
+
+    Values go to TM_CORE.matrix_diff as plain arrays, so column labels are
+    not aligned. The result keeps the columns and index of A. NaN stays NaN.
+    """
+    _same_shape(matrix_a, matrix_b, difference=True)
+    core = _load_core()
+    try:
+        with open(os.devnull, "w", encoding="utf-8") as sink, contextlib.redirect_stdout(sink):
+            values = core.matrix_diff(matrix_a.to_numpy(), matrix_b.to_numpy())
+    except ValueError as exc:
+        message = str(exc).strip() or "Could not subtract the matrices."
+        raise TrajMapError(message) from exc
+    return _frame_from(values, matrix_a)
