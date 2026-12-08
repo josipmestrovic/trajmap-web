@@ -114,3 +114,101 @@ def test_matrix_jobs_reject_infinity(monkeypatch, tmp_path, function, params):
     _write(data, "ok.csv", "a,b\n1,2\n")
     with pytest.raises(TrajMapError, match="infinite \\(inf\\) values"):
         dispatcher.run_job(function, params, "session-one", "job-inf")
+
+
+def test_matrices_are_the_callers_finished_csvs_newest_first(monkeypatch, tmp_path):
+    data = _point_data_at(monkeypatch, tmp_path)
+    from app import create_app, jobs
+
+    app = create_app()
+    owner = app.test_client()
+    owner.get("/")
+    with owner.session_transaction() as sess:
+        session_id = sess["sid"]
+
+    older = jobs.create_job(session_id, "preprocess", {})
+    jobs.mark_finished(older, ["matrix.csv"], {"n_residues": 3, "n_frames": 4})
+    shift = jobs.create_job(session_id, "matrix2shift", {})
+    jobs.mark_finished(shift, ["shift.csv"], {"n_points": 3})
+    queued = jobs.create_job(session_id, "matrix_average", {})
+    newer = jobs.create_job(session_id, "matrix_subtract", {})
+    jobs.mark_finished(newer, ["difference.csv"], {})
+
+    body = owner.get("/api/matrices").get_json()
+    matrices = body["matrices"]
+    assert [item["job_id"] for item in matrices] == [newer, older]
+    assert matrices[0]["label"] == "Difference"
+    assert matrices[0]["path"] == f"results/{newer}/difference.csv"
+    assert "n_residues" not in matrices[0]
+    assert matrices[1]["label"] == "Preprocess"
+    assert matrices[1]["n_residues"] == 3
+    assert matrices[1]["n_frames"] == 4
+    assert matrices[1]["path"] == f"results/{older}/matrix.csv"
+
+    status = owner.get(f"/api/jobs/{older}").get_json()
+    assert status["session_id"] == session_id
+
+    other = app.test_client()
+    other.get("/")
+    assert other.get("/api/matrices").get_json() == {"matrices": []}
+    assert other.get(f"/api/jobs/{older}").status_code == 404
+    assert queued
+
+
+def test_a_listed_matrix_can_be_averaged_and_drawn(monkeypatch, tmp_path):
+    data = _point_data_at(monkeypatch, tmp_path)
+    from app.core import dispatcher
+
+    session_id = "session-one"
+    paths = [
+        _write(data, "a.csv", "a,b\n1,2\n3,4\n"),
+        _write(data, "b.csv", "a,b\n5,6\n7,8\n"),
+        _write(data, "c.csv", "a,b\n9,0\n1,2\n"),
+    ]
+    averaged = dispatcher.run_job(
+        "matrix_average",
+        {"csv_paths": paths},
+        session_id,
+        "job-average",
+    )
+    assert averaged["outputs"] == ["average.csv"]
+
+    seen = []
+
+    def fake_render_map(matrix, out_png, title, **kwargs):
+        seen.append({"shape": matrix.shape, **kwargs})
+        Path(out_png).write_bytes(b"png")
+        return {"n_residues": 2, "n_frames": 2}
+
+    monkeypatch.setattr(dispatcher, "render_map", fake_render_map)
+    dispatcher.run_job(
+        "matrix2map",
+        {"csv_path": "results/job-average/average.csv", "title": "Average", "cmap": 0},
+        session_id,
+        "job-map",
+    )
+    assert seen[0]["shape"] == (2, 2)
+    assert seen[0]["vmin"] == 0.0
+    assert seen[0]["vmax"] == 7.0
+
+    dispatcher.run_job(
+        "matrix_subtract",
+        {"csv_path_a": paths[0], "csv_path_b": paths[0]},
+        session_id,
+        "job-difference",
+    )
+    dispatcher.run_job(
+        "matrix2map",
+        {
+            "csv_path": "results/job-difference/difference.csv",
+            "title": "Difference",
+            "cmap": 1,
+            "vmin": -7,
+            "vmax": 7,
+        },
+        session_id,
+        "job-diff-map",
+    )
+    assert seen[1]["cmap"] == 1
+    assert seen[1]["vmin"] == -7.0
+    assert seen[1]["vmax"] == 7.0

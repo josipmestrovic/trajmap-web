@@ -1,4 +1,8 @@
-"""CRUD for the jobs table. The queue is FIFO."""
+"""CRUD for the jobs table. The queue is FIFO.
+
+list_matrices is the session's finished matrix CSVs, newest first, for the
+analyze page to reuse without a new upload.
+"""
 
 from __future__ import annotations
 
@@ -83,6 +87,52 @@ def mark_failed(job_id: str, error_message: str) -> None:
         conn.commit()
     finally:
         conn.close()
+
+
+_MATRIX_OUTPUTS = {
+    "preprocess": ("matrix.csv", "Preprocess"),
+    "matrix_average": ("average.csv", "Average"),
+    "matrix_subtract": ("difference.csv", "Difference"),
+}
+
+
+def list_matrices(session_id: str) -> list[dict]:
+    """Finished matrix CSVs for one session, newest first.
+
+    shift.csv is a series, not a matrix, so a shift job is not included.
+    """
+    conn = db_module.get_connection()
+    try:
+        rows = conn.execute(
+            "SELECT * FROM jobs WHERE session_id = ? AND status = 'finished' "
+            "ORDER BY created_at DESC",
+            (session_id,),
+        ).fetchall()
+    finally:
+        conn.close()
+
+    items = []
+    for row in rows:
+        job = _row_to_dict(row)
+        spec = _MATRIX_OUTPUTS.get(job["function"])
+        stored = job.get("outputs") or {}
+        filenames = stored.get("outputs") or []
+        if spec is None or spec[0] not in filenames:
+            continue
+        metadata = stored.get("metadata") or {}
+        item = {
+            "job_id": job["id"],
+            "function": job["function"],
+            "label": spec[1],
+            "path": f"results/{job['id']}/{spec[0]}",
+            "created_at": job["created_at"],
+        }
+        if "n_residues" in metadata:
+            item["n_residues"] = metadata["n_residues"]
+        if "n_frames" in metadata:
+            item["n_frames"] = metadata["n_frames"]
+        items.append(item)
+    return items
 
 
 def _row_to_dict(row) -> dict:
