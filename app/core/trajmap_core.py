@@ -28,11 +28,15 @@ from .errors import TrajMapError
 # ---------------------------------------------------------------------------
 
 def csv2matrix(csv_path: str) -> pd.DataFrame:
-    """Load and check a CSV matrix (residue x frame)."""
+    """Load and check a CSV matrix (residue x frame).
+
+    An all-NaN first column is the empty reference frame and is dropped.
+    Any other NaN, and any infinity, is rejected.
+    """
     try:
         matrix = pd.read_csv(csv_path, index_col=None)
     except FileNotFoundError as exc:
-        raise TrajMapError(f"File not found: {csv_path}") from exc
+        raise TrajMapError("The CSV file was not found.") from exc
     except pd.errors.EmptyDataError as exc:
         raise TrajMapError("The CSV file is empty.") from exc
 
@@ -55,6 +59,10 @@ def csv2matrix(csv_path: str) -> pd.DataFrame:
 
     if matrix.isna().any().any():
         raise TrajMapError("The CSV contains empty (NaN) values.")
+
+    # NaN is already rejected. Anything still non-finite is an infinity.
+    if not np.isfinite(matrix.to_numpy(dtype=float)).all():
+        raise TrajMapError("The CSV contains infinite (inf) values.")
 
     if matrix.shape[0] > 10_000 or matrix.shape[1] > 10_000:
         raise TrajMapError(
