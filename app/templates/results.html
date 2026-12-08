@@ -15,7 +15,9 @@
             {% if filename.endswith(".png") %}
                 <img src="/api/results/files/{{ job.session_id }}/{{ job.id }}/{{ filename }}" alt="Result" class="result-image">
             {% endif %}
-            <p><a href="/api/results/files/{{ job.session_id }}/{{ job.id }}/{{ filename }}" download>Download {{ filename }}</a></p>
+            <p><a href="/api/results/files/{{ job.session_id }}/{{ job.id }}/{{ filename }}" download>
+                {% if filename == "traj2pdb_output.pdb" %}Aligned trajectory (PDB){% else %}Download {{ filename }}{% endif %}
+            </a></p>
         {% endfor %}
     {% elif job.status == "failed" %}
         <p class="error">{{ job.error_message }}</p>

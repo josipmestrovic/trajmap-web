@@ -1,5 +1,6 @@
-"""JSON API used by the frontend: upload, job create/status, sample data,
-and result download. Paths are checked with sessions.resolve_within_session."""
+"""JSON API used by the frontend: upload, job create/status, the session's
+reusable matrices, sample data, and result download. Paths are checked with
+sessions.resolve_within_session."""
 
 from __future__ import annotations
 
@@ -61,11 +62,18 @@ def job_status(job_id: str):
         return jsonify({"error": "Job not found."}), 404
     return jsonify({
         "job_id": job["id"],
+        "session_id": job["session_id"],
         "function": job["function"],
         "status": job["status"],
         "outputs": job["outputs"],
         "error_message": job["error_message"],
     })
+
+
+@api_bp.route("/matrices", methods=["GET"])
+def list_matrices():
+    session_id = get_or_create_session_id()
+    return jsonify({"matrices": jobs.list_matrices(session_id)})
 
 
 @api_bp.route("/sample", methods=["POST"])

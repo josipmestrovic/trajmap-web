@@ -314,7 +314,7 @@ def test_explicit_y_max_is_kept_and_the_legend_names_the_average(monkeypatch, tm
     assert captured["ax"].get_ylim() == (0.0, 5.0)
 
     captured = _drawn_axis(monkeypatch)
-    shift2graph(series, str(tmp_path / "auto.png"), "Shift", "region")
+    shift2graph(series, str(tmp_path / "auto.png"), "Shift", "region", roll_avg=10)
     assert captured["ax"].get_ylim()[1] == 7
     assert captured["ax"].lines[1].get_label() == "rolling average"
 
@@ -392,3 +392,97 @@ def test_y_max_of_zero_is_rejected(monkeypatch, tmp_path):
             session_id,
             "job-zero",
         )
+
+
+def test_rolling_average_is_off_unless_a_window_is_set(monkeypatch, tmp_path):
+    from app.core.trajmap_core import shift2graph
+
+    series = pd.DataFrame({"frame": list(range(2, 12)), "shift": [1.0] * 10})
+    for extra in ({}, {"roll_avg": 0}):
+        captured = _drawn_axis(monkeypatch)
+        shift2graph(series, str(tmp_path / "off.png"), "Shift", "region", **extra)
+        labels = [line.get_label() for line in captured["ax"].lines]
+        assert labels == ["region"]
+
+    captured = _drawn_axis(monkeypatch)
+    shift2graph(series, str(tmp_path / "on.png"), "Shift", "region", roll_avg=3)
+    labels = [line.get_label() for line in captured["ax"].lines]
+    assert labels == ["region", "rolling average"]
+
+
+def test_dispatcher_defaults_the_rolling_average_to_off(monkeypatch, tmp_path):
+    data = _point_data_at(monkeypatch, tmp_path)
+    from app.core import dispatcher
+
+    uploads = data / "sessions" / "session-one" / "uploads"
+    uploads.mkdir(parents=True)
+    pd.DataFrame({"frame": [2, 3, 4], "shift": [1.0, 2.0, 3.0]}).to_csv(
+        uploads / "shift.csv", index=False
+    )
+    seen = []
+
+    def fake_shift2graph(shift_data, output_path, title, label, **kwargs):
+        seen.append(kwargs)
+        Path(output_path).write_bytes(b"png")
+        return {"output_path": output_path}
+
+    monkeypatch.setattr(dispatcher.core, "shift2graph", fake_shift2graph)
+    dispatcher.run_job(
+        "shift2graph",
+        {"shift_csv_path": "uploads/shift.csv", "title": "Shift", "label": "region"},
+        "session-one",
+        "job-off",
+    )
+    assert seen[0]["roll_avg"] == 0
+
+
+@pytest.mark.parametrize(
+    "function,params,match",
+    [
+        ("validate_csv", {}, "csv_path is required."),
+        ("matrix2map", {}, "csv_path is required."),
+        ("matrix2shift", {}, "csv_path is required."),
+        ("shift2graph", {}, "shift_csv_path is required."),
+        ("matrix_average", {}, "csv_paths is required."),
+        ("matrix_subtract", {}, "csv_path_a is required."),
+        ("matrix_subtract", {"csv_path_a": "uploads/a.csv"}, "csv_path_b is required."),
+    ],
+)
+def test_missing_parameters_are_readable(monkeypatch, tmp_path, function, params, match):
+    _point_data_at(monkeypatch, tmp_path)
+    from app.core import dispatcher
+
+    with pytest.raises(TrajMapError, match=match):
+        dispatcher.run_job(function, params, "session-one", "job-missing")
+
+
+@pytest.mark.parametrize("relative", ["../secret.csv", "{outside}"])
+def test_a_path_outside_the_session_is_readable(monkeypatch, tmp_path, relative):
+    data = _point_data_at(monkeypatch, tmp_path)
+    from app.core import dispatcher
+
+    outside = tmp_path / "secret.csv"
+    outside.write_text("a\n1\n", encoding="utf-8")
+    path = str(outside) if relative == "{outside}" else relative
+    with pytest.raises(TrajMapError, match="Path is outside the session directory."):
+        dispatcher.run_job(
+            "matrix2map",
+            {"csv_path": path},
+            "session-one",
+            "job-outside",
+        )
+    assert data.is_dir()
+
+
+def test_a_missing_shift_csv_does_not_leak_a_server_error(monkeypatch, tmp_path):
+    _point_data_at(monkeypatch, tmp_path)
+    from app.core import dispatcher
+
+    with pytest.raises(TrajMapError, match="^The shift CSV was not found.$"):
+        dispatcher.run_job(
+            "shift2graph",
+            {"shift_csv_path": "uploads/missing.csv"},
+            "session-one",
+            "job-missing-shift",
+        )
+

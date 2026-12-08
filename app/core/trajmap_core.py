@@ -28,11 +28,15 @@ from .errors import TrajMapError
 # ---------------------------------------------------------------------------
 
 def csv2matrix(csv_path: str) -> pd.DataFrame:
-    """Load and check a CSV matrix (residue x frame)."""
+    """Load and check a CSV matrix (residue x frame).
+
+    An all-NaN first column is the empty reference frame and is dropped.
+    Any other NaN, and any infinity, is rejected.
+    """
     try:
         matrix = pd.read_csv(csv_path, index_col=None)
     except FileNotFoundError as exc:
-        raise TrajMapError(f"File not found: {csv_path}") from exc
+        raise TrajMapError("The CSV file was not found.") from exc
     except pd.errors.EmptyDataError as exc:
         raise TrajMapError("The CSV file is empty.") from exc
 
@@ -55,6 +59,10 @@ def csv2matrix(csv_path: str) -> pd.DataFrame:
 
     if matrix.isna().any().any():
         raise TrajMapError("The CSV contains empty (NaN) values.")
+
+    # NaN is already rejected. Anything still non-finite is an infinity.
+    if not np.isfinite(matrix.to_numpy(dtype=float)).all():
+        raise TrajMapError("The CSV contains infinite (inf) values.")
 
     if matrix.shape[0] > 10_000 or matrix.shape[1] > 10_000:
         raise TrajMapError(
@@ -114,13 +122,15 @@ def shift2graph(
     x_max: float = 100.0,
     x_step: float = 20.0,
     x_tick: float = 10.0,
-    roll_avg: int = 10,
+    roll_avg: int = 0,
     color: str = "black",
     dpi: int = 300,
 ) -> dict:
     """Draw a shift graph. The y axis fits the data unless y_max is set.
     The x axis runs from x_min to x_max. One point is a marker, and its tick
-    is drawn only when that frame lies inside the x limits."""
+    is drawn only when that frame lies inside the x limits. roll_avg 0 draws
+    only the raw series; a positive window adds the rolling average.
+    """
     from .. import config  # local import to avoid a cycle when the package loads
 
     if color not in config.ALLOWED_GRAPH_COLORS:
@@ -128,17 +138,20 @@ def shift2graph(
             f"Color '{color}' is not allowed. Allowed: {sorted(config.ALLOWED_GRAPH_COLORS)}"
         )
     single_point = len(shift_data) == 1
-    if not single_point and (roll_avg < 1 or roll_avg >= len(shift_data)):
+    # 0 means the rolling average is off. A positive window must be shorter
+    # than the series, which is the same rule as before.
+    if roll_avg < 0 or (not single_point and roll_avg >= len(shift_data)):
         raise TrajMapError(
             f"roll_avg must be between 1 and {len(shift_data) - 1} (points: {len(shift_data)})."
         )
+    draw_rolling = (not single_point) and roll_avg >= 1
     if y_step <= 0 or x_step <= 0:
         raise TrajMapError("y_step and x_step must be positive.")
     if x_min >= x_max:
         raise TrajMapError("x_min must be less than x_max.")
 
     values = shift_data["shift"].astype("float64")
-    rolling = None if single_point else values.rolling(roll_avg).mean()
+    rolling = values.rolling(roll_avg).mean() if draw_rolling else None
     finite = values.to_numpy()
     finite = finite[np.isfinite(finite)]
     if rolling is not None:
@@ -171,13 +184,14 @@ def shift2graph(
             )
         else:
             ax.plot(shift_data["frame"], values, linewidth=0.3, color=color, label=label)
-            ax.plot(
-                shift_data["frame"],
-                rolling,
-                linewidth=1,
-                color=color,
-                label="rolling average",
-            )
+            if rolling is not None:
+                ax.plot(
+                    shift_data["frame"],
+                    rolling,
+                    linewidth=1,
+                    color=color,
+                    label="rolling average",
+                )
         ax.legend(loc="upper left", fancybox=True, shadow=True, prop={"size": 7.5})
         ax.set_ylim(y_min, y_max)  # proposal: y_max does set the top of the axis
         frame = float(shift_data["frame"].iloc[0])

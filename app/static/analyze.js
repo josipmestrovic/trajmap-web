@@ -141,7 +141,9 @@ document.getElementById("shift-run").addEventListener("click", async () => {
             shift_csv_path: shiftCsvPath,
             title: "Shift graph",
             label: "region",
-            roll_avg: parseInt(document.getElementById("roll-avg").value, 10),
+            roll_avg: document.getElementById("roll-avg").value.trim() === ""
+                ? 0
+                : parseInt(document.getElementById("roll-avg").value, 10),
             color: document.getElementById("shift-color").value,
         };
         const yMin = document.getElementById("y-min").value;
