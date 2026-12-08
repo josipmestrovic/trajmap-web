@@ -4,7 +4,13 @@
 async function pollJob(jobId) {
     while (true) {
         const res = await fetch(`/api/jobs/${jobId}`);
-        const data = await res.json();
+        let data;
+        try {
+            data = await res.json();
+        } catch (e) {
+            throw new Error("Could not read the job.");
+        }
+        if (!res.ok) throw new Error(data.error || "Could not read the job.");
         if (data.status === "finished" || data.status === "failed") return data;
         await new Promise((r) => setTimeout(r, 1500));
     }
