@@ -142,7 +142,8 @@ def shift2graph(
     # than the series, which is the same rule as before.
     if roll_avg < 0 or (not single_point and roll_avg >= len(shift_data)):
         raise TrajMapError(
-            f"roll_avg must be between 1 and {len(shift_data) - 1} (points: {len(shift_data)})."
+            "roll_avg 0 means off. The window must be from 1 to "
+            f"{len(shift_data) - 1} (points: {len(shift_data)})."
         )
     draw_rolling = (not single_point) and roll_avg >= 1
     if y_step <= 0 or x_step <= 0:
