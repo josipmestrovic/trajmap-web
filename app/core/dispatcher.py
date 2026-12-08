@@ -72,7 +72,12 @@ def _handle_preprocess(params: dict, session_id: str, job_id: str) -> dict:
         output_path,
         workdir,
     )
-    return {"outputs": ["matrix.csv"], "metadata": meta}
+    # The core writes this aligned trajectory in the job directory. It is not
+    # the uploaded file. List it only when that write happened.
+    outputs = ["matrix.csv"]
+    if (workdir / "traj2pdb_output.pdb").is_file():
+        outputs.append("traj2pdb_output.pdb")
+    return {"outputs": outputs, "metadata": meta}
 
 
 def _handle_validate_csv(params: dict, session_id: str, job_id: str) -> dict:

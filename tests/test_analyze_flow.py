@@ -46,6 +46,54 @@ def test_csv2matrix_does_not_report_the_absolute_path(tmp_path):
         csv2matrix(str(missing))
 
 
+def test_preprocess_lists_the_pdb_only_when_the_core_wrote_it(monkeypatch, tmp_path):
+    data = _point_data_at(monkeypatch, tmp_path)
+    from app.core import dispatcher
+
+    def fake_preprocess(topology, trajectory, stride, molecule, out_csv, workdir):
+        Path(workdir, "traj2pdb_output.pdb").write_bytes(b"ATOM")
+        return {"n_residues": 4, "n_frames": 2, "molecule": molecule}
+
+    monkeypatch.setattr(dispatcher, "preprocess", fake_preprocess)
+    session_id = "session-one"
+    params = {
+        "topology_path": "uploads/topology.pdb",
+        "trajectory_path": "uploads/trajectory.pdb",
+        "molecule": "protein",
+    }
+    listed = dispatcher.run_job("preprocess", params, session_id, "job-pdb")
+    assert listed["outputs"] == ["matrix.csv", "traj2pdb_output.pdb"]
+
+    def fake_without_pdb(topology, trajectory, stride, molecule, out_csv, workdir):
+        return {"n_residues": 4, "n_frames": 2, "molecule": molecule}
+
+    monkeypatch.setattr(dispatcher, "preprocess", fake_without_pdb)
+    missing = dispatcher.run_job("preprocess", params, session_id, "job-no-pdb")
+    assert missing["outputs"] == ["matrix.csv"]
+
+
+def test_pdb_download_is_limited_to_the_owning_session(monkeypatch, tmp_path):
+    data = _point_data_at(monkeypatch, tmp_path)
+    from app import create_app
+
+    app = create_app()
+    owner = app.test_client()
+    owner.get("/")
+    with owner.session_transaction() as sess:
+        session_id = sess["sid"]
+    job_dir = data / "sessions" / session_id / "results" / "job-one"
+    job_dir.mkdir(parents=True)
+    (job_dir / "traj2pdb_output.pdb").write_bytes(b"ATOM")
+
+    url = f"/api/results/files/{session_id}/job-one/traj2pdb_output.pdb"
+    assert owner.get(url).data == b"ATOM"
+
+    other = app.test_client()
+    other.get("/")
+    denied = other.get(url)
+    assert denied.status_code == 403
+
+
 @pytest.mark.parametrize(
     "function,params",
     [
