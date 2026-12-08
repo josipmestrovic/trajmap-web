@@ -1,5 +1,6 @@
-// /analyze page: upload, create a job, wait, then chain the next step
-// (for example preprocess, then a map or a shift graph).
+// /analyze page: upload a file or pick a finished matrix from the result menus,
+// create a job, wait, then chain the next step (for example preprocess, then a
+// map or a shift graph).
 
 async function pollJob(jobId) {
     while (true) {
@@ -61,44 +62,81 @@ function selectResult(selectId, path) {
     }
 }
 
-// --- 1) Preprocessing ---
-document.getElementById("preproc-run").addEventListener("click", async () => {
-    const status = document.getElementById("preproc-status");
+function resultFileLink(sessionId, jobId, name, label) {
+    const link = document.createElement("a");
+    link.href = "/api/results/files/"
+        + encodeURIComponent(sessionId) + "/"
+        + encodeURIComponent(jobId) + "/"
+        + encodeURIComponent(name);
+    link.download = name;
+    link.textContent = label;
+    return link;
+}
+
+function showRefreshError(status, error) {
+    const note = document.createElement("span");
+    note.textContent = error.message;
+    status.appendChild(document.createTextNode(" "));
+    status.appendChild(note);
+}
+
+async function whileRunning(button, action) {
+    button.disabled = true;
     try {
-        status.textContent = "Uploading files...";
-        const topologyPath = await uploadFile(document.getElementById("topology-file"));
-        const trajectoryInput = document.getElementById("trajectory-file");
-        const trajectoryPath = trajectoryInput.files && trajectoryInput.files.length > 0
-            ? await uploadFile(trajectoryInput)
-            : topologyPath;
-        const stride = parseInt(document.getElementById("stride").value, 10);
-        const molecule = document.getElementById("molecule-type").value;
-
-        status.textContent = "Running preprocessing...";
-        const jobId = await createJob("preprocess", {
-            topology_path: topologyPath,
-            trajectory_path: trajectoryPath,
-            stride,
-            molecule,
-        });
-        const result = await pollJob(jobId);
-        if (result.status === "failed") { status.textContent = result.error_message; return; }
-
-        const meta = result.outputs.metadata || {};
-        const names = result.outputs.outputs || [];
-        const links = names.map((name) => {
-            const href = `/api/results/files/${result.session_id}/${jobId}/${name}`;
-            const label = name === "traj2pdb_output.pdb" ? "Aligned trajectory (PDB)" : name;
-            return `<a href="${href}" download>${label}</a>`;
-        }).join(", ");
-        status.innerHTML = `Done. ${meta.n_residues} residues, ${meta.n_frames} frames. ${links}`;
-        await refreshMatrices();
-        const matrixPath = `results/${jobId}/${names[0]}`;
-        selectResult("map-matrix", matrixPath);
-        selectResult("shift-matrix", matrixPath);
-    } catch (e) {
-        status.textContent = e.message;
+        await action();
+    } finally {
+        button.disabled = false;
     }
+}
+
+// --- 1) Preprocessing ---
+document.getElementById("preproc-run").addEventListener("click", () => {
+    const button = document.getElementById("preproc-run");
+    const status = document.getElementById("preproc-status");
+    whileRunning(button, async () => {
+        try {
+            status.textContent = "Uploading files...";
+            const topologyPath = await uploadFile(document.getElementById("topology-file"));
+            const trajectoryInput = document.getElementById("trajectory-file");
+            const trajectoryPath = trajectoryInput.files && trajectoryInput.files.length > 0
+                ? await uploadFile(trajectoryInput)
+                : topologyPath;
+            const stride = parseInt(document.getElementById("stride").value, 10);
+            const molecule = document.getElementById("molecule-type").value;
+
+            status.textContent = "Running preprocessing...";
+            const jobId = await createJob("preprocess", {
+                topology_path: topologyPath,
+                trajectory_path: trajectoryPath,
+                stride,
+                molecule,
+            });
+            const result = await pollJob(jobId);
+            if (result.status === "failed") { status.textContent = result.error_message; return; }
+
+            const meta = result.outputs.metadata || {};
+            const names = result.outputs.outputs || [];
+            status.replaceChildren(
+                document.createTextNode(
+                    `Done. ${meta.n_residues} residues, ${meta.n_frames} frames. `,
+                ),
+            );
+            names.forEach((name, index) => {
+                if (index > 0) status.appendChild(document.createTextNode(", "));
+                const label = name === "traj2pdb_output.pdb" ? "Aligned trajectory (PDB)" : name;
+                status.appendChild(resultFileLink(result.session_id, jobId, name, label));
+            });
+            try {
+                await refreshMatrices();
+                selectResult("map-matrix", `results/${jobId}/${names[0]}`);
+                selectResult("shift-matrix", `results/${jobId}/${names[0]}`);
+            } catch (error) {
+                showRefreshError(status, error);
+            }
+        } catch (e) {
+            status.textContent = e.message;
+        }
+    });
 });
 
 // --- 2) Trajectory map ---
@@ -159,73 +197,79 @@ function onMapLimitInput() {
 document.getElementById("map-vmin").addEventListener("input", onMapLimitInput);
 document.getElementById("map-vmax").addEventListener("input", onMapLimitInput);
 
-document.getElementById("map-run").addEventListener("click", async () => {
+document.getElementById("map-run").addEventListener("click", () => {
+    const button = document.getElementById("map-run");
     const status = document.getElementById("map-status");
-    try {
-        const cmap = parseInt(document.getElementById("map-cmap").value, 10);
-        const vmin = parseFloat(document.getElementById("map-vmin").value);
-        const vmax = parseFloat(document.getElementById("map-vmax").value);
-        if ((cmap === 1 || cmap === 3) && !(Number.isFinite(vmin) && Number.isFinite(vmax) && vmax > 0 && Math.abs(vmin + vmax) < 1e-9)) {
-            status.textContent = "The color range must be symmetric around zero.";
-            return;
+    whileRunning(button, async () => {
+        try {
+            const cmap = parseInt(document.getElementById("map-cmap").value, 10);
+            const vmin = parseFloat(document.getElementById("map-vmin").value);
+            const vmax = parseFloat(document.getElementById("map-vmax").value);
+            if ((cmap === 1 || cmap === 3) && !(Number.isFinite(vmin) && Number.isFinite(vmax) && vmax > 0 && Math.abs(vmin + vmax) < 1e-9)) {
+                status.textContent = "The color range must be symmetric around zero.";
+                return;
+            }
+            status.textContent = "Reading the matrix...";
+            const csvPath = await chosenMatrixPath(
+                document.getElementById("map-csv-file"),
+                document.getElementById("map-matrix"),
+            );
+            const jobId = await createJob("matrix2map", {
+                csv_path: csvPath,
+                title: document.getElementById("map-title").value,
+                vmin,
+                vmax,
+                cmap,
+            });
+            goToResults(jobId);
+        } catch (e) {
+            status.textContent = e.message;
         }
-        status.textContent = "Reading the matrix...";
-        const csvPath = await chosenMatrixPath(
-            document.getElementById("map-csv-file"),
-            document.getElementById("map-matrix"),
-        );
-        const jobId = await createJob("matrix2map", {
-            csv_path: csvPath,
-            title: document.getElementById("map-title").value,
-            vmin,
-            vmax,
-            cmap,
-        });
-        goToResults(jobId);
-    } catch (e) {
-        status.textContent = e.message;
-    }
+    });
 });
 
 // --- 3) Shift graph (matrix2shift -> shift2graph) ---
-document.getElementById("shift-run").addEventListener("click", async () => {
+document.getElementById("shift-run").addEventListener("click", () => {
+    const button = document.getElementById("shift-run");
     const status = document.getElementById("shift-status");
-    try {
-        status.textContent = "Reading the matrix...";
-        const csvPath = await chosenMatrixPath(
-            document.getElementById("shift-csv-file"),
-            document.getElementById("shift-matrix"),
-        );
-        const shiftJobId = await createJob("matrix2shift", {
-            csv_path: csvPath,
-            res1: parseInt(document.getElementById("res1").value, 10),
-            res2: parseInt(document.getElementById("res2").value, 10),
-            time1: parseInt(document.getElementById("time1").value, 10),
-            time2: parseInt(document.getElementById("time2").value, 10),
-        });
-        status.textContent = "Computing shift data...";
-        const shiftResult = await pollJob(shiftJobId);
-        if (shiftResult.status === "failed") { status.textContent = shiftResult.error_message; return; }
+    whileRunning(button, async () => {
+        try {
+            status.textContent = "Reading the matrix...";
+            const csvPath = await chosenMatrixPath(
+                document.getElementById("shift-csv-file"),
+                document.getElementById("shift-matrix"),
+            );
+            const shiftJobId = await createJob("matrix2shift", {
+                csv_path: csvPath,
+                res1: parseInt(document.getElementById("res1").value, 10),
+                res2: parseInt(document.getElementById("res2").value, 10),
+                time1: parseInt(document.getElementById("time1").value, 10),
+                time2: parseInt(document.getElementById("time2").value, 10),
+            });
+            status.textContent = "Computing shift data...";
+            const shiftResult = await pollJob(shiftJobId);
+            if (shiftResult.status === "failed") { status.textContent = shiftResult.error_message; return; }
 
-        const shiftCsvPath = `results/${shiftJobId}/${shiftResult.outputs.outputs[0]}`;
-        const graphParams = {
-            shift_csv_path: shiftCsvPath,
-            title: "Shift graph",
-            label: "region",
-            roll_avg: document.getElementById("roll-avg").value.trim() === ""
-                ? 0
-                : parseInt(document.getElementById("roll-avg").value, 10),
-            color: document.getElementById("shift-color").value,
-        };
-        const yMin = document.getElementById("y-min").value;
-        const yMax = document.getElementById("y-max").value;
-        if (yMin !== "") graphParams.y_min = parseFloat(yMin);
-        if (yMax !== "") graphParams.y_max = parseFloat(yMax);
-        const graphJobId = await createJob("shift2graph", graphParams);
-        goToResults(graphJobId);
-    } catch (e) {
-        status.textContent = e.message;
-    }
+            const shiftCsvPath = `results/${shiftJobId}/${shiftResult.outputs.outputs[0]}`;
+            const graphParams = {
+                shift_csv_path: shiftCsvPath,
+                title: "Shift graph",
+                label: "region",
+                roll_avg: document.getElementById("roll-avg").value.trim() === ""
+                    ? 0
+                    : parseInt(document.getElementById("roll-avg").value, 10),
+                color: document.getElementById("shift-color").value,
+            };
+            const yMin = document.getElementById("y-min").value;
+            const yMax = document.getElementById("y-max").value;
+            if (yMin !== "") graphParams.y_min = parseFloat(yMin);
+            if (yMax !== "") graphParams.y_max = parseFloat(yMax);
+            const graphJobId = await createJob("shift2graph", graphParams);
+            goToResults(graphJobId);
+        } catch (e) {
+            status.textContent = e.message;
+        }
+    });
 });
 
 // --- 4) Average / difference ---
@@ -269,44 +313,60 @@ document.getElementById("average-add").addEventListener("click", async () => {
 
 async function runCombine(functionName) {
     const status = document.getElementById("combine-status");
-    try {
-        status.textContent = "Reading matrices...";
-        let params;
-        if (functionName === "matrix_average") {
-            const paths = [];
-            for (const entry of averageEntries()) {
-                paths.push(await chosenMatrixPath(entry.file, entry.select));
+    const button = document.getElementById(
+        functionName === "matrix_average" ? "average-run" : "subtract-run",
+    );
+    await whileRunning(button, async () => {
+        try {
+            status.textContent = "Reading matrices...";
+            let params;
+            if (functionName === "matrix_average") {
+                const paths = [];
+                for (const entry of averageEntries()) {
+                    paths.push(await chosenMatrixPath(entry.file, entry.select));
+                }
+                params = { csv_paths: paths };
+            } else {
+                params = {
+                    csv_path_a: await chosenMatrixPath(
+                        document.getElementById("matrix-a-file"),
+                        document.getElementById("matrix-a-select"),
+                    ),
+                    csv_path_b: await chosenMatrixPath(
+                        document.getElementById("matrix-b-file"),
+                        document.getElementById("matrix-b-select"),
+                    ),
+                };
             }
-            params = { csv_paths: paths };
-        } else {
-            params = {
-                csv_path_a: await chosenMatrixPath(
-                    document.getElementById("matrix-a-file"),
-                    document.getElementById("matrix-a-select"),
-                ),
-                csv_path_b: await chosenMatrixPath(
-                    document.getElementById("matrix-b-file"),
-                    document.getElementById("matrix-b-select"),
-                ),
-            };
+            const jobId = await createJob(functionName, params);
+            status.textContent = "Running...";
+            const result = await pollJob(jobId);
+            if (result.status === "failed") { status.textContent = result.error_message; return; }
+            const outputName = result.outputs.outputs[0];
+            const files = document.createElement("a");
+            files.href = `/results/${encodeURIComponent(jobId)}`;
+            files.textContent = "Open the files";
+            status.replaceChildren(
+                document.createTextNode("Done. "),
+                files,
+                document.createTextNode(". The matrix is selected for the map."),
+            );
+            try {
+                await refreshMatrices();
+                selectResult("map-matrix", `results/${jobId}/${outputName}`);
+                if (functionName === "matrix_subtract") {
+                    writeMapLimits(-7, 7);
+                    seismicRangeUntouched = true;
+                    document.getElementById("map-cmap").value = "1";
+                    document.getElementById("map-cmap").dispatchEvent(new Event("change"));
+                }
+            } catch (error) {
+                showRefreshError(status, error);
+            }
+        } catch (e) {
+            status.textContent = e.message;
         }
-        const jobId = await createJob(functionName, params);
-        status.textContent = "Running...";
-        const result = await pollJob(jobId);
-        if (result.status === "failed") { status.textContent = result.error_message; return; }
-        await refreshMatrices();
-        const outputName = result.outputs.outputs[0];
-        selectResult("map-matrix", `results/${jobId}/${outputName}`);
-        if (functionName === "matrix_subtract") {
-            writeMapLimits(-7, 7);
-            seismicRangeUntouched = true;
-            document.getElementById("map-cmap").value = "1";
-            document.getElementById("map-cmap").dispatchEvent(new Event("change"));
-        }
-        status.innerHTML = `Done. <a href="/results/${jobId}">Open the files</a>. The matrix is selected for the map.`;
-    } catch (e) {
-        status.textContent = e.message;
-    }
+    });
 }
 
 document.getElementById("average-run").addEventListener("click", () => runCombine("matrix_average"));
