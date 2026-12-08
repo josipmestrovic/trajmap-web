@@ -243,7 +243,7 @@ def _handle_shift2graph(params: dict, session_id: str, job_id: str) -> dict:
         x_max=x_max,
         x_step=_whole_number(params.get("x_step", 20), "x_step"),
         x_tick=_finite_number(params.get("x_tick", 10.0), "x_tick"),
-        roll_avg=_whole_number(params.get("roll_avg", 10), "roll_avg"),
+        roll_avg=_whole_number(params.get("roll_avg", 0), "roll_avg"),
         color=params.get("color", "black"),
         dpi=_whole_number(params.get("dpi", 300), "dpi"),
     )
