@@ -435,3 +435,54 @@ def test_dispatcher_defaults_the_rolling_average_to_off(monkeypatch, tmp_path):
     )
     assert seen[0]["roll_avg"] == 0
 
+
+@pytest.mark.parametrize(
+    "function,params,match",
+    [
+        ("validate_csv", {}, "csv_path is required."),
+        ("matrix2map", {}, "csv_path is required."),
+        ("matrix2shift", {}, "csv_path is required."),
+        ("shift2graph", {}, "shift_csv_path is required."),
+        ("matrix_average", {}, "csv_paths is required."),
+        ("matrix_subtract", {}, "csv_path_a is required."),
+        ("matrix_subtract", {"csv_path_a": "uploads/a.csv"}, "csv_path_b is required."),
+    ],
+)
+def test_missing_parameters_are_readable(monkeypatch, tmp_path, function, params, match):
+    _point_data_at(monkeypatch, tmp_path)
+    from app.core import dispatcher
+
+    with pytest.raises(TrajMapError, match=match):
+        dispatcher.run_job(function, params, "session-one", "job-missing")
+
+
+@pytest.mark.parametrize("relative", ["../secret.csv", "{outside}"])
+def test_a_path_outside_the_session_is_readable(monkeypatch, tmp_path, relative):
+    data = _point_data_at(monkeypatch, tmp_path)
+    from app.core import dispatcher
+
+    outside = tmp_path / "secret.csv"
+    outside.write_text("a\n1\n", encoding="utf-8")
+    path = str(outside) if relative == "{outside}" else relative
+    with pytest.raises(TrajMapError, match="Path is outside the session directory."):
+        dispatcher.run_job(
+            "matrix2map",
+            {"csv_path": path},
+            "session-one",
+            "job-outside",
+        )
+    assert data.is_dir()
+
+
+def test_a_missing_shift_csv_does_not_leak_a_server_error(monkeypatch, tmp_path):
+    _point_data_at(monkeypatch, tmp_path)
+    from app.core import dispatcher
+
+    with pytest.raises(TrajMapError, match="^The shift CSV was not found.$"):
+        dispatcher.run_job(
+            "shift2graph",
+            {"shift_csv_path": "uploads/missing.csv"},
+            "session-one",
+            "job-missing-shift",
+        )
+

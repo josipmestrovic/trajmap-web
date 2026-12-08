@@ -37,6 +37,32 @@ def _out_path(session_id: str, job_id: str, filename: str) -> str:
     return str(sessions.job_results_dir(session_id, job_id) / filename)
 
 
+def _session_path(session_id: str, params: dict, key: str) -> str:
+    """Resolve one session-relative path, or raise a readable TrajMapError."""
+    try:
+        relative = params[key]
+    except KeyError as exc:
+        raise TrajMapError(f"{key} is required.") from exc
+    try:
+        return _in_path(session_id, relative)
+    except ValueError as exc:
+        raise TrajMapError(str(exc)) from exc
+
+
+def _session_paths(session_id: str, params: dict, key: str) -> list[str]:
+    """Resolve a list of session-relative paths."""
+    try:
+        relatives = params[key]
+    except KeyError as exc:
+        raise TrajMapError(f"{key} is required.") from exc
+    if not isinstance(relatives, list) or not relatives:
+        raise TrajMapError(f"{key} is required.")
+    try:
+        return [_in_path(session_id, relative) for relative in relatives]
+    except ValueError as exc:
+        raise TrajMapError(str(exc)) from exc
+
+
 def run_job(function: str, params: dict, session_id: str, job_id: str) -> dict:
     """Run one job. Returns a dict with 'outputs' (paths inside results/<job_id>/)
     and, when useful, 'metadata'. Raises TrajMapError for expected failures.
@@ -81,7 +107,7 @@ def _handle_preprocess(params: dict, session_id: str, job_id: str) -> dict:
 
 
 def _handle_validate_csv(params: dict, session_id: str, job_id: str) -> dict:
-    csv_path = _in_path(session_id, params["csv_path"])
+    csv_path = _session_path(session_id, params, "csv_path")
     matrix = core.csv2matrix(csv_path)
     return {
         "outputs": [],
@@ -136,10 +162,7 @@ def _map_color_limits(params: dict, cmap: int) -> tuple[float, float]:
 
 
 def _handle_matrix2map(params: dict, session_id: str, job_id: str) -> dict:
-    try:
-        csv_path = _in_path(session_id, params["csv_path"])
-    except KeyError as exc:
-        raise TrajMapError("csv_path is required.") from exc
+    csv_path = _session_path(session_id, params, "csv_path")
     matrix = core.csv2matrix(csv_path)
     output_path = _out_path(session_id, job_id, "map.png")
     cmap = _whole_number(params.get("cmap", 0), "cmap")
@@ -170,7 +193,7 @@ def _shift_range_error(n_residues: int, n_frames: int) -> TrajMapError:
 
 
 def _handle_matrix2shift(params: dict, session_id: str, job_id: str) -> dict:
-    csv_path = _in_path(session_id, params["csv_path"])
+    csv_path = _session_path(session_id, params, "csv_path")
     matrix = core.csv2matrix(csv_path)
     n_residues, n_frames = matrix.shape
     # The form uses the core's numbers: residue 1 is row 0, frame 2 is column 0.
@@ -200,8 +223,11 @@ def _handle_matrix2shift(params: dict, session_id: str, job_id: str) -> dict:
 
 
 def _handle_shift2graph(params: dict, session_id: str, job_id: str) -> dict:
-    shift_csv_path = _in_path(session_id, params["shift_csv_path"])
-    shift_data = pd.read_csv(shift_csv_path)
+    shift_csv_path = _session_path(session_id, params, "shift_csv_path")
+    try:
+        shift_data = pd.read_csv(shift_csv_path)
+    except FileNotFoundError as exc:
+        raise TrajMapError("The shift CSV was not found.") from exc
     output_path = _out_path(session_id, job_id, "graph.png")
 
     x_min_given = "x_min" in params
@@ -251,7 +277,7 @@ def _handle_shift2graph(params: dict, session_id: str, job_id: str) -> dict:
 
 
 def _handle_matrix_average(params: dict, session_id: str, job_id: str) -> dict:
-    csv_paths = [_in_path(session_id, p) for p in params["csv_paths"]]
+    csv_paths = _session_paths(session_id, params, "csv_paths")
     matrices = [core.csv2matrix(p) for p in csv_paths]
     result = average(matrices)
     output_path = _out_path(session_id, job_id, "average.csv")
@@ -260,8 +286,8 @@ def _handle_matrix_average(params: dict, session_id: str, job_id: str) -> dict:
 
 
 def _handle_matrix_subtract(params: dict, session_id: str, job_id: str) -> dict:
-    path_a = _in_path(session_id, params["csv_path_a"])
-    path_b = _in_path(session_id, params["csv_path_b"])
+    path_a = _session_path(session_id, params, "csv_path_a")
+    path_b = _session_path(session_id, params, "csv_path_b")
     matrix_a = core.csv2matrix(path_a)
     matrix_b = core.csv2matrix(path_b)
     result = difference(matrix_a, matrix_b)
