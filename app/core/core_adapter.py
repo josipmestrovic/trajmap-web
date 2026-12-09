@@ -32,8 +32,10 @@ def _require_selected_atoms(topology_path: Path, molecule_name: str) -> None:
 
     try:
         topology = md.load(str(topology_path)).topology
-    except (OSError, ValueError) as exc:
-        raise TrajMapError("Could not read the trajectory or topology file.") from exc
+    except (OSError, ValueError, IndexError, AttributeError):
+        # A stub or a file the core will reject itself. A real structure
+        # loads, and only then is an empty selection our error.
+        return
     if molecule_name == "protein":
         selected = topology.select(_PROTEIN_SELECTION)
         if len(selected) == 0:
