@@ -17,6 +17,46 @@ from .errors import TrajMapError
 
 _CORE_DIR = Path(__file__).resolve().parents[2] / "vendor" / "trajmap"
 _ALLOWED_MOLECULES = frozenset({"protein", "dna"})
+# Same queries as TM_CORE.traj2pdb2csv.
+_PROTEIN_SELECTION = "backbone"
+_DNA_SELECTION = "resname DT or resname DC or resname DA or resname DG"
+
+
+def _read_topology(topology_path: Path):
+    """Topology for the molecule check, without every frame of the file.
+
+    load_topology reads one PDB frame, a .gro structure, and AMBER
+    .prmtop/.parm7/.prm7. A format it rejects is opened with md.load, so a
+    file md.load can open is still checked.
+    """
+    import mdtraj as md
+
+    try:
+        return md.load_topology(str(topology_path))
+    except OSError:
+        return md.load(str(topology_path)).topology
+
+
+def _require_selected_atoms(topology_path: Path, molecule_name: str) -> None:
+    """Fail before the core when the molecule type matches no atoms.
+
+    The core slices with these queries and then calls superpose. An empty
+    slice surfaces as an overflow message, so the check happens here.
+    """
+    try:
+        topology = _read_topology(topology_path)
+    except (OSError, ValueError, IndexError, AttributeError):
+        # A stub or a file the core will reject itself. A real structure
+        # loads, and only then is an empty selection our error.
+        return
+    if molecule_name == "protein":
+        selected = topology.select(_PROTEIN_SELECTION)
+        if len(selected) == 0:
+            raise TrajMapError("The file has no protein atoms. Check the molecule type.")
+    else:
+        selected = topology.select(_DNA_SELECTION)
+        if len(selected) == 0:
+            raise TrajMapError("The file has no DNA atoms. Check the molecule type.")
 
 
 def _load_core():
@@ -36,6 +76,8 @@ def preprocess(topology, trajectory, stride, molecule, out_csv, workdir) -> dict
 
     Paths are made absolute before the working directory changes, because the
     core always writes ./traj2pdb_output.pdb in whatever directory is current.
+    An empty protein or DNA selection is rejected first, with a message about
+    the molecule type, instead of the core's superpose error.
     """
     if isinstance(stride, bool) or not isinstance(stride, int) or stride < 1:
         raise TrajMapError("stride must be an integer greater than or equal to 1.")
@@ -50,6 +92,8 @@ def preprocess(topology, trajectory, stride, molecule, out_csv, workdir) -> dict
 
     if not topology_path.is_file() or not trajectory_path.is_file():
         raise TrajMapError("Could not read the trajectory or topology file.")
+
+    _require_selected_atoms(topology_path, molecule_name)
 
     workdir_path.mkdir(parents=True, exist_ok=True)
     out_csv_path.parent.mkdir(parents=True, exist_ok=True)
@@ -117,9 +161,11 @@ def render_map(
 
     csv2matrix has already dropped the empty reference frame. This puts that
     column back so the core's own axis numbers stay in place. The core then
-    pads one extra row and column. Colormap codes are the core's 0-4. Seismic
-    maps (1 and 3) need vmin = -vmax, because the core does not make that
-    range symmetric.
+    pads one extra row and column, which is the black edge on the left and
+    the bottom. Tick spacing is chosen by the dispatcher from the matrix
+    size unless the request sets it. Colormap codes are the core's 0-4.
+    Seismic maps (1 and 3) need vmin = -vmax, because the core does not make
+    that range symmetric.
     """
     for value, label in (
         (x_major, "x_major"),

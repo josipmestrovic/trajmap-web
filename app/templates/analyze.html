@@ -38,6 +38,7 @@
         </select>
     </label>
     <p>A seismic map keeps the color range symmetric around zero.</p>
+    <p>Frame 1 is the reference. The black edge on the left and bottom is padding added by the TrajMap core.</p>
     <button class="button" id="map-run">Generate map</button>
     <p id="map-status"></p>
 </section>
@@ -72,17 +73,30 @@
 </section>
 
 <section class="workflow">
-    <h2>4) Average / difference</h2>
-    <p>Compare matrices of the same shape. A chosen file is used. Otherwise the selected result is used.</p>
+    <h2>4) Average</h2>
+    <p>Mean of two or more matrices of the same shape, up to eight. A chosen file is used. Otherwise the selected result is used.</p>
     <label>Matrix A result <select class="matrix-select" id="matrix-a-select" data-file="matrix-a-file"></select></label>
     <label>Matrix A file <input type="file" id="matrix-a-file"></label>
     <label>Matrix B result <select class="matrix-select" id="matrix-b-select" data-file="matrix-b-file"></select></label>
     <label>Matrix B file <input type="file" id="matrix-b-file"></label>
     <div id="average-extra"></div>
     <button class="button" type="button" id="average-add">Add matrix</button>
+    <span id="average-limit" hidden>You can average at most 8 matrices.</span>
     <button class="button" id="average-run">Average</button>
+    <p id="average-status"></p>
+</section>
+
+<section class="workflow">
+    <h2>5) Difference</h2>
+    <p>Subtract matrix B from matrix A. A chosen file is used. Otherwise the selected result is used.</p>
+    <label>Matrix A result <select class="matrix-select" id="diff-a-select" data-file="diff-a-file"></select></label>
+    <label>Matrix A file <input type="file" id="diff-a-file"></label>
+    <label>Matrix B result <select class="matrix-select" id="diff-b-select" data-file="diff-b-file"></select></label>
+    <label>Matrix B file <input type="file" id="diff-b-file"></label>
+    <p>Positive values mean the residue moved more in A than in B.</p>
+    <p>To compare groups of runs, average each group first, then take the difference of the averages.</p>
     <button class="button" id="subtract-run">Difference (A − B)</button>
-    <p id="combine-status"></p>
+    <p id="difference-status"></p>
 </section>
 {% endblock %}
 {% block scripts %}

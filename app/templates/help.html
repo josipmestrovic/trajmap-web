@@ -15,7 +15,8 @@
     <li><strong>Preprocessing</strong>: convert trajectory + topology into an aligned PDB, then into a displacement matrix (CSV).</li>
     <li><strong>Trajectory map</strong>: render the matrix as a heatmap.</li>
     <li><strong>Shift graph</strong>: plot displacement of a single residue or region over time.</li>
-    <li><strong>Average / difference</strong>: combine two or more matrices for comparison.</li>
+    <li><strong>Average</strong>: mean of two or more matrices of the same shape, up to eight.</li>
+    <li><strong>Difference</strong>: A minus B only. Positive values mean the residue moved more in A than in B. Average each group first, then subtract the averages.</li>
 </ol>
 
 <h2>Numbering</h2>
@@ -23,8 +24,12 @@
     Residues start at 1. Frame 1 is the empty reference frame, so the first
     frame that shows a shift is frame 2. The map and the shift graph use these
     same numbers. If a shift range does not fit the matrix, the message names
-    the frames and residues that do. The shift graph y-axis fits the data.
-    Y min and Y max can be set by hand; leave Y max empty for the automatic top.
+    the frames and residues that do. Major ticks on the map are spaced from
+    the matrix size unless they are set by hand. The black edge on the left
+    and the bottom is padding added by the TrajMap core; frame 1 is the
+    reference column put back so those numbers stay in place. The shift graph
+    y-axis fits the data. Y min and Y max can be set by hand; leave Y max
+    empty for the automatic top.
 </p>
 
 <h2>Interpreting results</h2>

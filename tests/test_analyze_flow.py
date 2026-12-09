@@ -155,6 +155,109 @@ def test_matrices_are_the_callers_finished_csvs_newest_first(monkeypatch, tmp_pa
     assert queued
 
 
+def test_preprocess_labels_include_the_trajectory_name(monkeypatch, tmp_path):
+    _point_data_at(monkeypatch, tmp_path)
+    from app import create_app, jobs
+
+    app = create_app()
+    client = app.test_client()
+    client.get("/")
+    with client.session_transaction() as sess:
+        session_id = sess["sid"]
+
+    first = jobs.create_job(session_id, "preprocess", {
+        "topology_path": "uploads/top.gro",
+        "trajectory_path": "uploads/" + "a" * 32 + "_op_30223_m0.xtc",
+    })
+    jobs.mark_finished(first, ["matrix.csv"], {"n_residues": 40, "n_frames": 50})
+    second = jobs.create_job(session_id, "preprocess", {
+        "trajectory_path": "uploads/" + "b" * 32 + "_op_30223_m1.xtc",
+    })
+    jobs.mark_finished(second, ["matrix.csv"], {"n_residues": 40, "n_frames": 50})
+
+    labels = [item["label"] for item in client.get("/api/matrices").get_json()["matrices"]]
+    assert "op_30223_m1.xtc" in labels[0]
+    assert "op_30223_m0.xtc" in labels[1]
+    assert labels[0] != labels[1]
+    assert "40" not in labels[0]
+
+    averaged = jobs.create_job(session_id, "matrix_average", {
+        "csv_paths": [
+            "uploads/" + "c" * 32 + "_op_30223_m0.csv",
+            "uploads/" + "d" * 32 + "_op_30223_m1.csv",
+        ],
+    })
+    jobs.mark_finished(averaged, ["average.csv"], {"n_matrices": 2})
+    newest = client.get("/api/matrices").get_json()["matrices"][0]
+    assert newest["label"] == "Average op_30223_m0.csv + op_30223_m1.csv"
+    assert newest["created_at"]
+
+
+def test_combined_results_name_the_source_trajectories(monkeypatch, tmp_path):
+    _point_data_at(monkeypatch, tmp_path)
+    from app import create_app, jobs
+
+    app = create_app()
+    client = app.test_client()
+    client.get("/")
+    with client.session_transaction() as sess:
+        session_id = sess["sid"]
+
+    def finish_preprocess(filename):
+        job_id = jobs.create_job(session_id, "preprocess", {
+            "trajectory_path": "uploads/" + "a" * 32 + "_" + filename,
+        })
+        jobs.mark_finished(job_id, ["matrix.csv"], {"n_residues": 40, "n_frames": 50})
+        return job_id
+
+    names = [f"op_30223_m{index}.xtc" for index in range(4)]
+    ids = [finish_preprocess(name) for name in names]
+
+    def result(job_id):
+        return f"results/{job_id}/matrix.csv"
+
+    pair = jobs.create_job(session_id, "matrix_average", {
+        "csv_paths": [result(ids[0]), result(ids[1])],
+    })
+    jobs.mark_finished(pair, ["average.csv"], {})
+    other = jobs.create_job(session_id, "matrix_average", {
+        "csv_paths": [result(ids[0]), result(ids[2])],
+    })
+    jobs.mark_finished(other, ["average.csv"], {})
+    wide = jobs.create_job(session_id, "matrix_average", {
+        "csv_paths": [result(job_id) for job_id in ids],
+    })
+    jobs.mark_finished(wide, ["average.csv"], {})
+    difference = jobs.create_job(session_id, "matrix_subtract", {
+        "csv_path_a": result(ids[0]),
+        "csv_path_b": result(ids[1]),
+    })
+    jobs.mark_finished(difference, ["difference.csv"], {})
+
+    outsider = jobs.create_job("other-session", "preprocess", {
+        "trajectory_path": "uploads/" + "b" * 32 + "_secret_other.xtc",
+    })
+    jobs.mark_finished(outsider, ["matrix.csv"], {"n_residues": 40, "n_frames": 50})
+    hidden = jobs.create_job(session_id, "matrix_average", {
+        "csv_paths": [f"results/{outsider}/matrix.csv", result(ids[0])],
+    })
+    jobs.mark_finished(hidden, ["average.csv"], {})
+
+    by_id = {
+        item["job_id"]: item["label"]
+        for item in client.get("/api/matrices").get_json()["matrices"]
+    }
+    assert by_id[pair] == "Average op_30223_m0.xtc + op_30223_m1.xtc"
+    assert by_id[other] == "Average op_30223_m0.xtc + op_30223_m2.xtc"
+    assert by_id[pair] != by_id[other]
+    assert "op_30223_m0.xtc" in by_id[difference]
+    assert "op_30223_m1.xtc" in by_id[difference]
+    assert by_id[difference] == "Difference op_30223_m0.xtc - op_30223_m1.xtc"
+    assert by_id[wide] == "Average op_30223_m0.xtc + op_30223_m1.xtc + 2 more"
+    assert "secret_other.xtc" not in by_id[hidden]
+    assert by_id[hidden] == "Average matrix.csv + op_30223_m0.xtc"
+
+
 def test_a_listed_matrix_can_be_averaged_and_drawn(monkeypatch, tmp_path):
     data = _point_data_at(monkeypatch, tmp_path)
     from app.core import dispatcher

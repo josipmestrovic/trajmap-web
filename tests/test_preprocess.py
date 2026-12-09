@@ -240,6 +240,38 @@ def _synthetic_protein(path: Path) -> Path:
     return path
 
 
+def _synthetic_dna(path: Path) -> Path:
+    import mdtraj as md
+    from mdtraj.core.element import carbon, nitrogen, oxygen, phosphorus
+    from mdtraj.core.topology import Topology
+
+    topology = Topology()
+    chain = topology.add_chain()
+    residue = topology.add_residue("DA", chain, resSeq=1)
+    topology.add_atom("P", phosphorus, residue)
+    topology.add_atom("O5'", oxygen, residue)
+    topology.add_atom("C5'", carbon, residue)
+    topology.add_atom("N9", nitrogen, residue)
+    xyz = np.zeros((1, topology.n_atoms, 3), dtype=np.float32)
+    xyz[0, :, 0] = np.arange(topology.n_atoms)
+    md.Trajectory(xyz, topology).save_pdb(str(path))
+    return path
+
+
+def test_dna_file_as_protein_names_the_molecule_type(tmp_path):
+    pytest.importorskip("mdtraj")
+    dna = _synthetic_dna(tmp_path / "dna.pdb")
+    with pytest.raises(TrajMapError, match="^The file has no protein atoms. Check the molecule type.$"):
+        preprocess(dna, dna, 1, "protein", tmp_path / "out.csv", tmp_path / "work")
+
+
+def test_protein_file_as_dna_names_the_molecule_type(tmp_path):
+    pytest.importorskip("mdtraj")
+    protein = _synthetic_protein(tmp_path / "protein.pdb")
+    with pytest.raises(TrajMapError, match="^The file has no DNA atoms. Check the molecule type.$"):
+        preprocess(protein, protein, 1, "dna", tmp_path / "out.csv", tmp_path / "work")
+
+
 def test_csv2matrix_drops_an_empty_reference_column(tmp_path):
     from app.core.trajmap_core import csv2matrix
 

@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import uuid
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Optional
 
 from . import db as db_module
@@ -99,6 +100,10 @@ _MATRIX_OUTPUTS = {
 def list_matrices(session_id: str) -> list[dict]:
     """Finished matrix CSVs for one session, newest first.
 
+    The label names the trajectory. An average or a difference of files
+    under results/<job_id>/ uses that job's own source, so two combined
+    results are not the same line. More than three inputs keep the first
+    two names. The page turns created_at into the local clock time.
     shift.csv is a series, not a matrix, so a shift job is not included.
     """
     conn = db_module.get_connection()
@@ -120,10 +125,13 @@ def list_matrices(session_id: str) -> list[dict]:
         if spec is None or spec[0] not in filenames:
             continue
         metadata = stored.get("metadata") or {}
+        source = _job_source(job)
+        label = spec[1] if not source else f"{spec[1]} {source}"
         item = {
             "job_id": job["id"],
             "function": job["function"],
-            "label": spec[1],
+            "label": label,
+            "source_name": source,
             "path": f"results/{job['id']}/{spec[0]}",
             "created_at": job["created_at"],
         }
@@ -133,6 +141,71 @@ def list_matrices(session_id: str) -> list[dict]:
             item["n_frames"] = metadata["n_frames"]
         items.append(item)
     return items
+
+
+def _file_label(path: str) -> str:
+    """Original upload name, without the session's uuid prefix."""
+    name = Path(str(path)).name
+    prefix, separator, rest = name.partition("_")
+    if separator and len(prefix) == 32 and all(char in "0123456789abcdef" for char in prefix) and rest:
+        return rest
+    return name
+
+
+def _result_job_id(path: str) -> str:
+    """Job id when the path is results/<job_id>/..., otherwise empty."""
+    text = str(path).replace("\\", "/")
+    if not text.startswith("results/"):
+        return ""
+    job_id, separator, _tail = text[len("results/"):].partition("/")
+    if not separator or not job_id:
+        return ""
+    return job_id
+
+
+def _input_label(path: str, session_id: str, seen: set[str]) -> str:
+    """Source of a result from this session, or the upload file name.
+
+    A missing job, a job from another session, or a cycle keeps the file
+    name. Another session's trajectory name is never shown.
+    """
+    job_id = _result_job_id(path)
+    if job_id and job_id not in seen:
+        job = get_job(job_id)
+        if job is not None and job.get("session_id") == session_id:
+            source = _job_source(job, seen | {job_id})
+            if source:
+                return source
+    return _file_label(path)
+
+
+def _join_names(names: list[str]) -> str:
+    """Join input names. More than three keep the first two and a count."""
+    if len(names) > 3:
+        return f"{names[0]} + {names[1]} + {len(names) - 2} more"
+    return " + ".join(names)
+
+
+def _job_source(job: dict, seen: set[str] | None = None) -> str:
+    """Trajectory name, or the sources of the matrices that were combined."""
+    seen = set() if seen is None else seen
+    params = job.get("params") or {}
+    session_id = job.get("session_id") or ""
+    if job["function"] == "preprocess":
+        return _file_label(params.get("trajectory_path") or params.get("topology_path") or "")
+    if job["function"] == "matrix_average":
+        names = [
+            _input_label(path, session_id, seen)
+            for path in params.get("csv_paths") or []
+            if path
+        ]
+        return _join_names(names)
+    if job["function"] == "matrix_subtract":
+        left = _input_label(params.get("csv_path_a") or "", session_id, seen)
+        right = _input_label(params.get("csv_path_b") or "", session_id, seen)
+        if left or right:
+            return f"{left} - {right}".strip()
+    return ""
 
 
 def _row_to_dict(row) -> dict:
