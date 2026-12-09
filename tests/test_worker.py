@@ -148,22 +148,33 @@ def _claimed_job(session_id: str, function: str = "validate_csv"):
     return job_id, jobs.get_job(job_id)
 
 
+def _failed_log(data, session_id: str) -> dict:
+    import json
+
+    log = json.loads((data / "sessions" / session_id / "session.json").read_text(encoding="utf-8"))
+    return log["jobs"][-1]
+
+
 def test_a_child_that_exits_hard_uses_the_crash_message(monkeypatch, tmp_path):
-    _point_data_at(monkeypatch, tmp_path)
+    data = _point_data_at(monkeypatch, tmp_path)
     from app import db, jobs
     from app.job_runner import CRASH_MESSAGE
     from app.worker import execute_job
 
     db.init_db()
-    job_id, job = _claimed_job("session-one")
+    session_id = "session-one"
+    job_id, job = _claimed_job(session_id)
+    partial = data / "sessions" / session_id / "results" / job_id
     execute_job(job, runner=_worker_targets().exit_hard, timeout_seconds=30)
     failed = jobs.get_job(job_id)
     assert failed["status"] == "failed"
     assert failed["error_message"] == CRASH_MESSAGE
+    assert not partial.exists()
+    assert _failed_log(data, session_id)["status"] == "failed"
 
 
 def test_an_unexpected_exception_keeps_the_generic_message(monkeypatch, tmp_path, caplog):
-    _point_data_at(monkeypatch, tmp_path)
+    data = _point_data_at(monkeypatch, tmp_path)
     import logging
 
     from app import db, jobs
@@ -171,13 +182,17 @@ def test_an_unexpected_exception_keeps_the_generic_message(monkeypatch, tmp_path
     from app.worker import execute_job
 
     db.init_db()
-    job_id, job = _claimed_job("session-one")
+    session_id = "session-one"
+    job_id, job = _claimed_job(session_id)
+    partial = data / "sessions" / session_id / "results" / job_id
     with caplog.at_level(logging.ERROR, logger="trajmap.worker"):
         execute_job(job, runner=_worker_targets().raise_error, timeout_seconds=30)
     failed = jobs.get_job(job_id)
     assert failed["status"] == "failed"
     assert failed["error_message"] == UNEXPECTED_MESSAGE
     assert "boom from the child" in caplog.text
+    assert not partial.exists()
+    assert _failed_log(data, session_id)["status"] == "failed"
 
 
 def test_keyboard_interrupt_stops_the_child(monkeypatch, tmp_path):

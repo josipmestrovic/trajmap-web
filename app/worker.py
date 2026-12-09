@@ -9,7 +9,8 @@ status. The child writes data/job-results/<job_id>.json. A job that runs
 longer than its timeout is stopped and its partial results are deleted.
 Preprocess uses the longer timeout. A child that exits with no result is
 failed with the memory message. An ordinary exception stays the generic
-message, and its traceback is logged here. On Ctrl+C or SIGTERM the current job's process is stopped, then the
+message, and its traceback is logged here. Both of those failures delete
+the job's partial results and are written to the session log. On Ctrl+C or SIGTERM the current job's process is stopped, then the
 job is failed and is not put back on the queue. The child ignores Ctrl+C,
 so the worker has to stop it. A SIGTERM that kills the child first, as a
 process-group stop does, is the same shutdown, not the memory failure. A second worker exits
@@ -191,10 +192,22 @@ def _record_result(job: dict, payload: dict | None, exit_code: int | None) -> No
         return
     if payload and payload.get("kind") == "unexpected":
         logger.error("Job %s failed:\n%s", job_id, payload.get("traceback") or "")
-        jobs.mark_failed(job_id, UNEXPECTED_MESSAGE)
+        _finish_failed(job, UNEXPECTED_MESSAGE)
         return
     logger.error("Job %s exited with code %s and no result.", job_id, exit_code)
-    jobs.mark_failed(job_id, CRASH_MESSAGE)
+    _finish_failed(job, CRASH_MESSAGE)
+
+
+def _finish_failed(job: dict, message: str) -> None:
+    """Fail a job that left no usable result, and drop its partial files."""
+    folder = _partial_results_dir(job["session_id"], job["id"])
+    if folder.is_dir():
+        shutil.rmtree(folder)
+    jobs.mark_failed(job["id"], message)
+    sessions.append_log(job["session_id"], {
+        "job_id": job["id"], "function": job["function"], "params": job["params"],
+        "status": "failed", "error": message,
+    })
 
 
 def timeout_message(seconds: float) -> str:

@@ -32,13 +32,21 @@ def finish_ok(job: dict, result_path: str, data_dir: str) -> None:
     write_result(Path(result_path), {"status": "finished", "outputs": ["ok.csv"], "metadata": {}})
 
 
+def _write_partial(job: dict, data_dir: str) -> None:
+    folder = Path(data_dir) / "sessions" / job["session_id"] / "results" / job["id"]
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "partial.txt").write_text("partial", encoding="utf-8")
+
+
 def exit_hard(job: dict, result_path: str, data_dir: str) -> None:
-    """Leave no result file and a non-zero status."""
+    """Write a partial file, leave no result, and exit non-zero."""
     _ignore_interrupt()
+    _write_partial(job, data_dir)
     os._exit(1)
 
 
 def raise_error(job: dict, result_path: str, data_dir: str) -> None:
-    """Raise after the interrupt is ignored. The parent records a traceback."""
+    """Write a partial file, then raise. The parent records a traceback."""
     _ignore_interrupt()
+    _write_partial(job, data_dir)
     raise RuntimeError("boom from the child")
