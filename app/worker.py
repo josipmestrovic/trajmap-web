@@ -11,7 +11,8 @@ Preprocess uses the longer timeout. A child that exits with no result is
 failed with the memory message. An ordinary exception stays the generic
 message, and its traceback is logged here. On Ctrl+C or SIGTERM the current job's process is stopped, then the
 job is failed and is not put back on the queue. The child ignores Ctrl+C,
-so the worker has to stop it. A second worker exits
+so the worker has to stop it. A SIGTERM that kills the child first, as a
+process-group stop does, is the same shutdown, not the memory failure. A second worker exits
 because this one holds an OS lock on data/worker.lock for its lifetime.
 Idle sessions are deleted at start and then on the cleanup interval.
 
@@ -227,6 +228,15 @@ def _wait_for_child(proc, timeout_seconds: float | None) -> str:
     return "finished"
 
 
+def _killed_by_sigterm(proc, result_file: Path) -> bool:
+    """True when the child died from SIGTERM and wrote no result.
+
+    A process-group SIGTERM reaches the child before this process, so the
+    wait loop only sees a dead child. That is a shutdown, not a crash.
+    """
+    return proc.exitcode == -signal.SIGTERM and not result_file.is_file()
+
+
 def _fail_and_clean(job: dict, message: str, result_file: Path) -> None:
     folder = _partial_results_dir(job["session_id"], job["id"])
     if folder.is_dir():
@@ -265,6 +275,10 @@ def execute_job(job: dict, *, runner=None, timeout_seconds: float | None = None)
             _stop_child(proc)
         _fail_and_clean(job, STOP_MESSAGE, result_file)
         raise
+    if outcome == "finished" and (stop_requested() or _killed_by_sigterm(proc, result_file)):
+        outcome = "stopped"
+    if outcome == "stopped" and proc.is_alive():
+        _stop_child(proc)
     if outcome == "timeout":
         _fail_and_clean(job, timeout_message(timeout_seconds or 0), result_file)
         return

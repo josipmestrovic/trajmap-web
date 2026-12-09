@@ -218,6 +218,48 @@ def test_keyboard_interrupt_stops_the_child(monkeypatch, tmp_path):
         reset_stop()
 
 
+def test_sigterm_to_the_child_fails_as_a_shutdown(monkeypatch, tmp_path):
+    data = _point_data_at(monkeypatch, tmp_path)
+    import multiprocessing
+    import signal
+    import threading
+    import time
+
+    from app import config, db, jobs
+    from app.worker import STOP_MESSAGE, execute_job, request_stop, reset_stop
+
+    monkeypatch.setattr(config, "JOB_KILL_GRACE_SECONDS", 1)
+    db.init_db()
+    session_id = "session-one"
+    job_id, job = _claimed_job(session_id, "matrix2map")
+    waiting = jobs.create_job(session_id, "validate_csv", {"csv_path": "uploads/b.csv"})
+    partial = data / "sessions" / session_id / "results" / job_id / "partial.txt"
+
+    def stop_the_child():
+        for _ in range(100):
+            if partial.is_file():
+                break
+            time.sleep(0.05)
+        request_stop()
+        for child in multiprocessing.active_children():
+            os.kill(child.pid, signal.SIGTERM)
+
+    threading.Thread(target=stop_the_child, daemon=True).start()
+    try:
+        execute_job(job, runner=_worker_targets().sleep_past_timeout, timeout_seconds=30)
+        assert multiprocessing.active_children() == []
+        failed = jobs.get_job(job_id)
+        assert failed["status"] == "failed"
+        assert failed["error_message"] == STOP_MESSAGE
+        assert not partial.exists()
+        assert jobs.get_job(waiting)["status"] == "queued"
+    finally:
+        for child in multiprocessing.active_children():
+            child.terminate()
+            child.join(2)
+        reset_stop()
+
+
 def test_shutdown_fails_the_current_job_and_leaves_the_queue(monkeypatch, tmp_path):
     data = _point_data_at(monkeypatch, tmp_path)
     import multiprocessing
