@@ -1,7 +1,8 @@
 """CRUD for the jobs table. The queue is FIFO.
 
 list_matrices is the session's finished matrix CSVs, newest first, for the
-analyze page to reuse without a new upload.
+analyze page to reuse without a new upload. fail_jobs_left_running marks
+every running job failed when the single worker starts after a restart.
 """
 
 from __future__ import annotations
@@ -76,6 +77,32 @@ def mark_finished(job_id: str, outputs: list[str], metadata: dict) -> None:
         conn.commit()
     finally:
         conn.close()
+
+
+RESTART_MESSAGE = "The server restarted while this job was running. Please run it again."
+
+
+def fail_jobs_left_running() -> list[dict]:
+    """Fail every job still marked running. Returns id and session_id for each.
+
+    The worker calls this on start. It is safe only while one worker runs,
+    because a second worker would fail a job the first one is still executing.
+    """
+    conn = db_module.get_connection()
+    try:
+        rows = conn.execute(
+            "SELECT id, session_id FROM jobs WHERE status = 'running'"
+        ).fetchall()
+        if rows:
+            conn.execute(
+                "UPDATE jobs SET status = 'failed', error_message = ?, finished_at = ? "
+                "WHERE status = 'running'",
+                (RESTART_MESSAGE, _now()),
+            )
+            conn.commit()
+    finally:
+        conn.close()
+    return [{"id": row["id"], "session_id": row["session_id"]} for row in rows]
 
 
 def mark_failed(job_id: str, error_message: str) -> None:
