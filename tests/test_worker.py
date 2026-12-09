@@ -493,6 +493,34 @@ def test_a_request_touches_last_seen_only_when_the_directory_exists(monkeypatch,
     assert (folder / ".last_seen").is_file()
 
 
+def test_last_seen_skips_static_files_and_a_fresh_marker(monkeypatch, tmp_path):
+    data = _point_data_at(monkeypatch, tmp_path)
+    from datetime import datetime, timedelta, timezone
+
+    from app import create_app
+
+    client = create_app().test_client()
+    client.get("/")
+    with client.session_transaction() as sess:
+        session_id = sess["sid"]
+    folder = data / "sessions" / session_id
+    folder.mkdir(parents=True)
+    marker = folder / ".last_seen"
+    marker.write_text("fresh", encoding="utf-8")
+    fresh = marker.stat().st_mtime
+
+    client.get("/static/style.css")
+    client.get("/")
+    assert marker.read_text(encoding="utf-8") == "fresh"
+    assert marker.stat().st_mtime == fresh
+
+    stale = datetime.now(timezone.utc) - timedelta(minutes=11)
+    _set_old(marker, stale)
+    client.get("/")
+    assert marker.read_text(encoding="utf-8") != "fresh"
+    assert marker.stat().st_mtime > fresh
+
+
 def test_a_worker_iteration_fails_one_job_and_runs_the_next(monkeypatch, tmp_path):
     data = _point_data_at(monkeypatch, tmp_path)
     import sqlite3
