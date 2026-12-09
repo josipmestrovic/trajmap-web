@@ -100,9 +100,10 @@ _MATRIX_OUTPUTS = {
 def list_matrices(session_id: str) -> list[dict]:
     """Finished matrix CSVs for one session, newest first.
 
-    The label names the trajectory, or the matrices that were averaged or
-    subtracted, so two results of the same size are not the same line.
-    The page turns created_at into the local clock time.
+    The label names the trajectory. An average or a difference of files
+    under results/<job_id>/ uses that job's own source, so two combined
+    results are not the same line. More than three inputs keep the first
+    two names. The page turns created_at into the local clock time.
     shift.csv is a series, not a matrix, so a shift job is not included.
     """
     conn = db_module.get_connection()
@@ -151,17 +152,57 @@ def _file_label(path: str) -> str:
     return name
 
 
-def _job_source(job: dict) -> str:
-    """Trajectory name, or the names of the matrices that were combined."""
+def _result_job_id(path: str) -> str:
+    """Job id when the path is results/<job_id>/..., otherwise empty."""
+    text = str(path).replace("\\", "/")
+    if not text.startswith("results/"):
+        return ""
+    job_id, separator, _tail = text[len("results/"):].partition("/")
+    if not separator or not job_id:
+        return ""
+    return job_id
+
+
+def _input_label(path: str, session_id: str, seen: set[str]) -> str:
+    """Source of a result from this session, or the upload file name.
+
+    A missing job, a job from another session, or a cycle keeps the file
+    name. Another session's trajectory name is never shown.
+    """
+    job_id = _result_job_id(path)
+    if job_id and job_id not in seen:
+        job = get_job(job_id)
+        if job is not None and job.get("session_id") == session_id:
+            source = _job_source(job, seen | {job_id})
+            if source:
+                return source
+    return _file_label(path)
+
+
+def _join_names(names: list[str]) -> str:
+    """Join input names. More than three keep the first two and a count."""
+    if len(names) > 3:
+        return f"{names[0]} + {names[1]} + {len(names) - 2} more"
+    return " + ".join(names)
+
+
+def _job_source(job: dict, seen: set[str] | None = None) -> str:
+    """Trajectory name, or the sources of the matrices that were combined."""
+    seen = set() if seen is None else seen
     params = job.get("params") or {}
+    session_id = job.get("session_id") or ""
     if job["function"] == "preprocess":
         return _file_label(params.get("trajectory_path") or params.get("topology_path") or "")
     if job["function"] == "matrix_average":
-        names = [_file_label(path) for path in params.get("csv_paths") or [] if path]
-        return " + ".join(names)
+        names = [
+            _input_label(path, session_id, seen)
+            for path in params.get("csv_paths") or []
+            if path
+        ]
+        return _join_names(names)
     if job["function"] == "matrix_subtract":
-        left = _file_label(params.get("csv_path_a") or "")
-        right = _file_label(params.get("csv_path_b") or "")
+        left = _input_label(params.get("csv_path_a") or "", session_id, seen)
+        right = _input_label(params.get("csv_path_b") or "", session_id, seen)
         if left or right:
             return f"{left} - {right}".strip()
     return ""
