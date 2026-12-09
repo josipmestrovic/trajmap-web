@@ -9,7 +9,8 @@ status. The child writes data/job-results/<job_id>.json. A job that runs
 longer than its timeout is stopped and its partial results are deleted.
 Preprocess uses the longer timeout. A child that exits with no result is
 failed with the memory message. An ordinary exception stays the generic
-message, and its traceback is logged here.
+message, and its traceback is logged here. On Ctrl+C or SIGTERM the current
+job is failed and is not put back on the queue.
 
 The `if __name__ == "__main__":` guard below is required for spawn. Spawn
 imports this module in the child, and without the guard the child would
@@ -22,6 +23,7 @@ import json
 import logging
 import multiprocessing
 import shutil
+import signal
 import time
 from pathlib import Path
 
@@ -30,6 +32,29 @@ from .job_runner import CRASH_MESSAGE, UNEXPECTED_MESSAGE
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 logger = logging.getLogger("trajmap.worker")
+
+STOP_MESSAGE = "The server stopped while this job was running. Please run it again."
+_stop_requested = False
+
+
+def request_stop() -> None:
+    """Ask the loop to stop after the current child has been failed."""
+    global _stop_requested
+    _stop_requested = True
+
+
+def reset_stop() -> None:
+    """Clear a stop request. Tests use this so one test does not stop the next."""
+    global _stop_requested
+    _stop_requested = False
+
+
+def stop_requested() -> bool:
+    return _stop_requested
+
+
+def _on_sigterm(signum, frame) -> None:
+    request_stop()
 
 
 def _job_results_directory() -> Path:
@@ -113,23 +138,22 @@ def _stop_child(proc) -> None:
         proc.join(config.JOB_KILL_GRACE_SECONDS)
 
 
-def _wait_for_child(proc, timeout_seconds: float | None) -> bool:
-    """True when the child exited on its own. False when it was stopped.
+def _wait_for_child(proc, timeout_seconds: float | None) -> str:
+    """"finished", "timeout", or "stopped".
 
-    join is sliced so a shutdown flag can be noticed without waiting out
-    the whole timeout. None waits until the child exits.
+    join is sliced so a shutdown flag is noticed within about a second.
     """
-    if timeout_seconds is None:
-        proc.join()
-        return True
-    deadline = time.monotonic() + timeout_seconds
-    while proc.is_alive() and time.monotonic() < deadline:
-        remaining = deadline - time.monotonic()
+    deadline = None if timeout_seconds is None else time.monotonic() + timeout_seconds
+    while proc.is_alive():
+        if stop_requested():
+            _stop_child(proc)
+            return "stopped"
+        if deadline is not None and time.monotonic() >= deadline:
+            _stop_child(proc)
+            return "timeout"
+        remaining = 1.0 if deadline is None else deadline - time.monotonic()
         proc.join(min(1.0, max(remaining, 0.0)))
-    if not proc.is_alive():
-        return True
-    _stop_child(proc)
-    return False
+    return "finished"
 
 
 def _fail_and_clean(job: dict, message: str, result_file: Path) -> None:
@@ -162,10 +186,26 @@ def execute_job(job: dict, *, runner=None, timeout_seconds: float | None = None)
         args=(target, job, str(result_file), str(config.DATA_DIR)),
     )
     proc.start()
-    if not _wait_for_child(proc, timeout_seconds):
+    try:
+        outcome = _wait_for_child(proc, timeout_seconds)
+    except KeyboardInterrupt:
+        request_stop()
+        _fail_and_clean(job, STOP_MESSAGE, result_file)
+        raise
+    if outcome == "timeout":
         _fail_and_clean(job, timeout_message(timeout_seconds or 0), result_file)
         return
+    if outcome == "stopped":
+        _fail_and_clean(job, STOP_MESSAGE, result_file)
+        return
     _record_result(job, _read_result(result_file), proc.exitcode)
+
+
+def abandon_current_job(proc, job: dict, result_file: Path) -> None:
+    """Stop the child and fail the job. The worker does not queue it again."""
+    if proc.is_alive():
+        _stop_child(proc)
+    _fail_and_clean(job, STOP_MESSAGE, result_file)
 
 
 def process_one(job: dict) -> None:
@@ -191,13 +231,18 @@ def run_forever() -> None:
     db.init_db()
     _job_results_directory()
     recover_interrupted_jobs()
+    signal.signal(signal.SIGTERM, _on_sigterm)
     logger.info("Worker started, waiting for jobs...")
-    while True:
-        job = jobs.claim_next_job()
-        if job is None:
-            time.sleep(config.WORKER_POLL_INTERVAL_SECONDS)
-            continue
-        process_one(job)
+    while not stop_requested():
+        try:
+            job = jobs.claim_next_job()
+            if job is None:
+                time.sleep(config.WORKER_POLL_INTERVAL_SECONDS)
+                continue
+            process_one(job)
+        except KeyboardInterrupt:
+            request_stop()
+            break
 
 
 if __name__ == "__main__":

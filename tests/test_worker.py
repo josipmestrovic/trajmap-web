@@ -176,3 +176,43 @@ def test_an_unexpected_exception_keeps_the_generic_message(monkeypatch, tmp_path
     assert failed["status"] == "failed"
     assert failed["error_message"] == UNEXPECTED_MESSAGE
     assert "boom from the child" in caplog.text
+
+
+def test_shutdown_fails_the_current_job_and_leaves_the_queue(monkeypatch, tmp_path):
+    data = _point_data_at(monkeypatch, tmp_path)
+    import multiprocessing
+    import time
+
+    from app import config, db, jobs
+    from app.job_runner import launch
+    from app.worker import STOP_MESSAGE, abandon_current_job
+
+    monkeypatch.setattr(config, "JOB_KILL_GRACE_SECONDS", 1)
+    db.init_db()
+    session_id = "session-one"
+    current = jobs.create_job(session_id, "matrix2map", {"csv_path": "uploads/a.csv"})
+    jobs.claim_next_job()
+    waiting = jobs.create_job(session_id, "validate_csv", {"csv_path": "uploads/b.csv"})
+    job = jobs.get_job(current)
+    partial = data / "sessions" / session_id / "results" / current / "partial.txt"
+    result_file = data / "job-results" / f"{current}.json"
+    result_file.parent.mkdir(parents=True, exist_ok=True)
+    proc = multiprocessing.get_context("spawn").Process(
+        target=launch,
+        args=(_worker_targets().sleep_past_timeout, job, str(result_file), str(data)),
+    )
+    proc.start()
+    for _ in range(50):
+        if partial.is_file():
+            break
+        time.sleep(0.1)
+    assert partial.is_file()
+
+    abandon_current_job(proc, job, result_file)
+
+    assert not proc.is_alive()
+    failed = jobs.get_job(current)
+    assert failed["status"] == "failed"
+    assert failed["error_message"] == STOP_MESSAGE
+    assert not partial.exists()
+    assert jobs.get_job(waiting)["status"] == "queued"
