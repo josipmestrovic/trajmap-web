@@ -294,25 +294,24 @@ def execute_job(job: dict, *, runner=None, timeout_seconds: float | None = None)
         outcome = _wait_for_child(proc, timeout_seconds)
     except KeyboardInterrupt:
         request_stop()
-        if proc.is_alive():
-            _stop_child(proc)
-        _fail_and_clean(job, STOP_MESSAGE, result_file)
+        abandon_current_job(proc, job, result_file)
         raise
     if outcome == "finished" and (stop_requested() or _killed_by_sigterm(proc, result_file)):
         outcome = "stopped"
-    if outcome == "stopped" and proc.is_alive():
-        _stop_child(proc)
     if outcome == "timeout":
         _fail_and_clean(job, timeout_message(timeout_seconds or 0), result_file)
         return
     if outcome == "stopped":
-        _fail_and_clean(job, STOP_MESSAGE, result_file)
+        abandon_current_job(proc, job, result_file)
         return
     _record_result(job, _read_result(result_file), proc.exitcode)
 
 
 def abandon_current_job(proc, job: dict, result_file: Path) -> None:
-    """Stop the child and fail the job. The worker does not queue it again."""
+    """Stop the child and fail the job. Shutdown and Ctrl+C use this.
+
+    The worker does not queue the job again.
+    """
     if proc.is_alive():
         _stop_child(proc)
     _fail_and_clean(job, STOP_MESSAGE, result_file)
