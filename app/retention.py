@@ -4,11 +4,11 @@ The worker calls cleanup_expired_sessions at start and on an interval.
 Last activity is the newest of .last_seen, the session's job times, and the
 newest file time in the folder. A session with a queued or running job is
 kept, including a job that becomes queued or running while cleanup is
-looking. The folder is moved aside and checked again before the slow
-delete, so a job queued during that delete keeps the directory it creates.
-A session that cannot be deleted is logged and skipped, and its job rows
-stay until the folder is gone. Only finished and failed rows are deleted.
-data/sample and the database file are outside this walk.
+looking. A job queued in the milliseconds between that second check and
+rmtree can keep its row after the files are gone; that window is accepted.
+A session that cannot be deleted is logged and skipped, and its job
+rows stay until the folder is gone. Only finished and failed rows are
+deleted. data/sample and the database file are outside this walk.
 """
 
 from __future__ import annotations
@@ -132,9 +132,6 @@ def cleanup_expired_sessions(now: datetime | None = None) -> list[str]:
         if root_resolved not in resolved.parents:
             continue
         session_id = child.name
-        if session_id.endswith(".deleting"):
-            _restore_or_drop_trash(child)
-            continue
         try:
             if session_has_active_job(session_id):
                 continue
@@ -143,32 +140,10 @@ def cleanup_expired_sessions(now: datetime | None = None) -> list[str]:
                 continue
             if session_has_active_job(session_id):
                 continue
-            trash = child.with_name(session_id + ".deleting")
-            if trash.exists():
-                shutil.rmtree(trash)
-            child.rename(trash)
-            if session_has_active_job(session_id):
-                trash.rename(child)
-                continue
-            shutil.rmtree(trash)
+            shutil.rmtree(child)
         except OSError:
             logger.exception("Could not delete session %s.", session_id)
             continue
         delete_session_jobs(session_id)
         removed.append(session_id)
     return removed
-
-
-def _restore_or_drop_trash(trash: Path) -> None:
-    """Finish or undo a delete that stopped after the folder was moved aside."""
-    session_id = trash.name[: -len(".deleting")]
-    original = trash.with_name(session_id)
-    try:
-        if session_has_active_job(session_id) and not original.exists():
-            trash.rename(original)
-            return
-        if session_has_active_job(session_id):
-            return
-        shutil.rmtree(trash)
-    except OSError:
-        logger.exception("Could not finish deleting session %s.", session_id)

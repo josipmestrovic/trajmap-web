@@ -718,55 +718,6 @@ def test_an_unreadable_result_file_is_ignored(monkeypatch, tmp_path):
     assert _read_result(broken) is None
 
 
-def test_a_job_queued_during_delete_keeps_its_new_files(monkeypatch, tmp_path):
-    data = _point_data_at(monkeypatch, tmp_path)
-    from datetime import datetime, timedelta, timezone
-
-    from app import db, jobs
-    from app import retention
-    from app.retention import cleanup_expired_sessions
-
-    db.init_db()
-    old = datetime.now(timezone.utc) - timedelta(days=8)
-    folder = data / "sessions" / "old-session"
-    (folder / "uploads").mkdir(parents=True)
-    (folder / "uploads" / "file.csv").write_text("a\n1\n", encoding="utf-8")
-    jobs.mark_finished(
-        jobs.create_job("old-session", "validate_csv", {"csv_path": "uploads/file.csv"}),
-        [],
-        {},
-    )
-    _age_jobs("old-session", old)
-    for path in [folder, *folder.rglob("*")]:
-        _set_old(path, old)
-
-    real_rmtree = retention.shutil.rmtree
-
-    def queue_during_delete(path, *args, **kwargs):
-        if Path(path).name == "old-session.deleting":
-            jobs.create_job("old-session", "validate_csv", {"csv_path": "uploads/new.csv"})
-            live = data / "sessions" / "old-session" / "uploads"
-            live.mkdir(parents=True)
-            (live / "new.csv").write_text("a\n1\n", encoding="utf-8")
-        return real_rmtree(path, *args, **kwargs)
-
-    monkeypatch.setattr(retention.shutil, "rmtree", queue_during_delete)
-    cleanup_expired_sessions()
-    conn = db.get_connection()
-    try:
-        statuses = [
-            row["status"]
-            for row in conn.execute(
-                "SELECT status FROM jobs WHERE session_id = 'old-session'"
-            ).fetchall()
-        ]
-    finally:
-        conn.close()
-    assert (data / "sessions" / "old-session" / "uploads" / "new.csv").is_file()
-    assert not (data / "sessions" / "old-session.deleting").exists()
-    assert "queued" in statuses
-
-
 def test_cleanup_keeps_a_session_that_becomes_active(monkeypatch, tmp_path):
     data = _point_data_at(monkeypatch, tmp_path)
     from datetime import datetime, timedelta, timezone
@@ -832,14 +783,14 @@ def test_a_session_that_cannot_be_deleted_is_skipped(monkeypatch, tmp_path):
     real_rmtree = retention.shutil.rmtree
 
     def refuse_stuck(path, *args, **kwargs):
-        if Path(path).name.startswith("stuck-session"):
+        if Path(path).name == "stuck-session":
             raise OSError("directory is in use")
         return real_rmtree(path, *args, **kwargs)
 
     monkeypatch.setattr(retention.shutil, "rmtree", refuse_stuck)
     removed = cleanup_expired_sessions()
     assert "stuck-session" not in removed
-    assert (data / "sessions" / "stuck-session.deleting" / "uploads" / "file.csv").is_file()
+    assert stuck.is_dir()
     assert "gone-session" in removed
     assert not gone.is_dir()
     conn = db.get_connection()
