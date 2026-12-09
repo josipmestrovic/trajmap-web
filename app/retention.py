@@ -3,9 +3,10 @@
 The worker calls cleanup_expired_sessions at start and on an interval.
 Last activity is the newest of .last_seen, the session's job times, and the
 newest file time in the folder. A session with a queued or running job is
-kept. A session that cannot be deleted is logged and skipped, and its job
-rows stay until the folder is gone. data/sample and the database file are
-outside this walk.
+kept, including a job that becomes queued or running while cleanup is
+looking. A session that cannot be deleted is logged and skipped, and its job
+rows stay until the folder is gone. Only finished and failed rows are
+deleted. data/sample and the database file are outside this walk.
 """
 
 from __future__ import annotations
@@ -98,9 +99,13 @@ def session_last_activity(session_id: str, folder: Path) -> datetime | None:
 
 
 def delete_session_jobs(session_id: str) -> None:
+    """Drop finished and failed rows. A queued or running job stays."""
     conn = db.get_connection()
     try:
-        conn.execute("DELETE FROM jobs WHERE session_id = ?", (session_id,))
+        conn.execute(
+            "DELETE FROM jobs WHERE session_id = ? AND status NOT IN ('queued', 'running')",
+            (session_id,),
+        )
         conn.commit()
     finally:
         conn.close()
@@ -130,6 +135,8 @@ def cleanup_expired_sessions(now: datetime | None = None) -> list[str]:
                 continue
             activity = session_last_activity(session_id, child)
             if activity is None or activity >= cutoff:
+                continue
+            if session_has_active_job(session_id):
                 continue
             shutil.rmtree(child)
         except OSError:

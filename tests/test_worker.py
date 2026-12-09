@@ -572,6 +572,40 @@ def test_an_unreadable_result_file_is_ignored(monkeypatch, tmp_path):
     assert _read_result(broken) is None
 
 
+def test_cleanup_keeps_a_session_that_becomes_active(monkeypatch, tmp_path):
+    data = _point_data_at(monkeypatch, tmp_path)
+    from datetime import datetime, timedelta, timezone
+
+    from app import db, jobs
+    from app import retention
+    from app.retention import cleanup_expired_sessions
+
+    db.init_db()
+    old = datetime.now(timezone.utc) - timedelta(days=8)
+    folder = data / "sessions" / "racy-session"
+    (folder / "uploads").mkdir(parents=True)
+    (folder / "uploads" / "file.csv").write_text("a\n1\n", encoding="utf-8")
+    job_id = jobs.create_job("racy-session", "validate_csv", {"csv_path": "uploads/file.csv"})
+    jobs.mark_finished(job_id, [], {})
+    _age_jobs("racy-session", old)
+    for path in [folder, *folder.rglob("*")]:
+        _set_old(path, old)
+
+    seen = {}
+    real = retention.session_has_active_job
+
+    def become_active(session_id):
+        seen[session_id] = seen.get(session_id, 0) + 1
+        if session_id == "racy-session" and seen[session_id] >= 2:
+            return True
+        return real(session_id)
+
+    monkeypatch.setattr(retention, "session_has_active_job", become_active)
+    assert "racy-session" not in cleanup_expired_sessions()
+    assert folder.is_dir()
+    assert jobs.get_job(job_id)["status"] == "finished"
+
+
 def test_a_session_that_cannot_be_deleted_is_skipped(monkeypatch, tmp_path):
     data = _point_data_at(monkeypatch, tmp_path)
     from datetime import datetime, timedelta, timezone
