@@ -18,7 +18,9 @@ A stop that arrives after the child has written its result keeps that result. A 
 because this one holds an OS lock on data/worker.lock for its lifetime.
 Idle sessions are deleted at start and then on the cleanup interval.
 An error outside the child is logged, that job is failed if it is still
-running, and the loop continues. Cleanup of one session never stops the rest.
+running, and the loop continues after a pause. Repeated errors wait longer,
+up to about 30 seconds, and a stop is noticed within about a second.
+Cleanup of one session never stops the rest.
 
 The `if __name__ == "__main__":` guard below is required for spawn. Spawn
 imports this module in the child, and without the guard the child would
@@ -339,6 +341,24 @@ def recover_interrupted_jobs() -> None:
 
 
 _next_cleanup = 0.0
+_error_streak = 0
+_ERROR_BACKOFF_MAX_SECONDS = 30
+
+
+def _sleep_until_stop(seconds: float) -> None:
+    """Sleep in slices of about a second so a stop is not delayed."""
+    deadline = time.monotonic() + seconds
+    while not stop_requested():
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return
+        time.sleep(min(1.0, remaining))
+
+
+def _error_backoff_seconds() -> float:
+    """Poll interval, doubled for each repeated error, capped near 30 seconds."""
+    delay = config.WORKER_POLL_INTERVAL_SECONDS * (2 ** max(_error_streak - 1, 0))
+    return min(_ERROR_BACKOFF_MAX_SECONDS, delay)
 
 
 def cleanup_if_due(force: bool = False) -> None:
@@ -378,21 +398,27 @@ def run_once() -> bool:
     """Claim and run one job. False when the queue is empty.
 
     An exception outside the child is logged. If that job is still running,
-    it is failed and the worker carries on.
+    it is failed. The worker then waits, longer after each repeated error,
+    and a good iteration clears that wait. KeyboardInterrupt is not caught.
     """
+    global _error_streak
     job = None
     try:
         cleanup_if_due()
         job = jobs.claim_next_job()
         if job is None:
+            _error_streak = 0
             return False
         process_one(job)
+        _error_streak = 0
     except KeyboardInterrupt:
         request_stop()
         raise
     except Exception:
         logger.exception("The worker failed outside the job process.")
         _fail_if_still_running(job)
+        _error_streak += 1
+        _sleep_until_stop(_error_backoff_seconds())
     return True
 
 
@@ -411,7 +437,7 @@ def run_forever() -> None:
         while not stop_requested():
             try:
                 if not run_once():
-                    time.sleep(config.WORKER_POLL_INTERVAL_SECONDS)
+                    _sleep_until_stop(config.WORKER_POLL_INTERVAL_SECONDS)
             except KeyboardInterrupt:
                 request_stop()
                 break

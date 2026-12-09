@@ -587,6 +587,67 @@ def test_last_seen_skips_static_files_and_a_fresh_marker(monkeypatch, tmp_path):
     assert marker.stat().st_mtime > fresh
 
 
+def test_repeated_claim_errors_back_off_and_then_reset(monkeypatch, tmp_path):
+    _point_data_at(monkeypatch, tmp_path)
+    import sqlite3
+
+    import pytest
+
+    from app import config, db, worker
+    from app.worker import reset_stop, run_once
+
+    monkeypatch.setattr(config, "WORKER_POLL_INTERVAL_SECONDS", 2)
+    db.init_db()
+    worker._error_streak = 0
+    clock = {"now": 0.0}
+    slept = []
+
+    def fake_monotonic():
+        return clock["now"]
+
+    def fake_sleep(seconds):
+        slept.append(seconds)
+        clock["now"] += seconds
+
+    monkeypatch.setattr(worker.time, "monotonic", fake_monotonic)
+    monkeypatch.setattr(worker.time, "sleep", fake_sleep)
+
+    def fail_claim():
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(worker.jobs, "claim_next_job", fail_claim)
+    totals = []
+    try:
+        for _ in range(3):
+            before = len(slept)
+            assert run_once() is True
+            totals.append(sum(slept[before:]))
+        assert totals == [2, 4, 8]
+        assert all(slice_ <= 1 for slice_ in slept)
+
+        monkeypatch.setattr(worker.jobs, "claim_next_job", lambda: None)
+        before = len(slept)
+        assert run_once() is False
+        assert slept[before:] == []
+
+        monkeypatch.setattr(worker.jobs, "claim_next_job", fail_claim)
+        before = len(slept)
+        assert run_once() is True
+        assert sum(slept[before:]) == 2
+
+        def interrupt():
+            raise KeyboardInterrupt
+
+        monkeypatch.setattr(worker.jobs, "claim_next_job", interrupt)
+        before = len(slept)
+        with pytest.raises(KeyboardInterrupt):
+            run_once()
+        assert slept[before:] == []
+    finally:
+        worker._error_streak = 0
+        reset_stop()
+
+
 def test_a_worker_iteration_fails_one_job_and_runs_the_next(monkeypatch, tmp_path):
     data = _point_data_at(monkeypatch, tmp_path)
     import sqlite3
