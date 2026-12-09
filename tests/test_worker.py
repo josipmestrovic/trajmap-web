@@ -821,6 +821,44 @@ def test_an_unreadable_result_file_is_ignored(monkeypatch, tmp_path):
     assert _read_result(broken) is None
 
 
+def test_cleanup_drops_rows_for_a_missing_session_folder(monkeypatch, tmp_path):
+    _point_data_at(monkeypatch, tmp_path)
+    import sqlite3
+
+    from app import db, jobs
+    from app import retention
+    from app.retention import cleanup_expired_sessions
+
+    db.init_db()
+    session_id = "missing-session"
+    finished = jobs.create_job(session_id, "validate_csv", {"csv_path": "uploads/a.csv"})
+    jobs.mark_finished(finished, [], {})
+    queued = jobs.create_job(session_id, "validate_csv", {"csv_path": "uploads/b.csv"})
+    running = jobs.create_job(session_id, "validate_csv", {"csv_path": "uploads/c.csv"})
+    connection = db.get_connection()
+    try:
+        connection.execute("UPDATE jobs SET status = 'running' WHERE id = ?", (running,))
+        connection.commit()
+    finally:
+        connection.close()
+    real_delete = retention.delete_session_jobs
+
+    def fail_once(target):
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(retention, "delete_session_jobs", fail_once)
+    cleanup_expired_sessions()
+    assert jobs.get_job(finished)["status"] == "finished"
+    assert jobs.get_job(queued)["status"] == "queued"
+    assert jobs.get_job(running)["status"] == "running"
+
+    monkeypatch.setattr(retention, "delete_session_jobs", real_delete)
+    cleanup_expired_sessions()
+    assert jobs.get_job(finished) is None
+    assert jobs.get_job(queued)["status"] == "queued"
+    assert jobs.get_job(running)["status"] == "running"
+
+
 def test_cleanup_keeps_a_session_that_becomes_active(monkeypatch, tmp_path):
     data = _point_data_at(monkeypatch, tmp_path)
     from datetime import datetime, timedelta, timezone

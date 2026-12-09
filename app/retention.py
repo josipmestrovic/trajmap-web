@@ -6,6 +6,9 @@ newest file time in the folder. A session with a queued or running job is
 kept, including a job that becomes queued or running while cleanup is
 looking. A job queued in the milliseconds between that second check and
 rmtree can keep its row after the files are gone; that window is accepted.
+Each run also deletes finished and failed rows whose session folder is
+already missing. A database error is logged and tried again next time.
+Queued and running rows are kept.
 A session that cannot be deleted is logged and skipped, and its job
 rows stay until the folder is gone. Only finished and failed rows are
 deleted. data/sample and the database file are outside this walk.
@@ -113,8 +116,37 @@ def delete_session_jobs(session_id: str) -> None:
         conn.close()
 
 
+def delete_orphan_job_rows() -> None:
+    """Delete idle rows whose session directory is already gone.
+
+    Queued and running rows stay. A database error is logged so the next
+    cleanup can try again.
+    """
+    try:
+        conn = db.get_connection()
+        try:
+            rows = conn.execute(
+                "SELECT DISTINCT session_id FROM jobs "
+                "WHERE status NOT IN ('queued', 'running')"
+            ).fetchall()
+        finally:
+            conn.close()
+    except Exception:
+        logger.exception("Could not list job rows for missing session folders.")
+        return
+    for row in rows:
+        session_id = row["session_id"]
+        if (config.SESSIONS_DIR / session_id).exists():
+            continue
+        try:
+            delete_session_jobs(session_id)
+        except Exception:
+            logger.exception("Could not delete leftover rows for session %s.", session_id)
+
+
 def cleanup_expired_sessions(now: datetime | None = None) -> list[str]:
     """Delete idle session folders and their job rows. Returns the ids removed."""
+    delete_orphan_job_rows()
     moment = now or datetime.now(timezone.utc)
     cutoff = moment - timedelta(days=config.SESSION_RETENTION_DAYS)
     root = config.SESSIONS_DIR
