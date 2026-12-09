@@ -211,6 +211,23 @@ def test_an_unexpected_exception_keeps_the_generic_message(monkeypatch, tmp_path
     assert _failed_log(data, session_id)["status"] == "failed"
 
 
+def test_job_status_started_at_is_utc_with_milliseconds(monkeypatch, tmp_path):
+    _point_data_at(monkeypatch, tmp_path)
+    import re
+
+    from app import create_app, db, jobs
+
+    db.init_db()
+    client = create_app().test_client()
+    client.get("/")
+    with client.session_transaction() as sess:
+        session_id = sess["sid"]
+    job_id = jobs.create_job(session_id, "validate_csv", {"csv_path": "uploads/a.csv"})
+    jobs.claim_next_job()
+    body = client.get(f"/api/jobs/{job_id}").get_json()
+    assert re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z", body["started_at"])
+
+
 def test_fail_and_clean_removes_the_temporary_result_file(monkeypatch, tmp_path):
     data = _point_data_at(monkeypatch, tmp_path)
     from app import db, jobs

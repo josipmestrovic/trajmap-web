@@ -1,10 +1,13 @@
 """JSON API used by the frontend: upload, job create/status, the session's
 reusable matrices, sample data, and result download. Paths are checked with
-sessions.resolve_within_session."""
+sessions.resolve_within_session. started_at is UTC with milliseconds and a
+Z so the browser clock can parse it.
+"""
 
 from __future__ import annotations
 
 import uuid
+from datetime import datetime, timezone
 from pathlib import Path
 
 from flask import Blueprint, jsonify, request, send_from_directory
@@ -15,6 +18,18 @@ from ..core.sample_data import get_sample_csv_path
 from ..sessions import get_or_create_session_id
 
 api_bp = Blueprint("api", __name__)
+
+
+def _utc_millis(value: str | None) -> str | None:
+    """UTC timestamp with milliseconds and a Z suffix."""
+    if not value:
+        return value
+    parsed = datetime.fromisoformat(value)
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    else:
+        parsed = parsed.astimezone(timezone.utc)
+    return parsed.strftime("%Y-%m-%dT%H:%M:%S.") + f"{parsed.microsecond // 1000:03d}Z"
 
 
 @api_bp.route("/upload", methods=["POST"])
@@ -67,7 +82,7 @@ def job_status(job_id: str):
         "status": job["status"],
         "outputs": job["outputs"],
         "error_message": job["error_message"],
-        "started_at": job["started_at"],
+        "started_at": _utc_millis(job["started_at"]),
     })
 
 
