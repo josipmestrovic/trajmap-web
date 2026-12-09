@@ -301,7 +301,9 @@ function averageEntries() {
 }
 
 function updateAverageControls() {
-    document.getElementById("average-add").disabled = averageEntries().length >= AVERAGE_CAP;
+    const atLimit = averageEntries().length >= AVERAGE_CAP;
+    document.getElementById("average-add").disabled = atLimit;
+    document.getElementById("average-limit").hidden = !atLimit;
 }
 
 document.getElementById("average-add").addEventListener("click", async () => {
