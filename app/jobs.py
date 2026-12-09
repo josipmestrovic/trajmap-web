@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import uuid
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Optional
 
 from . import db as db_module
@@ -99,6 +100,9 @@ _MATRIX_OUTPUTS = {
 def list_matrices(session_id: str) -> list[dict]:
     """Finished matrix CSVs for one session, newest first.
 
+    The label names the trajectory, or the matrices that were averaged or
+    subtracted, so two results of the same size are not the same line.
+    The page turns created_at into the local clock time.
     shift.csv is a series, not a matrix, so a shift job is not included.
     """
     conn = db_module.get_connection()
@@ -120,10 +124,13 @@ def list_matrices(session_id: str) -> list[dict]:
         if spec is None or spec[0] not in filenames:
             continue
         metadata = stored.get("metadata") or {}
+        source = _job_source(job)
+        label = spec[1] if not source else f"{spec[1]} {source}"
         item = {
             "job_id": job["id"],
             "function": job["function"],
-            "label": spec[1],
+            "label": label,
+            "source_name": source,
             "path": f"results/{job['id']}/{spec[0]}",
             "created_at": job["created_at"],
         }
@@ -133,6 +140,31 @@ def list_matrices(session_id: str) -> list[dict]:
             item["n_frames"] = metadata["n_frames"]
         items.append(item)
     return items
+
+
+def _file_label(path: str) -> str:
+    """Original upload name, without the session's uuid prefix."""
+    name = Path(str(path)).name
+    prefix, separator, rest = name.partition("_")
+    if separator and len(prefix) == 32 and all(char in "0123456789abcdef" for char in prefix) and rest:
+        return rest
+    return name
+
+
+def _job_source(job: dict) -> str:
+    """Trajectory name, or the names of the matrices that were combined."""
+    params = job.get("params") or {}
+    if job["function"] == "preprocess":
+        return _file_label(params.get("trajectory_path") or params.get("topology_path") or "")
+    if job["function"] == "matrix_average":
+        names = [_file_label(path) for path in params.get("csv_paths") or [] if path]
+        return " + ".join(names)
+    if job["function"] == "matrix_subtract":
+        left = _file_label(params.get("csv_path_a") or "")
+        right = _file_label(params.get("csv_path_b") or "")
+        if left or right:
+            return f"{left} - {right}".strip()
+    return ""
 
 
 def _row_to_dict(row) -> dict:

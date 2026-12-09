@@ -17,9 +17,22 @@ async function pollJob(jobId) {
     }
 }
 
+function localClock(timestamp) {
+    const date = new Date(timestamp);
+    if (Number.isNaN(date.getTime())) return "";
+    const hours = String(date.getHours()).padStart(2, "0");
+    const minutes = String(date.getMinutes()).padStart(2, "0");
+    return `${hours}:${minutes}`;
+}
+
 function matrixOptionLabel(item) {
-    const sized = Number.isFinite(item.n_residues) && Number.isFinite(item.n_frames);
-    return sized ? `${item.label} (${item.n_residues} x ${item.n_frames})` : item.label;
+    const time = localClock(item.created_at);
+    let text = item.label || "";
+    if (time) text = text ? `${text}, ${time}` : time;
+    if (Number.isFinite(item.n_residues) && Number.isFinite(item.n_frames)) {
+        text += ` (${item.n_residues} x ${item.n_frames})`;
+    }
+    return text;
 }
 
 async function refreshMatrices() {

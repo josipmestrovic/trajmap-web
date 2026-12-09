@@ -155,6 +155,44 @@ def test_matrices_are_the_callers_finished_csvs_newest_first(monkeypatch, tmp_pa
     assert queued
 
 
+def test_preprocess_labels_include_the_trajectory_name(monkeypatch, tmp_path):
+    _point_data_at(monkeypatch, tmp_path)
+    from app import create_app, jobs
+
+    app = create_app()
+    client = app.test_client()
+    client.get("/")
+    with client.session_transaction() as sess:
+        session_id = sess["sid"]
+
+    first = jobs.create_job(session_id, "preprocess", {
+        "topology_path": "uploads/top.gro",
+        "trajectory_path": "uploads/" + "a" * 32 + "_op_30223_m0.xtc",
+    })
+    jobs.mark_finished(first, ["matrix.csv"], {"n_residues": 40, "n_frames": 50})
+    second = jobs.create_job(session_id, "preprocess", {
+        "trajectory_path": "uploads/" + "b" * 32 + "_op_30223_m1.xtc",
+    })
+    jobs.mark_finished(second, ["matrix.csv"], {"n_residues": 40, "n_frames": 50})
+
+    labels = [item["label"] for item in client.get("/api/matrices").get_json()["matrices"]]
+    assert "op_30223_m1.xtc" in labels[0]
+    assert "op_30223_m0.xtc" in labels[1]
+    assert labels[0] != labels[1]
+    assert "40" not in labels[0]
+
+    averaged = jobs.create_job(session_id, "matrix_average", {
+        "csv_paths": [
+            "uploads/" + "c" * 32 + "_op_30223_m0.csv",
+            "uploads/" + "d" * 32 + "_op_30223_m1.csv",
+        ],
+    })
+    jobs.mark_finished(averaged, ["average.csv"], {"n_matrices": 2})
+    newest = client.get("/api/matrices").get_json()["matrices"][0]
+    assert newest["label"] == "Average op_30223_m0.csv + op_30223_m1.csv"
+    assert newest["created_at"]
+
+
 def test_a_listed_matrix_can_be_averaged_and_drawn(monkeypatch, tmp_path):
     data = _point_data_at(monkeypatch, tmp_path)
     from app.core import dispatcher
