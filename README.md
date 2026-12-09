@@ -30,6 +30,8 @@ Without the worker, jobs stay queued. The app is at http://127.0.0.1:5000.
 
 Keep exactly one worker. Each job runs in its own process. The worker records whether it finished or failed. The child writes a result file under data/job-results/ and the worker deletes that file after reading it. On start the worker marks every job still listed as running as failed, because a restart means that job was interrupted, deletes that job's partial results, and removes leftover result files. Run the job again.
 
+A map, shift, average, difference, or validate job is stopped after 30 minutes (`TRAJMAP_JOB_TIMEOUT`, in seconds). Preprocess is stopped after 2 hours (`TRAJMAP_PREPROCESS_TIMEOUT`) because it loads the whole trajectory. That job holds the single queue until it finishes or is stopped. The message names the limit in minutes. Partial files of a stopped job are deleted. `TRAJMAP_JOB_KILL_GRACE_SECONDS` is how long the worker waits after asking the job to stop before it forces it to stop.
+
 The app creates the data/ folder (database, uploads, generated sample matrix) on first run; it is gitignored and never committed.
 
 Frame 1 of a matrix is the empty reference frame. Real frames start at 2, and residues start at 1. The trajectory map and the shift graph use those numbers. Major ticks on the map follow the matrix size unless they are set by hand. The black edge on the left and the bottom is padding added by the TrajMap core. Average is the mean of two or more matrices, up to eight. Difference is only A minus B; average each group first, then subtract the averages. The shift graph y-axis fits the data unless a maximum is set by hand. The map is a large picture, about 4800 pixels wide; the results page scales it to the window.

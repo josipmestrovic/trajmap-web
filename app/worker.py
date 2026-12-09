@@ -5,7 +5,9 @@ through the dispatcher. Start it separately from the web process:
 On start, every job still marked running is failed and its partial results
 are removed. A restart means that job was interrupted. Keep one worker.
 Each job runs in a spawned child. This process is the only writer of job
-status. The child writes data/job-results/<job_id>.json.
+status. The child writes data/job-results/<job_id>.json. A job that runs
+longer than its timeout is stopped and its partial results are deleted.
+Preprocess uses the longer timeout.
 
 The `if __name__ == "__main__":` guard below is required for spawn. Spawn
 imports this module in the child, and without the guard the child would
@@ -86,10 +88,59 @@ def _record_result(job: dict, payload: dict | None, exit_code: int | None) -> No
     jobs.mark_failed(job_id, UNEXPECTED_MESSAGE)
 
 
+def timeout_message(seconds: float) -> str:
+    """Whole minutes, rounded up, at least one. One minute stays singular."""
+    minutes = max(1, (int(seconds) + 59) // 60)
+    unit = "minute" if minutes == 1 else "minutes"
+    return f"The job took longer than {minutes} {unit} and was stopped."
+
+
+def timeout_for(function: str) -> int:
+    """Preprocess loads the whole trajectory, so it gets the longer limit."""
+    if function == "preprocess":
+        return config.PREPROCESS_TIMEOUT_SECONDS
+    return config.JOB_TIMEOUT_SECONDS
+
+
+def _stop_child(proc) -> None:
+    """terminate, wait the grace period, then kill if it is still alive."""
+    proc.terminate()
+    proc.join(config.JOB_KILL_GRACE_SECONDS)
+    if proc.is_alive():
+        proc.kill()
+        proc.join(config.JOB_KILL_GRACE_SECONDS)
+
+
 def _wait_for_child(proc, timeout_seconds: float | None) -> bool:
-    """Wait until the child exits. True means it finished. A limit comes later."""
-    proc.join()
-    return True
+    """True when the child exited on its own. False when it was stopped.
+
+    join is sliced so a shutdown flag can be noticed without waiting out
+    the whole timeout. None waits until the child exits.
+    """
+    if timeout_seconds is None:
+        proc.join()
+        return True
+    deadline = time.monotonic() + timeout_seconds
+    while proc.is_alive() and time.monotonic() < deadline:
+        remaining = deadline - time.monotonic()
+        proc.join(min(1.0, max(remaining, 0.0)))
+    if not proc.is_alive():
+        return True
+    _stop_child(proc)
+    return False
+
+
+def _fail_and_clean(job: dict, message: str, result_file: Path) -> None:
+    folder = _partial_results_dir(job["session_id"], job["id"])
+    if folder.is_dir():
+        shutil.rmtree(folder)
+    result_file.unlink(missing_ok=True)
+    jobs.mark_failed(job["id"], message)
+    sessions.append_log(job["session_id"], {
+        "job_id": job["id"], "function": job["function"], "params": job["params"],
+        "status": "failed", "error": message,
+    })
+    logger.warning("Job %s failed: %s", job["id"], message)
 
 
 def execute_job(job: dict, *, runner=None, timeout_seconds: float | None = None) -> None:
@@ -109,12 +160,14 @@ def execute_job(job: dict, *, runner=None, timeout_seconds: float | None = None)
         args=(target, job, str(result_file), str(config.DATA_DIR)),
     )
     proc.start()
-    _wait_for_child(proc, timeout_seconds)
+    if not _wait_for_child(proc, timeout_seconds):
+        _fail_and_clean(job, timeout_message(timeout_seconds or 0), result_file)
+        return
     _record_result(job, _read_result(result_file), proc.exitcode)
 
 
 def process_one(job: dict) -> None:
-    execute_job(job)
+    execute_job(job, timeout_seconds=timeout_for(job["function"]))
 
 
 def _partial_results_dir(session_id: str, job_id: str) -> Path:

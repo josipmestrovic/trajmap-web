@@ -1,0 +1,31 @@
+"""Importable child targets for the worker tests.
+
+pytest does not collect this module. Spawn imports it by name, so a
+monkeypatch in the parent does not apply. Nothing here is a production
+job name.
+"""
+
+import signal
+import time
+from pathlib import Path
+
+
+def _ignore_interrupt() -> None:
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
+
+
+def sleep_past_timeout(job: dict, result_path: str, data_dir: str) -> None:
+    """Write a partial file, then sleep longer than the test timeout."""
+    _ignore_interrupt()
+    folder = Path(data_dir) / "sessions" / job["session_id"] / "results" / job["id"]
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "partial.txt").write_text("partial", encoding="utf-8")
+    time.sleep(30)
+
+
+def finish_ok(job: dict, result_path: str, data_dir: str) -> None:
+    """Write a finished result and return."""
+    _ignore_interrupt()
+    from app.job_runner import write_result
+
+    write_result(Path(result_path), {"status": "finished", "outputs": ["ok.csv"], "metadata": {}})

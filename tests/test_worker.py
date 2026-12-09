@@ -3,7 +3,22 @@
 run_forever is not called here. It loops, takes the lock, and handles signals.
 """
 
+import sys
 from pathlib import Path
+
+
+def _worker_targets():
+    """Load tests/worker_targets.py without importing the mdtraj `tests` package.
+
+    That package is installed in site-packages. Putting this directory on
+    sys.path lets the spawned child import worker_targets by name.
+    """
+    tests_dir = str(Path(__file__).resolve().parent)
+    if tests_dir not in sys.path:
+        sys.path.insert(0, tests_dir)
+    import worker_targets
+
+    return worker_targets
 
 
 def _point_data_at(monkeypatch, tmp_path):
@@ -81,3 +96,43 @@ def test_a_job_finishes_through_the_child(monkeypatch, tmp_path):
     assert finished["outputs"]["metadata"]["n_residues"] == 2
     assert finished["outputs"]["metadata"]["n_frames"] == 2
     assert not (data / "job-results" / f"{job_id}.json").exists()
+
+
+def test_preprocess_keeps_the_longer_timeout(monkeypatch, tmp_path):
+    _point_data_at(monkeypatch, tmp_path)
+    from app import config
+    from app.worker import timeout_for
+
+    assert timeout_for("preprocess") == config.PREPROCESS_TIMEOUT_SECONDS
+    assert timeout_for("matrix2map") == config.JOB_TIMEOUT_SECONDS
+    assert config.PREPROCESS_TIMEOUT_SECONDS > config.JOB_TIMEOUT_SECONDS
+
+
+def test_a_slow_job_is_stopped_and_the_next_job_runs(monkeypatch, tmp_path):
+    data = _point_data_at(monkeypatch, tmp_path)
+    from app import config, db, jobs
+    from app.worker import execute_job
+
+    worker_targets = _worker_targets()
+
+    monkeypatch.setattr(config, "JOB_KILL_GRACE_SECONDS", 1)
+    db.init_db()
+    session_id = "session-one"
+    slow = jobs.create_job(session_id, "matrix2map", {"csv_path": "uploads/a.csv"})
+    jobs.claim_next_job()
+    nxt = jobs.create_job(session_id, "validate_csv", {"csv_path": "uploads/b.csv"})
+    slow_job = jobs.get_job(slow)
+    partial = data / "sessions" / session_id / "results" / slow
+
+    execute_job(slow_job, runner=worker_targets.sleep_past_timeout, timeout_seconds=2)
+
+    failed = jobs.get_job(slow)
+    assert failed["status"] == "failed"
+    assert failed["error_message"] == "The job took longer than 1 minute and was stopped."
+    assert not partial.exists()
+    assert not (data / "job-results" / f"{slow}.json").exists()
+
+    claimed = jobs.claim_next_job()
+    assert claimed["id"] == nxt
+    execute_job(claimed, runner=worker_targets.finish_ok, timeout_seconds=30)
+    assert jobs.get_job(nxt)["status"] == "finished"
