@@ -10,7 +10,8 @@ longer than its timeout is stopped and its partial results are deleted.
 Preprocess uses the longer timeout. A child that exits with no result is
 failed with the memory message. An ordinary exception stays the generic
 message, and its traceback is logged here. On Ctrl+C or SIGTERM the current
-job is failed and is not put back on the queue.
+job is failed and is not put back on the queue. A second worker exits
+because this one holds an OS lock on data/worker.lock for its lifetime.
 
 The `if __name__ == "__main__":` guard below is required for spawn. Spawn
 imports this module in the child, and without the guard the child would
@@ -22,6 +23,7 @@ from __future__ import annotations
 import json
 import logging
 import multiprocessing
+import os
 import shutil
 import signal
 import time
@@ -55,6 +57,67 @@ def stop_requested() -> bool:
 
 def _on_sigterm(signum, frame) -> None:
     request_stop()
+
+
+def _lock_file(handle) -> None:
+    """Lock the open file, or raise OSError when another worker holds it.
+
+    On Windows the lock is the first byte, so this seeks there without
+    truncating. The PID is rewritten only after the lock is held. Linux
+    flock covers the whole file and does not need a seek.
+    """
+    if os.name == "nt":
+        import msvcrt
+
+        handle.seek(0)
+        msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+        return
+    import fcntl
+
+    fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
+def _unlock_file(handle) -> None:
+    if os.name == "nt":
+        import msvcrt
+
+        handle.seek(0)
+        msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+        return
+    import fcntl
+
+    fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+
+
+def acquire_worker_lock(path: Path | None = None):
+    """Hold data/worker.lock until release. None means another worker has it.
+
+    Open with "a+" so a refused second worker does not erase the PID. The
+    lock is taken before the file is truncated and the PID is written.
+    """
+    lock_path = path or (config.DATA_DIR / "worker.lock")
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    handle = open(lock_path, "a+", encoding="utf-8")
+    try:
+        _lock_file(handle)
+    except OSError:
+        handle.close()
+        return None
+    handle.seek(0)
+    handle.truncate()
+    handle.write(f"{os.getpid()}\n")
+    handle.flush()
+    return handle
+
+
+def release_worker_lock(handle) -> None:
+    """Unlock and close. The OS also releases the lock when this process dies."""
+    if handle is None:
+        return
+    try:
+        _unlock_file(handle)
+    finally:
+        handle.close()
 
 
 def _job_results_directory() -> Path:
@@ -229,20 +292,27 @@ def recover_interrupted_jobs() -> None:
 
 def run_forever() -> None:
     db.init_db()
-    _job_results_directory()
-    recover_interrupted_jobs()
-    signal.signal(signal.SIGTERM, _on_sigterm)
-    logger.info("Worker started, waiting for jobs...")
-    while not stop_requested():
-        try:
-            job = jobs.claim_next_job()
-            if job is None:
-                time.sleep(config.WORKER_POLL_INTERVAL_SECONDS)
-                continue
-            process_one(job)
-        except KeyboardInterrupt:
-            request_stop()
-            break
+    lock = acquire_worker_lock()
+    if lock is None:
+        logger.error("Another worker is already running. This one will exit.")
+        return
+    try:
+        _job_results_directory()
+        recover_interrupted_jobs()
+        signal.signal(signal.SIGTERM, _on_sigterm)
+        logger.info("Worker started, waiting for jobs...")
+        while not stop_requested():
+            try:
+                job = jobs.claim_next_job()
+                if job is None:
+                    time.sleep(config.WORKER_POLL_INTERVAL_SECONDS)
+                    continue
+                process_one(job)
+            except KeyboardInterrupt:
+                request_stop()
+                break
+    finally:
+        release_worker_lock(lock)
 
 
 if __name__ == "__main__":

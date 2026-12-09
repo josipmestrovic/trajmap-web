@@ -3,6 +3,7 @@
 run_forever is not called here. It loops, takes the lock, and handles signals.
 """
 
+import os
 import sys
 from pathlib import Path
 
@@ -216,3 +217,20 @@ def test_shutdown_fails_the_current_job_and_leaves_the_queue(monkeypatch, tmp_pa
     assert failed["error_message"] == STOP_MESSAGE
     assert not partial.exists()
     assert jobs.get_job(waiting)["status"] == "queued"
+
+
+def test_a_second_worker_lock_fails_until_the_first_releases(monkeypatch, tmp_path):
+    data = _point_data_at(monkeypatch, tmp_path)
+    from app.worker import acquire_worker_lock, release_worker_lock
+
+    path = data / "worker.lock"
+    first = acquire_worker_lock(path)
+    assert first is not None
+    assert acquire_worker_lock(path) is None
+    first.seek(0)
+    assert first.read().strip() == str(os.getpid())
+    release_worker_lock(first)
+
+    second = acquire_worker_lock(path)
+    assert second is not None
+    release_worker_lock(second)
