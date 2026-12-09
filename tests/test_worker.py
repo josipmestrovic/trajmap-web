@@ -282,6 +282,30 @@ def test_keyboard_interrupt_stops_the_child(monkeypatch, tmp_path):
         reset_stop()
 
 
+def test_a_finished_result_is_kept_when_stop_is_requested(monkeypatch, tmp_path):
+    _point_data_at(monkeypatch, tmp_path)
+    from app import config, db, jobs, worker
+    from app.worker import execute_job, request_stop, reset_stop
+
+    monkeypatch.setattr(config, "JOB_KILL_GRACE_SECONDS", 1)
+    db.init_db()
+    job_id, job = _claimed_job("session-one", "validate_csv")
+
+    def wait(proc, timeout_seconds):
+        proc.join(timeout_seconds)
+        request_stop()
+        return "finished"
+
+    monkeypatch.setattr(worker, "_wait_for_child", wait)
+    try:
+        execute_job(job, runner=_worker_targets().finish_ok, timeout_seconds=30)
+        finished = jobs.get_job(job_id)
+        assert finished["status"] == "finished"
+        assert finished["error_message"] is None
+    finally:
+        reset_stop()
+
+
 def test_sigterm_to_the_child_fails_as_a_shutdown(monkeypatch, tmp_path):
     data = _point_data_at(monkeypatch, tmp_path)
     import multiprocessing
