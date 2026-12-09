@@ -8,6 +8,9 @@
 {% else %}
 <p>Function: <strong>{{ job.function }}</strong></p>
 <p id="status-line">Status: <strong id="status-value">{{ job.status }}</strong></p>
+{% if job.status == "queued" or job.status == "running" %}
+<p id="elapsed" data-started="{{ started_at_iso or '' }}"></p>
+{% endif %}
 
 <div id="result-area">
     {% if job.status == "finished" and job.outputs and job.outputs.outputs %}
@@ -30,21 +33,35 @@
 {% block scripts %}
 <script>
 const jobId = {{ job_id | tojson }};
-if (jobId) {
+function elapsedClock(startedAt) {
+    const started = new Date(startedAt);
+    if (!startedAt || Number.isNaN(started.getTime())) return "";
+    const seconds = Math.max(0, Math.floor((Date.now() - started.getTime()) / 1000));
+    const minutes = Math.floor(seconds / 60);
+    const rest = String(seconds % 60).padStart(2, "0");
+    return minutes + ":" + rest;
+}
+const statusValue = document.getElementById("status-value");
+const elapsed = document.getElementById("elapsed");
+if (elapsed) {
+    const clock = elapsedClock(elapsed.dataset.started);
+    if (clock) elapsed.textContent = "Running for " + clock;
+}
+if (jobId && statusValue && (statusValue.textContent.trim() === "queued" || statusValue.textContent.trim() === "running")) {
     const poll = async () => {
         const res = await fetch(`/api/jobs/${jobId}`);
         if (!res.ok) return;
         const data = await res.json();
-        document.getElementById("status-value").textContent = data.status;
-        if (data.status === "finished" || data.status === "failed") {
-            window.location.reload();
-        } else {
+        statusValue.textContent = data.status;
+        if (data.status === "queued" || data.status === "running") {
+            const clock = elapsedClock(data.started_at);
+            if (elapsed && clock) elapsed.textContent = "Running for " + clock;
             setTimeout(poll, 2000);
+        } else {
+            window.location.reload();
         }
     };
-    if (document.getElementById("status-value").textContent.trim() !== "finished") {
-        setTimeout(poll, 2000);
-    }
+    setTimeout(poll, 2000);
 }
 </script>
 {% endblock %}

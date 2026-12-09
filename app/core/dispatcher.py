@@ -37,16 +37,23 @@ def _out_path(session_id: str, job_id: str, filename: str) -> str:
     return str(sessions.job_results_dir(session_id, job_id) / filename)
 
 
+def _as_file_path(session_id: str, key: str, relative) -> str:
+    """Resolve one path. A non-string names the parameter instead of a server error."""
+    if not isinstance(relative, str):
+        raise TrajMapError(f"{key} must be a file path.")
+    try:
+        return _in_path(session_id, relative)
+    except ValueError as exc:
+        raise TrajMapError(str(exc)) from exc
+
+
 def _session_path(session_id: str, params: dict, key: str) -> str:
     """Resolve one session-relative path, or raise a readable TrajMapError."""
     try:
         relative = params[key]
     except KeyError as exc:
         raise TrajMapError(f"{key} is required.") from exc
-    try:
-        return _in_path(session_id, relative)
-    except ValueError as exc:
-        raise TrajMapError(str(exc)) from exc
+    return _as_file_path(session_id, key, relative)
 
 
 def _session_paths(session_id: str, params: dict, key: str) -> list[str]:
@@ -57,10 +64,7 @@ def _session_paths(session_id: str, params: dict, key: str) -> list[str]:
         raise TrajMapError(f"{key} is required.") from exc
     if not isinstance(relatives, list) or not relatives:
         raise TrajMapError(f"{key} is required.")
-    try:
-        return [_in_path(session_id, relative) for relative in relatives]
-    except ValueError as exc:
-        raise TrajMapError(str(exc)) from exc
+    return [_as_file_path(session_id, key, relative) for relative in relatives]
 
 
 def run_job(function: str, params: dict, session_id: str, job_id: str) -> dict:
@@ -75,13 +79,10 @@ def run_job(function: str, params: dict, session_id: str, job_id: str) -> dict:
 
 
 def _handle_preprocess(params: dict, session_id: str, job_id: str) -> dict:
-    try:
-        topology = _in_path(session_id, params["topology_path"])
-        trajectory = _in_path(session_id, params["trajectory_path"])
-    except KeyError as exc:
-        raise TrajMapError("topology_path and trajectory_path are required.") from exc
-    except ValueError as exc:
-        raise TrajMapError(str(exc)) from exc
+    if "topology_path" not in params or "trajectory_path" not in params:
+        raise TrajMapError("topology_path and trajectory_path are required.")
+    topology = _as_file_path(session_id, "topology_path", params["topology_path"])
+    trajectory = _as_file_path(session_id, "trajectory_path", params["trajectory_path"])
 
     try:
         stride = int(params.get("stride", 1))

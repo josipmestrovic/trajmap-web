@@ -1,6 +1,8 @@
 """JSON API used by the frontend: upload, job create/status, the session's
 reusable matrices, sample data, and result download. Paths are checked with
-sessions.resolve_within_session."""
+sessions.resolve_within_session. started_at uses jobs.format_utc_timestamp,
+the same UTC form as the results page.
+"""
 
 from __future__ import annotations
 
@@ -67,6 +69,7 @@ def job_status(job_id: str):
         "status": job["status"],
         "outputs": job["outputs"],
         "error_message": job["error_message"],
+        "started_at": jobs.format_utc_timestamp(job["started_at"]),
     })
 
 

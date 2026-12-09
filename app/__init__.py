@@ -1,11 +1,20 @@
-"""Flask app factory. No ORM and no frontend build step, so the project stays small."""
+"""Flask app factory. No ORM and no frontend build step, so the project stays small.
+
+The permanent cookie lasts as long as session retention. A page request
+slides it. Static files do not. An existing session directory gets a fresh
+.last_seen about every 10 minutes. The help page reads the retention
+setting from the app config.
+"""
 
 from __future__ import annotations
 
-from flask import Flask
+from datetime import timedelta
+
+from flask import Flask, request
+from flask import session as flask_session
 
 from . import config, db
-from .sessions import get_or_create_session_id
+from .sessions import get_or_create_session_id, touch_last_seen
 
 
 def create_app() -> Flask:
@@ -15,6 +24,8 @@ def create_app() -> Flask:
     app.config["SESSION_COOKIE_HTTPONLY"] = True
     app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
     app.config["SESSION_COOKIE_SECURE"] = not app.debug
+    app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(days=config.SESSION_RETENTION_DAYS)
+    app.config["SESSION_RETENTION_DAYS"] = config.SESSION_RETENTION_DAYS
 
     config.ensure_directories()
     db.init_db()
@@ -27,6 +38,10 @@ def create_app() -> Flask:
 
     @app.before_request
     def _ensure_session():
-        get_or_create_session_id()
+        if request.endpoint == "static":
+            return
+        session_id = get_or_create_session_id()
+        flask_session.modified = True
+        touch_last_seen(session_id)
 
     return app

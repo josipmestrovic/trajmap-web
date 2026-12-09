@@ -1,7 +1,8 @@
 """CRUD for the jobs table. The queue is FIFO.
 
 list_matrices is the session's finished matrix CSVs, newest first, for the
-analyze page to reuse without a new upload.
+analyze page to reuse without a new upload. fail_jobs_left_running marks
+every running job failed when the single worker starts after a restart.
 """
 
 from __future__ import annotations
@@ -17,6 +18,22 @@ from . import db as db_module
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+def format_utc_timestamp(value: str | None) -> str | None:
+    """UTC with milliseconds and a Z suffix, so browsers can parse it.
+
+    The job status API and the results page both use this. A value stored
+    with microseconds and a numeric offset is rewritten to the same shape.
+    """
+    if not value:
+        return value
+    parsed = datetime.fromisoformat(value)
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    else:
+        parsed = parsed.astimezone(timezone.utc)
+    return parsed.strftime("%Y-%m-%dT%H:%M:%S.") + f"{parsed.microsecond // 1000:03d}Z"
 
 
 def create_job(session_id: str, function: str, params: dict) -> str:
@@ -76,6 +93,32 @@ def mark_finished(job_id: str, outputs: list[str], metadata: dict) -> None:
         conn.commit()
     finally:
         conn.close()
+
+
+RESTART_MESSAGE = "The server restarted while this job was running. Please run it again."
+
+
+def fail_jobs_left_running() -> list[dict]:
+    """Fail every job still marked running. Returns id and session_id for each.
+
+    The worker calls this on start. It is safe only while one worker runs,
+    because a second worker would fail a job the first one is still executing.
+    """
+    conn = db_module.get_connection()
+    try:
+        rows = conn.execute(
+            "SELECT id, session_id FROM jobs WHERE status = 'running'"
+        ).fetchall()
+        if rows:
+            conn.execute(
+                "UPDATE jobs SET status = 'failed', error_message = ?, finished_at = ? "
+                "WHERE status = 'running'",
+                (RESTART_MESSAGE, _now()),
+            )
+            conn.commit()
+    finally:
+        conn.close()
+    return [{"id": row["id"], "session_id": row["session_id"]} for row in rows]
 
 
 def mark_failed(job_id: str, error_message: str) -> None:
