@@ -268,6 +268,8 @@ def test_a_second_worker_lock_fails_until_the_first_releases(monkeypatch, tmp_pa
     assert acquire_worker_lock(path) is None
     first.seek(0)
     assert first.read().strip() == str(os.getpid())
+    with open(path, encoding="utf-8") as reader:
+        assert reader.read().strip() == str(os.getpid())
     release_worker_lock(first)
 
     second = acquire_worker_lock(path)

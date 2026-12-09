@@ -61,17 +61,22 @@ def _on_sigterm(signum, frame) -> None:
     request_stop()
 
 
+# Windows locks a byte range, and that lock is mandatory. The PID is written
+# at the start of the file, so the locked byte is past it and stays readable.
+_WINDOWS_LOCK_OFFSET = 4096
+
+
 def _lock_file(handle) -> None:
     """Lock the open file, or raise OSError when another worker holds it.
 
-    On Windows the lock is the first byte, so this seeks there without
-    truncating. The PID is rewritten only after the lock is held. Linux
-    flock covers the whole file and does not need a seek.
+    Linux flock covers the whole file and still allows a read. Windows locks
+    one byte past the PID. Seeking there does not truncate. The PID is
+    rewritten only after the lock is held.
     """
     if os.name == "nt":
         import msvcrt
 
-        handle.seek(0)
+        handle.seek(_WINDOWS_LOCK_OFFSET)
         msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
         return
     import fcntl
@@ -83,7 +88,7 @@ def _unlock_file(handle) -> None:
     if os.name == "nt":
         import msvcrt
 
-        handle.seek(0)
+        handle.seek(_WINDOWS_LOCK_OFFSET)
         msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
         return
     import fcntl
@@ -96,6 +101,7 @@ def acquire_worker_lock(path: Path | None = None):
 
     Open with "a+" so a refused second worker does not erase the PID. The
     lock is taken before the file is truncated and the PID is written.
+    Another process can read that PID while the lock is held.
     """
     lock_path = path or (config.DATA_DIR / "worker.lock")
     lock_path.parent.mkdir(parents=True, exist_ok=True)
