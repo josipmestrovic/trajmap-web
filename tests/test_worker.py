@@ -5,6 +5,7 @@ run_forever is not called here. It loops, takes the lock, and handles signals.
 
 import os
 import sys
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 
@@ -234,3 +235,121 @@ def test_a_second_worker_lock_fails_until_the_first_releases(monkeypatch, tmp_pa
     second = acquire_worker_lock(path)
     assert second is not None
     release_worker_lock(second)
+
+
+def _set_old(path: Path, when: datetime) -> None:
+    stamp = when.timestamp()
+    os.utime(path, (stamp, stamp))
+
+
+def _age_jobs(session_id: str, when: datetime, status: str | None = None) -> None:
+    from app import db
+
+    text = when.isoformat()
+    conn = db.get_connection()
+    try:
+        if status is None:
+            conn.execute(
+                "UPDATE jobs SET created_at = ?, started_at = ?, finished_at = ? "
+                "WHERE session_id = ?",
+                (text, text, text, session_id),
+            )
+        else:
+            conn.execute(
+                "UPDATE jobs SET created_at = ?, started_at = ?, finished_at = ?, status = ? "
+                "WHERE session_id = ?",
+                (text, text, text, status, session_id),
+            )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def test_cleanup_deletes_idle_sessions_and_keeps_the_rest(monkeypatch, tmp_path):
+    data = _point_data_at(monkeypatch, tmp_path)
+    from app import db, jobs
+    from app.retention import cleanup_expired_sessions
+
+    db.init_db()
+    old = datetime.now(timezone.utc) - timedelta(days=8)
+    sample = data / "sample"
+    sample.mkdir(parents=True, exist_ok=True)
+    kept_sample = sample / "keep.txt"
+    kept_sample.write_text("sample", encoding="utf-8")
+
+    def make_session(session_id: str) -> Path:
+        folder = data / "sessions" / session_id
+        (folder / "uploads").mkdir(parents=True)
+        (folder / "uploads" / "file.csv").write_text("a\n1\n", encoding="utf-8")
+        return folder
+
+    idle = make_session("idle-session")
+    jobs.mark_finished(
+        jobs.create_job("idle-session", "validate_csv", {"csv_path": "uploads/file.csv"}),
+        [],
+        {},
+    )
+    _age_jobs("idle-session", old)
+    for path in [idle, *idle.rglob("*")]:
+        _set_old(path, old)
+
+    recent = make_session("recent-session")
+    jobs.mark_finished(
+        jobs.create_job("recent-session", "validate_csv", {"csv_path": "uploads/file.csv"}),
+        [],
+        {},
+    )
+
+    queued = make_session("queued-session")
+    jobs.create_job("queued-session", "validate_csv", {"csv_path": "uploads/file.csv"})
+    _age_jobs("queued-session", old, status="queued")
+    for path in [queued, *queued.rglob("*")]:
+        _set_old(path, old)
+
+    seen = make_session("seen-session")
+    jobs.mark_finished(
+        jobs.create_job("seen-session", "validate_csv", {"csv_path": "uploads/file.csv"}),
+        [],
+        {},
+    )
+    _age_jobs("seen-session", old)
+    for path in [seen, *seen.rglob("*")]:
+        _set_old(path, old)
+    last_seen = seen / ".last_seen"
+    last_seen.write_text("seen", encoding="utf-8")
+    for path in [seen, *seen.rglob("*")]:
+        if path != last_seen:
+            _set_old(path, old)
+
+    uploads_only = make_session("uploads-only")
+    for path in [uploads_only, *uploads_only.rglob("*")]:
+        _set_old(path, old)
+
+    fresh_upload = make_session("fresh-upload")
+
+    removed = set(cleanup_expired_sessions())
+
+    assert "idle-session" in removed
+    assert not idle.exists()
+    conn = db.get_connection()
+    try:
+        idle_rows = conn.execute(
+            "SELECT id FROM jobs WHERE session_id = 'idle-session'"
+        ).fetchall()
+        queued_rows = conn.execute(
+            "SELECT status FROM jobs WHERE session_id = 'queued-session'"
+        ).fetchall()
+    finally:
+        conn.close()
+    assert idle_rows == []
+    assert recent.is_dir()
+    assert "recent-session" not in removed
+    assert queued.is_dir()
+    assert queued_rows[0]["status"] == "queued"
+    assert seen.is_dir()
+    assert "seen-session" not in removed
+    assert not uploads_only.exists()
+    assert "uploads-only" in removed
+    assert fresh_upload.is_dir()
+    assert kept_sample.is_file()
+    assert (data / "trajmap.db").is_file()

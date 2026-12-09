@@ -12,6 +12,7 @@ failed with the memory message. An ordinary exception stays the generic
 message, and its traceback is logged here. On Ctrl+C or SIGTERM the current
 job is failed and is not put back on the queue. A second worker exits
 because this one holds an OS lock on data/worker.lock for its lifetime.
+Idle sessions are deleted at start and then on the cleanup interval.
 
 The `if __name__ == "__main__":` guard below is required for spawn. Spawn
 imports this module in the child, and without the guard the child would
@@ -29,7 +30,7 @@ import signal
 import time
 from pathlib import Path
 
-from . import config, db, job_runner, jobs, sessions
+from . import config, db, job_runner, jobs, retention, sessions
 from .job_runner import CRASH_MESSAGE, UNEXPECTED_MESSAGE
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -290,6 +291,19 @@ def recover_interrupted_jobs() -> None:
         logger.warning("Job %s was still running at startup and was failed.", job["id"])
 
 
+_next_cleanup = 0.0
+
+
+def cleanup_if_due(force: bool = False) -> None:
+    """Delete idle sessions now, or when the cleanup interval has passed."""
+    global _next_cleanup
+    now = time.monotonic()
+    if not force and now < _next_cleanup:
+        return
+    retention.cleanup_expired_sessions()
+    _next_cleanup = time.monotonic() + config.CLEANUP_INTERVAL_MINUTES * 60
+
+
 def run_forever() -> None:
     db.init_db()
     lock = acquire_worker_lock()
@@ -299,10 +313,12 @@ def run_forever() -> None:
     try:
         _job_results_directory()
         recover_interrupted_jobs()
+        cleanup_if_due(force=True)
         signal.signal(signal.SIGTERM, _on_sigterm)
         logger.info("Worker started, waiting for jobs...")
         while not stop_requested():
             try:
+                cleanup_if_due()
                 job = jobs.claim_next_job()
                 if job is None:
                     time.sleep(config.WORKER_POLL_INTERVAL_SECONDS)
