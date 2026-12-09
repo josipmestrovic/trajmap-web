@@ -217,6 +217,14 @@ def test_a_fifty_frame_matrix_gets_about_five_ticks(monkeypatch, tmp_path):
     assert 4 <= (10 // chosen["y_major"]) + 1 <= 6
 
 
+def test_a_hundred_thousand_frame_axis_gets_about_five_ticks():
+    # csv2matrix rejects a matrix wider than 10000, so this checks the choice.
+    from app.core.dispatcher import _axis_ticks
+
+    major, minor = _axis_ticks({}, "x_major", "x_minor", 100_000)
+    assert 4 <= (100_000 // major) + 1 <= 6
+    assert major % minor == 0
+
 
 @pytest.mark.parametrize("cmap_code", [0, 1, 2, 3, 4])
 def test_render_map_passes_core_colormap_codes_as_ints(monkeypatch, tmp_path, cmap_code):
