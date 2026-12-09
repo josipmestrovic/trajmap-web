@@ -136,3 +136,43 @@ def test_a_slow_job_is_stopped_and_the_next_job_runs(monkeypatch, tmp_path):
     assert claimed["id"] == nxt
     execute_job(claimed, runner=worker_targets.finish_ok, timeout_seconds=30)
     assert jobs.get_job(nxt)["status"] == "finished"
+
+
+def _claimed_job(session_id: str, function: str = "validate_csv"):
+    from app import jobs
+
+    job_id = jobs.create_job(session_id, function, {"csv_path": "uploads/a.csv"})
+    jobs.claim_next_job()
+    return job_id, jobs.get_job(job_id)
+
+
+def test_a_child_that_exits_hard_uses_the_crash_message(monkeypatch, tmp_path):
+    _point_data_at(monkeypatch, tmp_path)
+    from app import db, jobs
+    from app.job_runner import CRASH_MESSAGE
+    from app.worker import execute_job
+
+    db.init_db()
+    job_id, job = _claimed_job("session-one")
+    execute_job(job, runner=_worker_targets().exit_hard, timeout_seconds=30)
+    failed = jobs.get_job(job_id)
+    assert failed["status"] == "failed"
+    assert failed["error_message"] == CRASH_MESSAGE
+
+
+def test_an_unexpected_exception_keeps_the_generic_message(monkeypatch, tmp_path, caplog):
+    _point_data_at(monkeypatch, tmp_path)
+    import logging
+
+    from app import db, jobs
+    from app.job_runner import UNEXPECTED_MESSAGE
+    from app.worker import execute_job
+
+    db.init_db()
+    job_id, job = _claimed_job("session-one")
+    with caplog.at_level(logging.ERROR, logger="trajmap.worker"):
+        execute_job(job, runner=_worker_targets().raise_error, timeout_seconds=30)
+    failed = jobs.get_job(job_id)
+    assert failed["status"] == "failed"
+    assert failed["error_message"] == UNEXPECTED_MESSAGE
+    assert "boom from the child" in caplog.text

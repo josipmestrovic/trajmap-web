@@ -7,7 +7,9 @@ are removed. A restart means that job was interrupted. Keep one worker.
 Each job runs in a spawned child. This process is the only writer of job
 status. The child writes data/job-results/<job_id>.json. A job that runs
 longer than its timeout is stopped and its partial results are deleted.
-Preprocess uses the longer timeout.
+Preprocess uses the longer timeout. A child that exits with no result is
+failed with the memory message. An ordinary exception stays the generic
+message, and its traceback is logged here.
 
 The `if __name__ == "__main__":` guard below is required for spawn. Spawn
 imports this module in the child, and without the guard the child would
@@ -24,7 +26,7 @@ import time
 from pathlib import Path
 
 from . import config, db, job_runner, jobs, sessions
-from .job_runner import UNEXPECTED_MESSAGE
+from .job_runner import CRASH_MESSAGE, UNEXPECTED_MESSAGE
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 logger = logging.getLogger("trajmap.worker")
@@ -85,7 +87,7 @@ def _record_result(job: dict, payload: dict | None, exit_code: int | None) -> No
         jobs.mark_failed(job_id, UNEXPECTED_MESSAGE)
         return
     logger.error("Job %s exited with code %s and no result.", job_id, exit_code)
-    jobs.mark_failed(job_id, UNEXPECTED_MESSAGE)
+    jobs.mark_failed(job_id, CRASH_MESSAGE)
 
 
 def timeout_message(seconds: float) -> str:

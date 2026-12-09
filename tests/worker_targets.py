@@ -5,6 +5,7 @@ monkeypatch in the parent does not apply. Nothing here is a production
 job name.
 """
 
+import os
 import signal
 import time
 from pathlib import Path
@@ -29,3 +30,15 @@ def finish_ok(job: dict, result_path: str, data_dir: str) -> None:
     from app.job_runner import write_result
 
     write_result(Path(result_path), {"status": "finished", "outputs": ["ok.csv"], "metadata": {}})
+
+
+def exit_hard(job: dict, result_path: str, data_dir: str) -> None:
+    """Leave no result file and a non-zero status."""
+    _ignore_interrupt()
+    os._exit(1)
+
+
+def raise_error(job: dict, result_path: str, data_dir: str) -> None:
+    """Raise after the interrupt is ignored. The parent records a traceback."""
+    _ignore_interrupt()
+    raise RuntimeError("boom from the child")

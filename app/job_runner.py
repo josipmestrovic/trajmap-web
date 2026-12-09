@@ -16,6 +16,9 @@ from pathlib import Path
 from .core.errors import TrajMapError
 
 UNEXPECTED_MESSAGE = "Unexpected server error. Please try again later."
+CRASH_MESSAGE = (
+    "The job stopped unexpectedly. The file may be too large for the server's memory."
+)
 
 
 def apply_data_dir(data_dir: str) -> None:
@@ -65,6 +68,18 @@ def run_job_child(job: dict, result_path: str, data_dir: str) -> None:
 
 
 def launch(runner, job: dict, result_path: str, data_dir: str) -> None:
-    """Process target. Ignore Ctrl+C before the runner does any work."""
+    """Process target. Ignore Ctrl+C before the runner does any work.
+
+    An ordinary exception becomes the generic failure and a traceback in the
+    result file. os._exit and a kill skip this and leave no file.
+    """
     signal.signal(signal.SIGINT, signal.SIG_IGN)
-    runner(job, result_path, data_dir)
+    try:
+        runner(job, result_path, data_dir)
+    except Exception:
+        write_result(Path(result_path), {
+            "status": "failed",
+            "kind": "unexpected",
+            "error": UNEXPECTED_MESSAGE,
+            "traceback": traceback.format_exc(),
+        })
