@@ -17,6 +17,31 @@ from .errors import TrajMapError
 
 _CORE_DIR = Path(__file__).resolve().parents[2] / "vendor" / "trajmap"
 _ALLOWED_MOLECULES = frozenset({"protein", "dna"})
+# Same queries as TM_CORE.traj2pdb2csv. DNA's string keeps the core's trailing space.
+_PROTEIN_SELECTION = "backbone"
+_DNA_SELECTION = "resname DT or resname DC or resname DA or resname DG "
+
+
+def _require_selected_atoms(topology_path: Path, molecule_name: str) -> None:
+    """Fail before the core when the molecule type matches no atoms.
+
+    The core slices with these queries and then calls superpose. An empty
+    slice surfaces as an overflow message, so the check happens here.
+    """
+    import mdtraj as md
+
+    try:
+        topology = md.load(str(topology_path)).topology
+    except (OSError, ValueError) as exc:
+        raise TrajMapError("Could not read the trajectory or topology file.") from exc
+    if molecule_name == "protein":
+        selected = topology.select(_PROTEIN_SELECTION)
+        if len(selected) == 0:
+            raise TrajMapError("The file has no protein atoms. Check the molecule type.")
+    else:
+        selected = topology.select(_DNA_SELECTION)
+        if len(selected) == 0:
+            raise TrajMapError("The file has no DNA atoms. Check the molecule type.")
 
 
 def _load_core():
@@ -36,6 +61,8 @@ def preprocess(topology, trajectory, stride, molecule, out_csv, workdir) -> dict
 
     Paths are made absolute before the working directory changes, because the
     core always writes ./traj2pdb_output.pdb in whatever directory is current.
+    An empty protein or DNA selection is rejected first, with a message about
+    the molecule type, instead of the core's superpose error.
     """
     if isinstance(stride, bool) or not isinstance(stride, int) or stride < 1:
         raise TrajMapError("stride must be an integer greater than or equal to 1.")
@@ -50,6 +77,8 @@ def preprocess(topology, trajectory, stride, molecule, out_csv, workdir) -> dict
 
     if not topology_path.is_file() or not trajectory_path.is_file():
         raise TrajMapError("Could not read the trajectory or topology file.")
+
+    _require_selected_atoms(topology_path, molecule_name)
 
     workdir_path.mkdir(parents=True, exist_ok=True)
     out_csv_path.parent.mkdir(parents=True, exist_ok=True)
