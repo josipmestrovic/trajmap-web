@@ -461,3 +461,115 @@ def test_a_request_touches_last_seen_only_when_the_directory_exists(monkeypatch,
     folder.mkdir(parents=True)
     client.get("/")
     assert (folder / ".last_seen").is_file()
+
+
+def test_a_worker_iteration_fails_one_job_and_runs_the_next(monkeypatch, tmp_path):
+    data = _point_data_at(monkeypatch, tmp_path)
+    import sqlite3
+
+    from app import db, jobs, worker
+    from app.job_runner import UNEXPECTED_MESSAGE
+    from app.worker import run_once
+
+    db.init_db()
+    session_id = "session-one"
+    uploads = data / "sessions" / session_id / "uploads"
+    uploads.mkdir(parents=True)
+    (uploads / "a.csv").write_text("a,b\n1,2\n", encoding="utf-8")
+    (uploads / "b.csv").write_text("a,b\n3,4\n", encoding="utf-8")
+    first = jobs.create_job(session_id, "validate_csv", {"csv_path": "uploads/a.csv"})
+    second = jobs.create_job(session_id, "validate_csv", {"csv_path": "uploads/b.csv"})
+    real = jobs.mark_finished
+    calls = {"n": 0}
+
+    def fail_once(job_id, outputs, metadata):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise sqlite3.OperationalError("database is locked")
+        return real(job_id, outputs, metadata)
+
+    monkeypatch.setattr(worker.jobs, "mark_finished", fail_once)
+    assert run_once() is True
+    failed = jobs.get_job(first)
+    assert failed["status"] == "failed"
+    assert failed["error_message"] == UNEXPECTED_MESSAGE
+
+    assert run_once() is True
+    assert jobs.get_job(second)["status"] == "finished"
+
+
+def test_an_unreadable_result_file_is_ignored(monkeypatch, tmp_path):
+    data = _point_data_at(monkeypatch, tmp_path)
+    from app.worker import _read_result
+
+    folder = data / "job-results"
+    folder.mkdir(parents=True)
+    listing = folder / "list.json"
+    listing.write_text("[1, 2]", encoding="utf-8")
+    assert _read_result(listing) is None
+    assert not listing.exists()
+
+    broken = folder / "broken.json"
+    broken.write_bytes(b"\xff")
+    assert _read_result(broken) is None
+
+
+def test_a_session_that_cannot_be_deleted_is_skipped(monkeypatch, tmp_path):
+    data = _point_data_at(monkeypatch, tmp_path)
+    from datetime import datetime, timedelta, timezone
+
+    from app import db, jobs
+    from app import retention
+    from app.retention import cleanup_expired_sessions
+    from app.worker import cleanup_if_due
+
+    db.init_db()
+    old = datetime.now(timezone.utc) - timedelta(days=8)
+
+    def make_old(session_id: str):
+        folder = data / "sessions" / session_id
+        (folder / "uploads").mkdir(parents=True)
+        (folder / "uploads" / "file.csv").write_text("a\n1\n", encoding="utf-8")
+        jobs.mark_finished(
+            jobs.create_job(session_id, "validate_csv", {"csv_path": "uploads/file.csv"}),
+            [],
+            {},
+        )
+        _age_jobs(session_id, old)
+        for path in [folder, *folder.rglob("*")]:
+            _set_old(path, old)
+        return folder
+
+    stuck = make_old("stuck-session")
+    gone = make_old("gone-session")
+    real_rmtree = retention.shutil.rmtree
+
+    def refuse_stuck(path, *args, **kwargs):
+        if Path(path).name == "stuck-session":
+            raise OSError("directory is in use")
+        return real_rmtree(path, *args, **kwargs)
+
+    monkeypatch.setattr(retention.shutil, "rmtree", refuse_stuck)
+    removed = cleanup_expired_sessions()
+    assert "stuck-session" not in removed
+    assert stuck.is_dir()
+    assert "gone-session" in removed
+    assert not gone.is_dir()
+    conn = db.get_connection()
+    try:
+        stuck_rows = conn.execute(
+            "SELECT id FROM jobs WHERE session_id = 'stuck-session'"
+        ).fetchall()
+        gone_rows = conn.execute(
+            "SELECT id FROM jobs WHERE session_id = 'gone-session'"
+        ).fetchall()
+    finally:
+        conn.close()
+    assert len(stuck_rows) == 1
+    assert gone_rows == []
+
+    def explode(*_args, **_kwargs):
+        raise RuntimeError("cleanup exploded")
+
+    monkeypatch.setattr(retention, "cleanup_expired_sessions", explode)
+    cleanup_if_due(force=True)

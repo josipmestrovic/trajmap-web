@@ -3,16 +3,21 @@
 The worker calls cleanup_expired_sessions at start and on an interval.
 Last activity is the newest of .last_seen, the session's job times, and the
 newest file time in the folder. A session with a queued or running job is
-kept. data/sample and the database file are outside this walk.
+kept. A session that cannot be deleted is logged and skipped, and its job
+rows stay until the folder is gone. data/sample and the database file are
+outside this walk.
 """
 
 from __future__ import annotations
 
+import logging
 import shutil
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from . import config, db
+
+logger = logging.getLogger("trajmap.retention")
 
 
 def _parse_time(value: str | None) -> datetime | None:
@@ -120,12 +125,16 @@ def cleanup_expired_sessions(now: datetime | None = None) -> list[str]:
         if root_resolved not in resolved.parents:
             continue
         session_id = child.name
-        if session_has_active_job(session_id):
+        try:
+            if session_has_active_job(session_id):
+                continue
+            activity = session_last_activity(session_id, child)
+            if activity is None or activity >= cutoff:
+                continue
+            shutil.rmtree(child)
+        except OSError:
+            logger.exception("Could not delete session %s.", session_id)
             continue
-        activity = session_last_activity(session_id, child)
-        if activity is None or activity >= cutoff:
-            continue
-        shutil.rmtree(child)
         delete_session_jobs(session_id)
         removed.append(session_id)
     return removed

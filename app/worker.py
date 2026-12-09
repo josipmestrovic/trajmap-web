@@ -15,6 +15,8 @@ so the worker has to stop it. A SIGTERM that kills the child first, as a
 process-group stop does, is the same shutdown, not the memory failure. A second worker exits
 because this one holds an OS lock on data/worker.lock for its lifetime.
 Idle sessions are deleted at start and then on the cleanup interval.
+An error outside the child is logged, that job is failed if it is still
+running, and the loop continues. Cleanup of one session never stops the rest.
 
 The `if __name__ == "__main__":` guard below is required for spawn. Spawn
 imports this module in the child, and without the guard the child would
@@ -147,14 +149,22 @@ def clear_leftover_job_results() -> None:
 
 
 def _read_result(path: Path) -> dict | None:
+    """The child's JSON object, or None when the file is missing or unusable."""
     if not path.is_file():
         return None
+    payload = None
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except json.JSONDecodeError:
-        return None
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError, ValueError):
+        payload = None
     finally:
-        path.unlink(missing_ok=True)
+        try:
+            path.unlink(missing_ok=True)
+        except OSError:
+            logger.exception("Could not delete the result file %s.", path)
+    if not isinstance(payload, dict):
+        return None
+    return payload
 
 
 def _record_result(job: dict, payload: dict | None, exit_code: int | None) -> None:
@@ -318,13 +328,58 @@ _next_cleanup = 0.0
 
 
 def cleanup_if_due(force: bool = False) -> None:
-    """Delete idle sessions now, or when the cleanup interval has passed."""
+    """Delete idle sessions now, or when the cleanup interval has passed.
+
+    A failure here is logged and does not stop the worker, including the
+    forced cleanup at startup.
+    """
     global _next_cleanup
     now = time.monotonic()
     if not force and now < _next_cleanup:
         return
-    retention.cleanup_expired_sessions()
+    try:
+        retention.cleanup_expired_sessions()
+    except Exception:
+        logger.exception("Session cleanup failed.")
     _next_cleanup = time.monotonic() + config.CLEANUP_INTERVAL_MINUTES * 60
+
+
+def _fail_if_still_running(job: dict | None) -> None:
+    if job is None:
+        return
+    try:
+        current = jobs.get_job(job["id"])
+    except Exception:
+        logger.exception("Could not read job %s after a worker error.", job["id"])
+        return
+    if current is None or current["status"] != "running":
+        return
+    try:
+        jobs.mark_failed(job["id"], UNEXPECTED_MESSAGE)
+    except Exception:
+        logger.exception("Could not fail job %s.", job["id"])
+
+
+def run_once() -> bool:
+    """Claim and run one job. False when the queue is empty.
+
+    An exception outside the child is logged. If that job is still running,
+    it is failed and the worker carries on.
+    """
+    job = None
+    try:
+        cleanup_if_due()
+        job = jobs.claim_next_job()
+        if job is None:
+            return False
+        process_one(job)
+    except KeyboardInterrupt:
+        request_stop()
+        raise
+    except Exception:
+        logger.exception("The worker failed outside the job process.")
+        _fail_if_still_running(job)
+    return True
 
 
 def run_forever() -> None:
@@ -341,12 +396,8 @@ def run_forever() -> None:
         logger.info("Worker started, waiting for jobs...")
         while not stop_requested():
             try:
-                cleanup_if_due()
-                job = jobs.claim_next_job()
-                if job is None:
+                if not run_once():
                     time.sleep(config.WORKER_POLL_INTERVAL_SECONDS)
-                    continue
-                process_one(job)
             except KeyboardInterrupt:
                 request_stop()
                 break
