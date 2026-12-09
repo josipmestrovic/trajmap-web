@@ -67,6 +67,7 @@ def job_status(job_id: str):
         "status": job["status"],
         "outputs": job["outputs"],
         "error_message": job["error_message"],
+        "started_at": job["started_at"],
     })
 
 
