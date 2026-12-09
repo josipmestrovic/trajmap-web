@@ -76,8 +76,10 @@ def preprocess(topology, trajectory, stride, molecule, out_csv, workdir) -> dict
 
     Paths are made absolute before the working directory changes, because the
     core always writes ./traj2pdb_output.pdb in whatever directory is current.
-    An empty protein or DNA selection is rejected first, with a message about
-    the molecule type, instead of the core's superpose error.
+    The worker runs this in a child process, so the change of directory does
+    not move the worker's own current directory. An empty protein or DNA
+    selection is rejected first, with a message about the molecule type,
+    instead of the core's superpose error.
     """
     if isinstance(stride, bool) or not isinstance(stride, int) or stride < 1:
         raise TrajMapError("stride must be an integer greater than or equal to 1.")

@@ -28,7 +28,7 @@ python -m app.worker
 
 Without the worker, jobs stay queued. The app is at http://127.0.0.1:5000.
 
-Keep exactly one worker. On start it marks every job still listed as running as failed, because a restart means that job was interrupted, and it deletes that job's partial results. Run the job again.
+Keep exactly one worker. Each job runs in its own process. The worker records whether it finished or failed. The child writes a result file under data/job-results/ and the worker deletes that file after reading it. On start the worker marks every job still listed as running as failed, because a restart means that job was interrupted, deletes that job's partial results, and removes leftover result files. Run the job again.
 
 The app creates the data/ folder (database, uploads, generated sample matrix) on first run; it is gitignored and never committed.
 
