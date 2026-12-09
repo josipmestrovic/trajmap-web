@@ -237,6 +237,24 @@ def test_a_child_that_exits_hard_uses_the_crash_message(monkeypatch, tmp_path):
     assert _failed_log(data, session_id)["status"] == "failed"
 
 
+def test_a_trajmap_error_removes_partial_files_and_keeps_its_message(monkeypatch, tmp_path):
+    data = _point_data_at(monkeypatch, tmp_path)
+    from app import db, jobs
+    from app.worker import execute_job
+
+    db.init_db()
+    session_id = "session-one"
+    job_id, job = _claimed_job(session_id)
+    partial = data / "sessions" / session_id / "results" / job_id
+    execute_job(job, runner=_worker_targets().raise_trajmap, timeout_seconds=30)
+    failed = jobs.get_job(job_id)
+    assert failed["status"] == "failed"
+    assert failed["error_message"] == "The file has no protein atoms. Check the molecule type."
+    assert not partial.exists()
+    assert _failed_log(data, session_id)["status"] == "failed"
+    assert _failed_log(data, session_id)["error"] == failed["error_message"]
+
+
 def test_an_unexpected_exception_keeps_the_generic_message(monkeypatch, tmp_path, caplog):
     data = _point_data_at(monkeypatch, tmp_path)
     import logging

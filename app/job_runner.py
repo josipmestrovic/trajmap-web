@@ -70,12 +70,19 @@ def run_job_child(job: dict, result_path: str, data_dir: str) -> None:
 def launch(runner, job: dict, result_path: str, data_dir: str) -> None:
     """Process target. Ignore Ctrl+C before the runner does any work.
 
-    An ordinary exception becomes the generic failure and a traceback in the
-    result file. os._exit and a kill skip this and leave no file.
+    A TrajMapError keeps its own message. An ordinary exception becomes the
+    generic failure and a traceback in the result file. os._exit and a kill
+    skip this and leave no file.
     """
     signal.signal(signal.SIGINT, signal.SIG_IGN)
     try:
         runner(job, result_path, data_dir)
+    except TrajMapError as exc:
+        write_result(Path(result_path), {
+            "status": "failed",
+            "kind": "trajmap",
+            "error": str(exc),
+        })
     except Exception:
         write_result(Path(result_path), {
             "status": "failed",

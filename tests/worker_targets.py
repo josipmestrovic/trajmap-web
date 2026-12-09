@@ -45,6 +45,15 @@ def exit_hard(job: dict, result_path: str, data_dir: str) -> None:
     os._exit(1)
 
 
+def raise_trajmap(job: dict, result_path: str, data_dir: str) -> None:
+    """Write a partial file, then raise the readable molecule error."""
+    _ignore_interrupt()
+    _write_partial(job, data_dir)
+    from app.core.errors import TrajMapError
+
+    raise TrajMapError("The file has no protein atoms. Check the molecule type.")
+
+
 def raise_error(job: dict, result_path: str, data_dir: str) -> None:
     """Write a partial file, then raise. The parent records a traceback."""
     _ignore_interrupt()
