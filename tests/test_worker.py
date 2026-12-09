@@ -112,6 +112,9 @@ def test_preprocess_keeps_the_longer_timeout(monkeypatch, tmp_path):
 
 def test_a_slow_job_is_stopped_and_the_next_job_runs(monkeypatch, tmp_path):
     data = _point_data_at(monkeypatch, tmp_path)
+    import threading
+    import time
+
     from app import config, db, jobs
     from app.worker import execute_job
 
@@ -125,12 +128,25 @@ def test_a_slow_job_is_stopped_and_the_next_job_runs(monkeypatch, tmp_path):
     nxt = jobs.create_job(session_id, "validate_csv", {"csv_path": "uploads/b.csv"})
     slow_job = jobs.get_job(slow)
     partial = data / "sessions" / session_id / "results" / slow
+    marker = partial / "partial.txt"
+    # Long enough that spawn can write the file before the kill. 15 seconds
+    # still rounds up to one minute in the message.
+    seen = {"partial": False}
 
-    execute_job(slow_job, runner=worker_targets.sleep_past_timeout, timeout_seconds=2)
+    def watch():
+        for _ in range(200):
+            if marker.is_file():
+                seen["partial"] = True
+                return
+            time.sleep(0.05)
+
+    threading.Thread(target=watch, daemon=True).start()
+    execute_job(slow_job, runner=worker_targets.sleep_past_timeout, timeout_seconds=15)
 
     failed = jobs.get_job(slow)
     assert failed["status"] == "failed"
     assert failed["error_message"] == "The job took longer than 1 minute and was stopped."
+    assert seen["partial"]
     assert not partial.exists()
     assert not (data / "job-results" / f"{slow}.json").exists()
 
