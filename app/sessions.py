@@ -29,7 +29,13 @@ def session_dir(session_id: str) -> Path:
 
 def resolve_within_session(session_id: str, relative_path: str) -> Path:
     """Turn "uploads/x.csv" or "results/<job>/y.csv" into an absolute path.
-    User input is never used as a path outside the session directory."""
+
+    A value that is not a string is a ValueError. The dispatcher turns that
+    into a message naming the parameter. User input is never used as a path
+    outside the session directory.
+    """
+    if not isinstance(relative_path, str):
+        raise ValueError("must be a file path.")
     base = session_dir(session_id).resolve()
     candidate = (base / relative_path).resolve()
     if base not in candidate.parents and candidate != base:

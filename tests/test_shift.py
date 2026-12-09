@@ -474,6 +474,33 @@ def test_a_path_outside_the_session_is_readable(monkeypatch, tmp_path, relative)
     assert data.is_dir()
 
 
+@pytest.mark.parametrize("value", [123, None, ["uploads/a.csv"]])
+def test_a_non_string_path_names_the_parameter(monkeypatch, tmp_path, value):
+    _point_data_at(monkeypatch, tmp_path)
+    from app.core import dispatcher
+
+    with pytest.raises(TrajMapError, match="^csv_path must be a file path.$"):
+        dispatcher.run_job(
+            "matrix2map",
+            {"csv_path": value},
+            "session-one",
+            "job-path-type",
+        )
+
+
+def test_a_non_string_entry_in_a_path_list_names_the_parameter(monkeypatch, tmp_path):
+    _point_data_at(monkeypatch, tmp_path)
+    from app.core import dispatcher
+
+    with pytest.raises(TrajMapError, match="^csv_paths must be a file path.$"):
+        dispatcher.run_job(
+            "matrix_average",
+            {"csv_paths": ["uploads/a.csv", None]},
+            "session-one",
+            "job-path-list",
+        )
+
+
 def test_a_missing_shift_csv_does_not_leak_a_server_error(monkeypatch, tmp_path):
     _point_data_at(monkeypatch, tmp_path)
     from app.core import dispatcher
