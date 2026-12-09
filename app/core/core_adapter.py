@@ -17,9 +17,24 @@ from .errors import TrajMapError
 
 _CORE_DIR = Path(__file__).resolve().parents[2] / "vendor" / "trajmap"
 _ALLOWED_MOLECULES = frozenset({"protein", "dna"})
-# Same queries as TM_CORE.traj2pdb2csv. DNA's string keeps the core's trailing space.
+# Same queries as TM_CORE.traj2pdb2csv.
 _PROTEIN_SELECTION = "backbone"
-_DNA_SELECTION = "resname DT or resname DC or resname DA or resname DG "
+_DNA_SELECTION = "resname DT or resname DC or resname DA or resname DG"
+
+
+def _read_topology(topology_path: Path):
+    """Topology for the molecule check, without every frame of the file.
+
+    load_topology reads one PDB frame, a .gro structure, and AMBER
+    .prmtop/.parm7/.prm7. A format it rejects is opened with md.load, so a
+    file md.load can open is still checked.
+    """
+    import mdtraj as md
+
+    try:
+        return md.load_topology(str(topology_path))
+    except OSError:
+        return md.load(str(topology_path)).topology
 
 
 def _require_selected_atoms(topology_path: Path, molecule_name: str) -> None:
@@ -28,10 +43,8 @@ def _require_selected_atoms(topology_path: Path, molecule_name: str) -> None:
     The core slices with these queries and then calls superpose. An empty
     slice surfaces as an overflow message, so the check happens here.
     """
-    import mdtraj as md
-
     try:
-        topology = md.load(str(topology_path)).topology
+        topology = _read_topology(topology_path)
     except (OSError, ValueError, IndexError, AttributeError):
         # A stub or a file the core will reject itself. A real structure
         # loads, and only then is an empty selection our error.
