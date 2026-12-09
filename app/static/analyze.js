@@ -1,6 +1,7 @@
 // /analyze page: upload a file or pick a finished matrix from the result menus,
-// create a job, wait, then chain the next step (for example preprocess, then a
-// map or a shift graph).
+// create a job, wait, then chain the next step. Average is its own section
+// and can take up to eight matrices. Difference is a later section and always
+// uses exactly two, A minus B.
 
 async function pollJob(jobId) {
     while (true) {
@@ -285,8 +286,12 @@ document.getElementById("shift-run").addEventListener("click", () => {
     });
 });
 
-// --- 4) Average / difference ---
+// --- 4) Average ---
 const AVERAGE_CAP = 8;
+
+function matrixLetter(index) {
+    return String.fromCharCode(65 + index);
+}
 
 function averageEntries() {
     const fixed = [
@@ -300,6 +305,14 @@ function averageEntries() {
     return fixed.concat(extra);
 }
 
+function renumberAverageRows() {
+    [...document.querySelectorAll("#average-extra .average-row")].forEach((row, index) => {
+        const letter = matrixLetter(index + 2);
+        row.querySelector(".row-result-label").textContent = `Matrix ${letter} result`;
+        row.querySelector(".row-file-label").textContent = `Matrix ${letter} file`;
+    });
+}
+
 function updateAverageControls() {
     const atLimit = averageEntries().length >= AVERAGE_CAP;
     document.getElementById("average-add").disabled = atLimit;
@@ -308,84 +321,112 @@ function updateAverageControls() {
 
 document.getElementById("average-add").addEventListener("click", async () => {
     if (averageEntries().length >= AVERAGE_CAP) return;
+    const letter = matrixLetter(averageEntries().length);
     const row = document.createElement("div");
     row.className = "average-row";
-    row.innerHTML = '<label>Result <select class="matrix-select"></select></label>'
-        + '<label>Or upload a CSV <input type="file"></label>'
-        + '<button class="button" type="button">Remove</button>';
-    row.querySelector("button").addEventListener("click", () => {
+    const resultLabel = document.createElement("label");
+    const resultText = document.createElement("span");
+    resultText.className = "row-result-label";
+    resultText.textContent = `Matrix ${letter} result`;
+    const select = document.createElement("select");
+    select.className = "matrix-select";
+    resultLabel.append(resultText, select);
+    const fileLabel = document.createElement("label");
+    const fileText = document.createElement("span");
+    fileText.className = "row-file-label";
+    fileText.textContent = `Matrix ${letter} file`;
+    const file = document.createElement("input");
+    file.type = "file";
+    fileLabel.append(fileText, file);
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "remove-row";
+    remove.textContent = "Remove";
+    remove.addEventListener("click", () => {
         row.remove();
+        renumberAverageRows();
         updateAverageControls();
     });
+    row.append(resultLabel, fileLabel, remove);
     document.getElementById("average-extra").appendChild(row);
     updateAverageControls();
     try {
         await refreshMatrices();
     } catch (e) {
-        document.getElementById("combine-status").textContent = e.message;
+        document.getElementById("average-status").textContent = e.message;
     }
 });
 
-async function runCombine(functionName) {
-    const status = document.getElementById("combine-status");
-    const button = document.getElementById(
-        functionName === "matrix_average" ? "average-run" : "subtract-run",
+async function finishMatrixJob(status, jobId, outputName, difference) {
+    const files = document.createElement("a");
+    files.href = `/results/${encodeURIComponent(jobId)}`;
+    files.textContent = "Open the files";
+    status.replaceChildren(
+        document.createTextNode("Done. "),
+        files,
+        document.createTextNode(". The matrix is selected for the map."),
     );
-    await whileRunning(button, async () => {
+    try {
+        await refreshMatrices();
+        selectResult("map-matrix", `results/${jobId}/${outputName}`);
+        if (difference) {
+            writeMapLimits(-7, 7);
+            seismicRangeUntouched = true;
+            document.getElementById("map-cmap").value = "1";
+            document.getElementById("map-cmap").dispatchEvent(new Event("change"));
+        }
+    } catch (error) {
+        showRefreshError(status, error);
+    }
+}
+
+document.getElementById("average-run").addEventListener("click", () => {
+    const button = document.getElementById("average-run");
+    const status = document.getElementById("average-status");
+    whileRunning(button, async () => {
         try {
             status.textContent = "Reading matrices...";
-            let params;
-            if (functionName === "matrix_average") {
-                const paths = [];
-                for (const entry of averageEntries()) {
-                    paths.push(await chosenMatrixPath(entry.file, entry.select));
-                }
-                params = { csv_paths: paths };
-            } else {
-                params = {
-                    csv_path_a: await chosenMatrixPath(
-                        document.getElementById("matrix-a-file"),
-                        document.getElementById("matrix-a-select"),
-                    ),
-                    csv_path_b: await chosenMatrixPath(
-                        document.getElementById("matrix-b-file"),
-                        document.getElementById("matrix-b-select"),
-                    ),
-                };
+            const paths = [];
+            for (const entry of averageEntries()) {
+                paths.push(await chosenMatrixPath(entry.file, entry.select));
             }
-            const jobId = await createJob(functionName, params);
+            const jobId = await createJob("matrix_average", { csv_paths: paths });
             status.textContent = "Running...";
             const result = await pollJob(jobId);
             if (result.status === "failed") { status.textContent = result.error_message; return; }
-            const outputName = result.outputs.outputs[0];
-            const files = document.createElement("a");
-            files.href = `/results/${encodeURIComponent(jobId)}`;
-            files.textContent = "Open the files";
-            status.replaceChildren(
-                document.createTextNode("Done. "),
-                files,
-                document.createTextNode(". The matrix is selected for the map."),
-            );
-            try {
-                await refreshMatrices();
-                selectResult("map-matrix", `results/${jobId}/${outputName}`);
-                if (functionName === "matrix_subtract") {
-                    writeMapLimits(-7, 7);
-                    seismicRangeUntouched = true;
-                    document.getElementById("map-cmap").value = "1";
-                    document.getElementById("map-cmap").dispatchEvent(new Event("change"));
-                }
-            } catch (error) {
-                showRefreshError(status, error);
-            }
+            await finishMatrixJob(status, jobId, result.outputs.outputs[0], false);
         } catch (e) {
             status.textContent = e.message;
         }
     });
-}
+});
 
-document.getElementById("average-run").addEventListener("click", () => runCombine("matrix_average"));
-document.getElementById("subtract-run").addEventListener("click", () => runCombine("matrix_subtract"));
+// --- 5) Difference ---
+document.getElementById("subtract-run").addEventListener("click", () => {
+    const button = document.getElementById("subtract-run");
+    const status = document.getElementById("difference-status");
+    whileRunning(button, async () => {
+        try {
+            status.textContent = "Reading matrices...";
+            const jobId = await createJob("matrix_subtract", {
+                csv_path_a: await chosenMatrixPath(
+                    document.getElementById("diff-a-file"),
+                    document.getElementById("diff-a-select"),
+                ),
+                csv_path_b: await chosenMatrixPath(
+                    document.getElementById("diff-b-file"),
+                    document.getElementById("diff-b-select"),
+                ),
+            });
+            status.textContent = "Running...";
+            const result = await pollJob(jobId);
+            if (result.status === "failed") { status.textContent = result.error_message; return; }
+            await finishMatrixJob(status, jobId, result.outputs.outputs[0], true);
+        } catch (e) {
+            status.textContent = e.message;
+        }
+    });
+});
 
 document.getElementById("shift-matrix").addEventListener("change", () => {
     const option = document.getElementById("shift-matrix").selectedOptions[0];

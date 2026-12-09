@@ -88,6 +88,13 @@ def test_shape_mismatch_uses_the_current_messages():
         difference(wide, tall)
 
 
+def test_average_names_both_sizes_when_they_differ():
+    wide = pd.DataFrame(np.zeros((78, 3)))
+    other = pd.DataFrame(np.zeros((40, 50)))
+    with pytest.raises(TrajMapError, match=r"Matrices do not have the same shape: \(78, 3\) vs \(40, 50\)\."):
+        average([wide, other])
+
+
 def test_csv_round_trip_keeps_values_and_drops_the_reference_column(tmp_path):
     raw = tmp_path / "with-reference.csv"
     raw.write_text("1,2,3\n,1,5\n,3,9\n", encoding="utf-8")
