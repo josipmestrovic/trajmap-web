@@ -14,7 +14,9 @@ the job's partial results and are written to the session log. On Ctrl+C or SIGTE
 job is failed and is not put back on the queue. The child ignores Ctrl+C,
 so the worker has to stop it. A SIGTERM that kills the child first, as a
 process-group stop does, is the same shutdown, not the memory failure.
-A stop that arrives after the child has written its result keeps that result. A second worker exits
+A stop that arrives after the child has written its result keeps that result.
+Ctrl+C during the wait does the same when the child has already exited and
+the result file is valid. A second worker exits
 because this one holds an OS lock on data/worker.lock for its lifetime.
 Idle sessions are deleted at start and then on the cleanup interval.
 An error outside the child is logged, that job is failed if it is still
@@ -171,6 +173,21 @@ def _read_result(path: Path) -> dict | None:
     return payload
 
 
+def _valid_result(path: Path) -> dict | None:
+    """A finished or failed payload, or None. The file is left in place."""
+    if not path.is_file():
+        return None
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError, ValueError):
+        return None
+    if not isinstance(payload, dict):
+        return None
+    if payload.get("status") == "finished" or payload.get("kind") in ("trajmap", "unexpected"):
+        return payload
+    return None
+
+
 def _record_result(job: dict, payload: dict | None, exit_code: int | None) -> None:
     """Write the job row from the child's file. The child never touches the row."""
     job_id = job["id"]
@@ -294,7 +311,10 @@ def execute_job(job: dict, *, runner=None, timeout_seconds: float | None = None)
         outcome = _wait_for_child(proc, timeout_seconds)
     except KeyboardInterrupt:
         request_stop()
-        abandon_current_job(proc, job, result_file)
+        if not proc.is_alive() and _valid_result(result_file) is not None:
+            _record_result(job, _read_result(result_file), proc.exitcode)
+        else:
+            abandon_current_job(proc, job, result_file)
         raise
     # A finished child may coincide with the stop flag. Record its result.
     # Only a dead child with no result file is a shutdown.

@@ -301,6 +301,40 @@ def test_keyboard_interrupt_stops_the_child(monkeypatch, tmp_path):
         reset_stop()
 
 
+def test_ctrl_c_during_join_keeps_a_finished_result(monkeypatch, tmp_path):
+    _point_data_at(monkeypatch, tmp_path)
+    import multiprocessing
+
+    import pytest
+
+    from app import config, db, jobs
+    from app.worker import execute_job, reset_stop
+
+    monkeypatch.setattr(config, "JOB_KILL_GRACE_SECONDS", 1)
+    db.init_db()
+    job_id, job = _claimed_job("session-one", "validate_csv")
+    spawn = multiprocessing.get_context("spawn")
+    original_join = spawn.Process.join
+
+    def join_then_interrupt(self, timeout=None):
+        original_join(self, timeout)
+        if not self.is_alive():
+            raise KeyboardInterrupt
+
+    monkeypatch.setattr(spawn.Process, "join", join_then_interrupt)
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            execute_job(job, runner=_worker_targets().finish_ok, timeout_seconds=30)
+        finished = jobs.get_job(job_id)
+        assert finished["status"] == "finished"
+        assert finished["outputs"]["outputs"] == ["ok.csv"]
+    finally:
+        for child in multiprocessing.active_children():
+            child.terminate()
+            child.join(2)
+        reset_stop()
+
+
 def test_a_finished_result_is_kept_when_stop_is_requested(monkeypatch, tmp_path):
     _point_data_at(monkeypatch, tmp_path)
     from app import config, db, jobs, worker
