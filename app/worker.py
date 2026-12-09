@@ -3,7 +3,9 @@ through the dispatcher. Start it separately from the web process:
 `python -m app.worker`.
 
 On start, every job still marked running is failed and its partial results
-are removed. A restart means that job was interrupted. Keep one worker.
+are removed. A locked folder or result file is logged and skipped, so it
+cannot stop the worker before the loop. A restart means that job was
+interrupted. Keep one worker.
 Each job runs in a spawned child. This process is the only writer of job
 status. The child writes data/job-results/<job_id>.json. A job that runs
 longer than its timeout is stopped and its partial results are deleted.
@@ -150,8 +152,12 @@ def clear_leftover_job_results() -> None:
     if not directory.is_dir():
         return
     for path in directory.iterdir():
-        if path.is_file():
+        if not path.is_file():
+            continue
+        try:
             path.unlink()
+        except OSError:
+            logger.exception("Could not delete leftover result %s.", path)
 
 
 def _read_result(path: Path) -> dict | None:
@@ -351,12 +357,19 @@ def _partial_results_dir(session_id: str, job_id: str) -> Path:
 
 
 def recover_interrupted_jobs() -> None:
-    """Fail jobs left running by a dead worker and delete their partial files."""
+    """Fail jobs left running by a dead worker and delete their partial files.
+
+    One locked directory or result file is logged and skipped. The other jobs
+    are still failed, and this function returns.
+    """
     clear_leftover_job_results()
     for job in jobs.fail_jobs_left_running():
         folder = _partial_results_dir(job["session_id"], job["id"])
         if folder.is_dir():
-            shutil.rmtree(folder)
+            try:
+                shutil.rmtree(folder)
+            except OSError:
+                logger.exception("Could not delete partial results for job %s.", job["id"])
         logger.warning("Job %s was still running at startup and was failed.", job["id"])
 
 

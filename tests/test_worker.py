@@ -61,6 +61,54 @@ def test_jobs_left_running_fail_when_the_worker_starts(monkeypatch, tmp_path):
     assert Path(data / "trajmap.db").is_file()
 
 
+def test_a_locked_results_folder_does_not_stop_startup(monkeypatch, tmp_path):
+    data = _point_data_at(monkeypatch, tmp_path)
+    from app import db, jobs
+    from app import worker
+    from app.worker import recover_interrupted_jobs
+
+    db.init_db()
+    session_id = "session-one"
+    first = jobs.create_job(session_id, "validate_csv", {"csv_path": "uploads/a.csv"})
+    jobs.claim_next_job()
+    second = jobs.create_job(session_id, "validate_csv", {"csv_path": "uploads/b.csv"})
+    connection = db.get_connection()
+    try:
+        connection.execute(
+            "UPDATE jobs SET status = 'running' WHERE id = ?",
+            (second,),
+        )
+        connection.commit()
+    finally:
+        connection.close()
+    for job_id in (first, second):
+        folder = data / "sessions" / session_id / "results" / job_id
+        folder.mkdir(parents=True)
+        (folder / "partial.txt").write_text("half", encoding="utf-8")
+    leftover = data / "job-results" / "old.json"
+    leftover.parent.mkdir(parents=True)
+    leftover.write_text("{}", encoding="utf-8")
+    real_rmtree = worker.shutil.rmtree
+    real_unlink = worker.Path.unlink
+
+    def refuse_first(path, *args, **kwargs):
+        if first in str(path):
+            raise PermissionError("locked")
+        return real_rmtree(path, *args, **kwargs)
+
+    def refuse_leftover(self, missing_ok=False):
+        if self.name == "old.json":
+            raise PermissionError("locked")
+        return real_unlink(self, missing_ok=missing_ok)
+
+    monkeypatch.setattr(worker.shutil, "rmtree", refuse_first)
+    monkeypatch.setattr(worker.Path, "unlink", refuse_leftover)
+    recover_interrupted_jobs()
+    assert jobs.get_job(first)["status"] == "failed"
+    assert jobs.get_job(second)["status"] == "failed"
+    assert leftover.is_file()
+
+
 def test_startup_removes_leftover_job_result_files(monkeypatch, tmp_path):
     data = _point_data_at(monkeypatch, tmp_path)
     from app import db
