@@ -180,6 +180,44 @@ def test_an_unexpected_exception_keeps_the_generic_message(monkeypatch, tmp_path
     assert "boom from the child" in caplog.text
 
 
+def test_keyboard_interrupt_stops_the_child(monkeypatch, tmp_path):
+    data = _point_data_at(monkeypatch, tmp_path)
+    import multiprocessing
+    import time
+
+    import pytest
+
+    from app import config, db, jobs, worker
+    from app.worker import STOP_MESSAGE, execute_job, reset_stop
+
+    monkeypatch.setattr(config, "JOB_KILL_GRACE_SECONDS", 1)
+    db.init_db()
+    job_id, job = _claimed_job("session-one", "matrix2map")
+    partial = data / "sessions" / "session-one" / "results" / job_id / "partial.txt"
+
+    def interrupt(proc, timeout_seconds):
+        for _ in range(100):
+            if partial.is_file():
+                break
+            time.sleep(0.05)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(worker, "_wait_for_child", interrupt)
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            execute_job(job, runner=_worker_targets().sleep_past_timeout, timeout_seconds=30)
+        assert multiprocessing.active_children() == []
+        failed = jobs.get_job(job_id)
+        assert failed["status"] == "failed"
+        assert failed["error_message"] == STOP_MESSAGE
+        assert not partial.exists()
+    finally:
+        for child in multiprocessing.active_children():
+            child.terminate()
+            child.join(2)
+        reset_stop()
+
+
 def test_shutdown_fails_the_current_job_and_leaves_the_queue(monkeypatch, tmp_path):
     data = _point_data_at(monkeypatch, tmp_path)
     import multiprocessing

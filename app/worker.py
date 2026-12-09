@@ -9,8 +9,9 @@ status. The child writes data/job-results/<job_id>.json. A job that runs
 longer than its timeout is stopped and its partial results are deleted.
 Preprocess uses the longer timeout. A child that exits with no result is
 failed with the memory message. An ordinary exception stays the generic
-message, and its traceback is logged here. On Ctrl+C or SIGTERM the current
-job is failed and is not put back on the queue. A second worker exits
+message, and its traceback is logged here. On Ctrl+C or SIGTERM the current job's process is stopped, then the
+job is failed and is not put back on the queue. The child ignores Ctrl+C,
+so the worker has to stop it. A second worker exits
 because this one holds an OS lock on data/worker.lock for its lifetime.
 Idle sessions are deleted at start and then on the cleanup interval.
 
@@ -254,6 +255,8 @@ def execute_job(job: dict, *, runner=None, timeout_seconds: float | None = None)
         outcome = _wait_for_child(proc, timeout_seconds)
     except KeyboardInterrupt:
         request_stop()
+        if proc.is_alive():
+            _stop_child(proc)
         _fail_and_clean(job, STOP_MESSAGE, result_file)
         raise
     if outcome == "timeout":
