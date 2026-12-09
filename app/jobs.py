@@ -20,6 +20,22 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def format_utc_timestamp(value: str | None) -> str | None:
+    """UTC with milliseconds and a Z suffix, so browsers can parse it.
+
+    The job status API and the results page both use this. A value stored
+    with microseconds and a numeric offset is rewritten to the same shape.
+    """
+    if not value:
+        return value
+    parsed = datetime.fromisoformat(value)
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    else:
+        parsed = parsed.astimezone(timezone.utc)
+    return parsed.strftime("%Y-%m-%dT%H:%M:%S.") + f"{parsed.microsecond // 1000:03d}Z"
+
+
 def create_job(session_id: str, function: str, params: dict) -> str:
     job_id = uuid.uuid4().hex
     conn = db_module.get_connection()

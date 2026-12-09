@@ -22,12 +22,19 @@ def analyze():
 
 @pages_bp.route("/results/<job_id>")
 def results(job_id: str):
+    """One job. started_at_iso matches the API clock string."""
     job = jobs.get_job(job_id)
     session_id = get_or_create_session_id()
     # The result URL can be bookmarked, but another user's job id must not reveal their files.
     if job is not None and job["session_id"] != session_id:
         job = None
-    return render_template("results.html", job=job, job_id=job_id)
+    started_at = None if job is None else job.get("started_at")
+    return render_template(
+        "results.html",
+        job=job,
+        job_id=job_id,
+        started_at_iso=jobs.format_utc_timestamp(started_at),
+    )
 
 
 @pages_bp.route("/help")

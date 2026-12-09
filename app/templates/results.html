@@ -9,7 +9,7 @@
 <p>Function: <strong>{{ job.function }}</strong></p>
 <p id="status-line">Status: <strong id="status-value">{{ job.status }}</strong></p>
 {% if job.status == "queued" or job.status == "running" %}
-<p id="elapsed" data-started="{{ job.started_at or '' }}"></p>
+<p id="elapsed" data-started="{{ started_at_iso or '' }}"></p>
 {% endif %}
 
 <div id="result-area">
