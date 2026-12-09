@@ -2,7 +2,8 @@
 
 The permanent cookie lasts as long as session retention. A page request
 slides it. Static files do not. An existing session directory gets a fresh
-.last_seen about every 10 minutes.
+.last_seen about every 10 minutes. The help page reads the retention
+setting from the app config.
 """
 
 from __future__ import annotations
@@ -24,6 +25,7 @@ def create_app() -> Flask:
     app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
     app.config["SESSION_COOKIE_SECURE"] = not app.debug
     app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(days=config.SESSION_RETENTION_DAYS)
+    app.config["SESSION_RETENTION_DAYS"] = config.SESSION_RETENTION_DAYS
 
     config.ensure_directories()
     db.init_db()

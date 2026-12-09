@@ -500,6 +500,15 @@ def test_cleanup_deletes_idle_sessions_and_keeps_the_rest(monkeypatch, tmp_path)
     assert (data / "trajmap.db").is_file()
 
 
+def test_help_shows_the_configured_retention(monkeypatch, tmp_path):
+    _point_data_at(monkeypatch, tmp_path)
+    from app import config, create_app
+
+    monkeypatch.setattr(config, "SESSION_RETENTION_DAYS", 12)
+    page = create_app().test_client().get("/help").get_data(as_text=True)
+    assert "12 days without activity" in page
+
+
 def test_the_cookie_lifetime_matches_retention(monkeypatch, tmp_path):
     _point_data_at(monkeypatch, tmp_path)
     from datetime import timedelta
