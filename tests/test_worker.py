@@ -592,18 +592,21 @@ def test_last_seen_skips_static_files_and_a_fresh_marker(monkeypatch, tmp_path):
     folder.mkdir(parents=True)
     marker = folder / ".last_seen"
     marker.write_text("fresh", encoding="utf-8")
-    fresh = marker.stat().st_mtime
+    recent = datetime.now(timezone.utc) - timedelta(minutes=1)
+    _set_old(marker, recent)
+    recent_stamp = marker.stat().st_mtime
 
     client.get("/static/style.css")
     client.get("/")
     assert marker.read_text(encoding="utf-8") == "fresh"
-    assert marker.stat().st_mtime == fresh
+    assert marker.stat().st_mtime == recent_stamp
 
     stale = datetime.now(timezone.utc) - timedelta(minutes=11)
     _set_old(marker, stale)
+    stale_stamp = marker.stat().st_mtime
     client.get("/")
     assert marker.read_text(encoding="utf-8") != "fresh"
-    assert marker.stat().st_mtime > fresh
+    assert marker.stat().st_mtime > stale_stamp
 
 
 def test_repeated_claim_errors_back_off_and_then_reset(monkeypatch, tmp_path):
