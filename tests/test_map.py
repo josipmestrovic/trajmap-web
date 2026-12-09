@@ -173,6 +173,51 @@ def test_dispatcher_casts_map_parameters(monkeypatch, tmp_path):
     assert seen[0]["title"] == "Cast"
 
 
+def _map_job(monkeypatch, tmp_path, text, params, job_id="job-ticks"):
+    data = _point_data_at(monkeypatch, tmp_path)
+    from app.core import dispatcher
+
+    uploads = data / "sessions" / "session-one" / "uploads"
+    uploads.mkdir(parents=True, exist_ok=True)
+    (uploads / "matrix.csv").write_text(text, encoding="utf-8")
+    seen = []
+
+    def fake_render_map(matrix, out_png, title, **kwargs):
+        seen.append(kwargs)
+        Path(out_png).write_bytes(b"png")
+        return {"n_residues": matrix.shape[0], "n_frames": matrix.shape[1]}
+
+    monkeypatch.setattr(dispatcher, "render_map", fake_render_map)
+    dispatcher.run_job(
+        "matrix2map",
+        {"csv_path": "uploads/matrix.csv", "title": "Ticks", **params},
+        "session-one",
+        job_id,
+    )
+    return seen[0]
+
+
+def test_a_short_matrix_gets_more_than_one_x_tick(monkeypatch, tmp_path):
+    text = "\n".join(["1,2,3"] * 4) + "\n"
+    chosen = _map_job(monkeypatch, tmp_path, text, {})
+    assert chosen["x_major"] == 1
+    assert (3 // chosen["x_major"]) + 1 > 1
+    assert chosen["x_major"] % chosen["x_minor"] == 0
+
+    explicit = _map_job(monkeypatch, tmp_path, text, {"x_major": 25}, "job-explicit")
+    assert explicit["x_major"] == 25
+
+
+def test_a_fifty_frame_matrix_gets_about_five_ticks(monkeypatch, tmp_path):
+    row = ",".join(str(index) for index in range(50))
+    text = "\n".join([row] * 10) + "\n"
+    chosen = _map_job(monkeypatch, tmp_path, text, {})
+    assert 4 <= (50 // chosen["x_major"]) + 1 <= 6
+    assert chosen["x_major"] % chosen["x_minor"] == 0
+    assert 4 <= (10 // chosen["y_major"]) + 1 <= 6
+
+
+
 @pytest.mark.parametrize("cmap_code", [0, 1, 2, 3, 4])
 def test_render_map_passes_core_colormap_codes_as_ints(monkeypatch, tmp_path, cmap_code):
     calls = []

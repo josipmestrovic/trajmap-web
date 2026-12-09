@@ -146,9 +146,11 @@ def render_map(
 
     csv2matrix has already dropped the empty reference frame. This puts that
     column back so the core's own axis numbers stay in place. The core then
-    pads one extra row and column. Colormap codes are the core's 0-4. Seismic
-    maps (1 and 3) need vmin = -vmax, because the core does not make that
-    range symmetric.
+    pads one extra row and column, which is the black edge on the left and
+    the bottom. Tick spacing is chosen by the dispatcher from the matrix
+    size unless the request sets it. Colormap codes are the core's 0-4.
+    Seismic maps (1 and 3) need vmin = -vmax, because the core does not make
+    that range symmetric.
     """
     for value, label in (
         (x_major, "x_major"),

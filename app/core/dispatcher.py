@@ -139,6 +139,45 @@ def _finite_number(value, label: str) -> float:
     return number
 
 
+_NICE_STEPS = (1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 5000, 10000)
+
+
+def _major_step(span: int) -> int:
+    """Nice step that puts about five major ticks across the axis."""
+    span = max(int(span), 1)
+    steps = [step for step in _NICE_STEPS if step <= span] or [1]
+
+    def tick_count(step: int) -> int:
+        return (span // step) + 1
+
+    in_band = [step for step in steps if 4 <= tick_count(step) <= 6]
+    pool = in_band or steps
+    return min(pool, key=lambda step: (abs(tick_count(step) - 5), -step))
+
+
+def _minor_step(major: int) -> int:
+    """Largest nice step below the major step that divides it."""
+    if major <= 1:
+        return 1
+    for step in reversed(_NICE_STEPS):
+        if step < major and major % step == 0:
+            return step
+    return 1
+
+
+def _axis_ticks(params: dict, major_key: str, minor_key: str, span: int) -> tuple[int, int]:
+    """Use requested tick steps, or choose them from the matrix size."""
+    if major_key in params:
+        major = _whole_number(params[major_key], major_key)
+    else:
+        major = _major_step(span)
+    if minor_key in params:
+        minor = _whole_number(params[minor_key], minor_key)
+    else:
+        minor = _minor_step(major)
+    return major, minor
+
+
 def _map_color_limits(params: dict, cmap: int) -> tuple[float, float]:
     """Range for matrix2map.
 
@@ -168,14 +207,17 @@ def _handle_matrix2map(params: dict, session_id: str, job_id: str) -> dict:
     cmap = _whole_number(params.get("cmap", 0), "cmap")
     vmin, vmax = _map_color_limits(params, cmap)
 
+    n_residues, n_frames = matrix.shape
+    x_major, x_minor = _axis_ticks(params, "x_major", "x_minor", n_frames)
+    y_major, y_minor = _axis_ticks(params, "y_major", "y_minor", n_residues)
     meta = render_map(
         matrix,
         output_path,
         params.get("title", ""),
-        x_major=_whole_number(params.get("x_major", 25), "x_major"),
-        x_minor=_whole_number(params.get("x_minor", 5), "x_minor"),
-        y_major=_whole_number(params.get("y_major", 20), "y_major"),
-        y_minor=_whole_number(params.get("y_minor", 5), "y_minor"),
+        x_major=x_major,
+        x_minor=x_minor,
+        y_major=y_major,
+        y_minor=y_minor,
         vmin=vmin,
         vmax=vmax,
         cmap=cmap,

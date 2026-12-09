@@ -23,8 +23,12 @@
     Residues start at 1. Frame 1 is the empty reference frame, so the first
     frame that shows a shift is frame 2. The map and the shift graph use these
     same numbers. If a shift range does not fit the matrix, the message names
-    the frames and residues that do. The shift graph y-axis fits the data.
-    Y min and Y max can be set by hand; leave Y max empty for the automatic top.
+    the frames and residues that do. Major ticks on the map are spaced from
+    the matrix size unless they are set by hand. The black edge on the left
+    and the bottom is padding added by the TrajMap core; frame 1 is the
+    reference column put back so those numbers stay in place. The shift graph
+    y-axis fits the data. Y min and Y max can be set by hand; leave Y max
+    empty for the automatic top.
 </p>
 
 <h2>Interpreting results</h2>
