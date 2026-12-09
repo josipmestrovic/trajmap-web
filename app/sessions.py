@@ -1,5 +1,11 @@
 """Session handling: a UUID cookie with no login, a directory on disk,
-and a JSON log of calls so a run can be repeated."""
+and a JSON log of calls so a run can be repeated.
+
+The cookie lifetime matches the retention period and slides on each request.
+.last_seen is refreshed only when the session directory already exists, so a
+visit that never uploaded does not create folders. Cleanup treats that file
+as activity.
+"""
 
 import json
 import uuid
@@ -18,6 +24,15 @@ def get_or_create_session_id() -> str:
         flask_session["sid"] = sid
         flask_session.permanent = True
     return sid
+
+
+def touch_last_seen(session_id: str) -> None:
+    """Update .last_seen. Do nothing when this session has no directory yet."""
+    folder = config.SESSIONS_DIR / session_id
+    if not folder.is_dir():
+        return
+    marker = folder / ".last_seen"
+    marker.write_text(datetime.now(timezone.utc).isoformat(), encoding="utf-8")
 
 
 def session_dir(session_id: str) -> Path:

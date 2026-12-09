@@ -353,3 +353,29 @@ def test_cleanup_deletes_idle_sessions_and_keeps_the_rest(monkeypatch, tmp_path)
     assert fresh_upload.is_dir()
     assert kept_sample.is_file()
     assert (data / "trajmap.db").is_file()
+
+
+def test_the_cookie_lifetime_matches_retention(monkeypatch, tmp_path):
+    _point_data_at(monkeypatch, tmp_path)
+    from datetime import timedelta
+
+    from app import config, create_app
+
+    app = create_app()
+    assert app.config["PERMANENT_SESSION_LIFETIME"] == timedelta(days=config.SESSION_RETENTION_DAYS)
+
+
+def test_a_request_touches_last_seen_only_when_the_directory_exists(monkeypatch, tmp_path):
+    data = _point_data_at(monkeypatch, tmp_path)
+    from app import create_app
+
+    client = create_app().test_client()
+    client.get("/")
+    with client.session_transaction() as sess:
+        session_id = sess["sid"]
+    folder = data / "sessions" / session_id
+    assert not folder.exists()
+
+    folder.mkdir(parents=True)
+    client.get("/")
+    assert (folder / ".last_seen").is_file()
