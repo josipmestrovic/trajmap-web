@@ -211,6 +211,22 @@ def test_an_unexpected_exception_keeps_the_generic_message(monkeypatch, tmp_path
     assert _failed_log(data, session_id)["status"] == "failed"
 
 
+def test_fail_and_clean_removes_the_temporary_result_file(monkeypatch, tmp_path):
+    data = _point_data_at(monkeypatch, tmp_path)
+    from app import db, jobs
+    from app.worker import _fail_and_clean
+
+    db.init_db()
+    job_id, job = _claimed_job("session-one")
+    folder = data / "job-results"
+    folder.mkdir(parents=True)
+    temporary = folder / f"{job_id}.json.tmp"
+    temporary.write_text("{", encoding="utf-8")
+    _fail_and_clean(job, "stopped", folder / f"{job_id}.json")
+    assert not temporary.exists()
+    assert jobs.get_job(job_id)["status"] == "failed"
+
+
 def test_keyboard_interrupt_stops_the_child(monkeypatch, tmp_path):
     data = _point_data_at(monkeypatch, tmp_path)
     import multiprocessing

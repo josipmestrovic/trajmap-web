@@ -261,10 +261,16 @@ def _killed_by_sigterm(proc, result_file: Path) -> bool:
 
 
 def _fail_and_clean(job: dict, message: str, result_file: Path) -> None:
+    """Fail the job, drop its partial directory, and drop the result files.
+
+    The child writes <job_id>.json.tmp before renaming it. A stop can leave
+    that temporary file behind.
+    """
     folder = _partial_results_dir(job["session_id"], job["id"])
     if folder.is_dir():
         shutil.rmtree(folder)
     result_file.unlink(missing_ok=True)
+    result_file.with_suffix(result_file.suffix + ".tmp").unlink(missing_ok=True)
     jobs.mark_failed(job["id"], message)
     sessions.append_log(job["session_id"], {
         "job_id": job["id"], "function": job["function"], "params": job["params"],
