@@ -1,8 +1,10 @@
 # Exactly one job worker. Do not start a second copy.
 # Same WorkingDirectory and EnvironmentFile as trajmap-web.service, so this
 # process sees the same timeouts, retention, and data directory.
-# TimeoutStopSec is longer than the 5 second kill grace so the worker can
-# mark the current job failed after SIGTERM.
+# KillMode=mixed so systemd signals this process only. The worker then stops
+# its child with SIGTERM, then SIGKILL after the 5 second grace.
+# TimeoutStopSec is longer than that grace so the worker can mark the
+# current job failed after SIGTERM.
 
 [Unit]
 Description=TrajMap job worker
@@ -16,6 +18,8 @@ WorkingDirectory=/home/trajmap-web/trajmap-web
 EnvironmentFile=/home/trajmap-web/trajmap.env
 ExecStart=/home/trajmap-web/trajmap-web/.venv/bin/python -m app.worker
 Restart=on-failure
+RestartSec=5
+KillMode=mixed
 KillSignal=SIGTERM
 TimeoutStopSec=30
 
