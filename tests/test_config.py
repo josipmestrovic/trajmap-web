@@ -85,6 +85,70 @@ def test_cookie_secure_accepts_only_strict_booleans(monkeypatch, raw, expected):
     assert env_flag("TRAJMAP_COOKIE_SECURE", True) is expected
 
 
+def test_existing_integer_settings_keep_their_defaults(monkeypatch):
+    import importlib
+
+    from app import config
+
+    for name in (
+        "TRAJMAP_RETENTION_DAYS",
+        "TRAJMAP_JOB_TIMEOUT",
+        "TRAJMAP_PREPROCESS_TIMEOUT",
+        "TRAJMAP_JOB_KILL_GRACE_SECONDS",
+        "TRAJMAP_CLEANUP_INTERVAL_MINUTES",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    importlib.reload(config)
+    assert config.SESSION_RETENTION_DAYS == 7
+    assert config.JOB_TIMEOUT_SECONDS == 30 * 60
+    assert config.PREPROCESS_TIMEOUT_SECONDS == 2 * 60 * 60
+    assert config.JOB_KILL_GRACE_SECONDS == 5
+    assert config.CLEANUP_INTERVAL_MINUTES == 60
+
+
+def test_placeholder_limits_keep_their_defaults(monkeypatch):
+    import importlib
+
+    from app import config
+
+    for name in (
+        "TRAJMAP_MAX_FILE_MIB",
+        "TRAJMAP_MAX_JOB_INPUT_MIB",
+        "TRAJMAP_MAX_FILES_PER_JOB",
+        "TRAJMAP_MAX_AVERAGE_MATRICES",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    importlib.reload(config)
+    assert config.MAX_FILE_MIB == 2048
+    assert config.MAX_JOB_INPUT_MIB == 4096
+    assert config.MAX_FILES_PER_JOB == 20
+    assert config.MAX_AVERAGE_MATRICES == 8
+    assert config.MAX_CONTENT_LENGTH == 5 * 1024 * 1024 * 1024
+
+
+def test_env_int_uses_the_default_only_when_unset(monkeypatch):
+    from app.config import env_int
+
+    monkeypatch.delenv("TRAJMAP_EXAMPLE_LIMIT", raising=False)
+    assert env_int("TRAJMAP_EXAMPLE_LIMIT", 7, minimum=1) == 7
+
+
+@pytest.mark.parametrize("raw", ["", "   ", "abc", "1.5", "1.0", "²", "١٢", "0", "11"])
+def test_env_int_rejects_blank_text_float_and_out_of_range(monkeypatch, raw):
+    from app.config import env_int
+
+    monkeypatch.setenv("TRAJMAP_EXAMPLE_LIMIT", raw)
+    monkeypatch.setenv("TRAJMAP_OTHER_LIMIT", "secret-neighbour")
+    with pytest.raises(RuntimeError, match="TRAJMAP_EXAMPLE_LIMIT") as caught:
+        env_int("TRAJMAP_EXAMPLE_LIMIT", 7, minimum=1, maximum=10)
+    message = str(caught.value)
+    assert "from 1 to 10" in message
+    assert "secret-neighbour" not in message
+    rejected = raw.strip()
+    if rejected and not rejected.isdigit():
+        assert rejected not in message
+
+
 def test_cookie_secure_rejects_an_unknown_word(monkeypatch):
     from app.config import env_flag
 
@@ -95,6 +159,31 @@ def test_cookie_secure_rejects_an_unknown_word(monkeypatch):
     monkeypatch.setenv("TRAJMAP_COOKIE_SECURE", "  ")
     with pytest.raises(RuntimeError, match="TRAJMAP_COOKIE_SECURE"):
         env_flag("TRAJMAP_COOKIE_SECURE", True)
+
+
+def test_create_app_rejects_a_file_limit_above_the_job_limit(monkeypatch):
+    from app import config, create_app
+
+    monkeypatch.setattr(config, "MAX_FILE_MIB", 5000)
+    monkeypatch.setattr(config, "MAX_JOB_INPUT_MIB", 100)
+    with pytest.raises(RuntimeError, match="TRAJMAP_MAX_FILE_MIB") as caught:
+        create_app()
+    assert "TRAJMAP_MAX_JOB_INPUT_MIB" in str(caught.value)
+
+
+def test_the_worker_refuses_a_contradiction_before_the_database(monkeypatch):
+    from app import config, worker
+
+    monkeypatch.setattr(config, "MAX_FILE_MIB", 5000)
+    monkeypatch.setattr(config, "MAX_JOB_INPUT_MIB", 100)
+
+    def must_not_open(*_args, **_kwargs):
+        raise AssertionError("database opened")
+
+    monkeypatch.setattr(worker.db, "init_db", must_not_open)
+    with pytest.raises(RuntimeError, match="TRAJMAP_MAX_FILE_MIB") as caught:
+        worker.run_forever()
+    assert "TRAJMAP_MAX_JOB_INPUT_MIB" in str(caught.value)
 
 
 def test_create_app_uses_the_cookie_flag(monkeypatch):

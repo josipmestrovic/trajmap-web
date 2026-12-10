@@ -479,6 +479,7 @@ def run_once() -> bool:
 
 
 def run_forever() -> None:
+    config.check_settings()
     db.init_db()
     lock = acquire_worker_lock()
     if lock is None:

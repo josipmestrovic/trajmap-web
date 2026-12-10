@@ -6,6 +6,7 @@ TRAJMAP_SECRET_KEY; python run.py may use the public fallback.
 """
 
 import os
+import re
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -37,6 +38,32 @@ def require_secret_key(dev: bool) -> str:
     return raw
 
 
+def env_int(name: str, default: int, *, minimum: int, maximum: int | None = None) -> int:
+    """Read an integer env var. Unset means the default.
+
+    A blank value, text, a float, a Unicode digit, or a number outside the
+    range is a startup error. Only ASCII digits are accepted. The message
+    names this variable and the allowed range. It does not include the
+    rejected text or any other environment value.
+    """
+    raw = os.environ.get(name)
+    if raw is None:
+        return default
+    text = raw.strip()
+    if re.fullmatch(r"-?[0-9]+", text) is None:
+        raise RuntimeError(_integer_range_message(name, minimum, maximum))
+    value = int(text)
+    if value < minimum or (maximum is not None and value > maximum):
+        raise RuntimeError(_integer_range_message(name, minimum, maximum))
+    return value
+
+
+def _integer_range_message(name: str, minimum: int, maximum: int | None) -> str:
+    if maximum is None:
+        return f"{name} must be a whole number of at least {minimum}."
+    return f"{name} must be a whole number from {minimum} to {maximum}."
+
+
 def env_flag(name: str, default: bool) -> bool:
     """Read a boolean env var. Unset means the default. A blank value is an error.
 
@@ -56,13 +83,20 @@ def env_flag(name: str, default: bool) -> bool:
 
 
 MAX_CONTENT_LENGTH = 5 * 1024 * 1024 * 1024  # 5 GB, single request, no chunked upload
+
+# Placeholder until the client gives values. Shown by GET /api/limits.
+# File limits are enforced from PR 8. The average cap is enforced from PR 7.
+MAX_FILE_MIB = env_int("TRAJMAP_MAX_FILE_MIB", 2048, minimum=1)
+MAX_JOB_INPUT_MIB = env_int("TRAJMAP_MAX_JOB_INPUT_MIB", 4096, minimum=1)
+MAX_FILES_PER_JOB = env_int("TRAJMAP_MAX_FILES_PER_JOB", 20, minimum=1)
+MAX_AVERAGE_MATRICES = env_int("TRAJMAP_MAX_AVERAGE_MATRICES", 8, minimum=2)
 ALLOWED_UPLOAD_EXTENSIONS = {"pdb", "gro", "xtc", "nc", "csv"}
 
-SESSION_RETENTION_DAYS = int(os.environ.get("TRAJMAP_RETENTION_DAYS", "7"))  # delete an idle session after this many days
-JOB_TIMEOUT_SECONDS = int(os.environ.get("TRAJMAP_JOB_TIMEOUT", str(30 * 60)))  # map, shift, average, difference, and validate
-PREPROCESS_TIMEOUT_SECONDS = int(os.environ.get("TRAJMAP_PREPROCESS_TIMEOUT", str(2 * 60 * 60)))  # preprocess loads the whole trajectory
-JOB_KILL_GRACE_SECONDS = int(os.environ.get("TRAJMAP_JOB_KILL_GRACE_SECONDS", "5"))  # seconds after terminate before kill
-CLEANUP_INTERVAL_MINUTES = int(os.environ.get("TRAJMAP_CLEANUP_INTERVAL_MINUTES", "60"))  # how often the worker deletes idle sessions
+SESSION_RETENTION_DAYS = env_int("TRAJMAP_RETENTION_DAYS", 7, minimum=1)  # delete an idle session after this many days
+JOB_TIMEOUT_SECONDS = env_int("TRAJMAP_JOB_TIMEOUT", 30 * 60, minimum=1)  # map, shift, average, difference, and validate
+PREPROCESS_TIMEOUT_SECONDS = env_int("TRAJMAP_PREPROCESS_TIMEOUT", 2 * 60 * 60, minimum=1)  # preprocess loads the whole trajectory
+JOB_KILL_GRACE_SECONDS = env_int("TRAJMAP_JOB_KILL_GRACE_SECONDS", 5, minimum=0)  # seconds after terminate before kill
+CLEANUP_INTERVAL_MINUTES = env_int("TRAJMAP_CLEANUP_INTERVAL_MINUTES", 60, minimum=1)  # how often the worker deletes idle sessions
 
 WORKER_POLL_INTERVAL_SECONDS = 2
 
@@ -73,6 +107,18 @@ ALLOWED_CMAP_CODES = {0, 1, 2, 3, 4}
 ALLOWED_GRAPH_COLORS = {"black", "blue", "red", "green", "orange", "purple", "gray"}
 
 MATRIX_MAX_DIM = 10_000  # reject an oversized CSV
+
+
+def check_settings() -> None:
+    """Reject a file limit larger than the per-job input limit.
+
+    The attributes are read now, so a test can monkeypatch them.
+    """
+    if MAX_FILE_MIB > MAX_JOB_INPUT_MIB:
+        raise RuntimeError(
+            "TRAJMAP_MAX_FILE_MIB must not be greater than "
+            "TRAJMAP_MAX_JOB_INPUT_MIB."
+        )
 
 
 def ensure_directories() -> None:
