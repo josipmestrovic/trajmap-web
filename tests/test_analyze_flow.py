@@ -81,17 +81,22 @@ def test_pdb_download_is_limited_to_the_owning_session(monkeypatch, tmp_path):
     owner.get("/")
     with owner.session_transaction() as sess:
         session_id = sess["sid"]
-    job_dir = data / "sessions" / session_id / "results" / "job-one"
+    from app import jobs
+
+    job_id = jobs.create_job(session_id, "preprocess", {})
+    job_dir = data / "sessions" / session_id / "results" / job_id
     job_dir.mkdir(parents=True)
     (job_dir / "traj2pdb_output.pdb").write_bytes(b"ATOM")
 
-    url = f"/api/results/files/{session_id}/job-one/traj2pdb_output.pdb"
+    url = f"/api/results/files/{session_id}/{job_id}/traj2pdb_output.pdb"
     assert owner.get(url).data == b"ATOM"
 
     other = app.test_client()
     other.get("/")
     denied = other.get(url)
-    assert denied.status_code == 403
+    assert denied.status_code == 404
+    assert denied.get_json()["error"] == "Job not found."
+    assert b"ATOM" not in denied.data
 
 
 @pytest.mark.parametrize(

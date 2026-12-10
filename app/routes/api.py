@@ -96,8 +96,22 @@ def load_sample():
 
 @api_bp.route("/results/files/<session_id>/<job_id>/<path:filename>")
 def download_result(session_id: str, job_id: str, filename: str):
+    """Send one result file. A bad id, another session, or a missing folder is 404.
+
+    The folder is not created. A name that is not a single file in that folder
+    is also 404, including .. and encoded dots.
+    """
     current_session = get_or_create_session_id()
-    if session_id != current_session:
-        return jsonify({"error": "You do not have access to this file."}), 403
-    directory = sessions.job_results_dir(session_id, job_id)
-    return send_from_directory(directory, filename)
+    not_found = jsonify({"error": "Job not found."})
+    if session_id != current_session or not sessions.is_hex_id(session_id):
+        return not_found, 404
+    job = jobs.get_job(job_id)
+    if job is None or job["session_id"] != session_id:
+        return not_found, 404
+    directory = sessions.existing_job_results_dir(session_id, job_id)
+    if directory is None:
+        return not_found, 404
+    plain_name = Path(filename).name
+    if plain_name != filename or plain_name in {"", ".", ".."}:
+        return not_found, 404
+    return send_from_directory(directory, plain_name)

@@ -9,6 +9,7 @@ file as activity.
 """
 
 import json
+import re
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -67,6 +68,25 @@ def resolve_within_session(session_id: str, relative_path: str) -> Path:
     if base not in candidate.parents and candidate != base:
         raise ValueError("Path is outside the session directory.")
     return candidate
+
+
+_HEX_ID = re.compile(r"^[0-9a-fA-F]{32}$")
+
+
+def is_hex_id(value: str) -> bool:
+    """True for the 32-character ids this app creates with uuid4().hex."""
+    return isinstance(value, str) and _HEX_ID.fullmatch(value) is not None
+
+
+def existing_job_results_dir(session_id: str, job_id: str) -> Path | None:
+    """Result folder for one job, or None. Does not create directories."""
+    if not is_hex_id(session_id) or not is_hex_id(job_id):
+        return None
+    root = (config.SESSIONS_DIR / session_id / "results").resolve()
+    folder = (root / job_id).resolve()
+    if root not in folder.parents or not folder.is_dir():
+        return None
+    return folder
 
 
 def job_results_dir(session_id: str, job_id: str) -> Path:
