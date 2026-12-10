@@ -85,6 +85,27 @@ def test_cookie_secure_accepts_only_strict_booleans(monkeypatch, raw, expected):
     assert env_flag("TRAJMAP_COOKIE_SECURE", True) is expected
 
 
+def test_existing_integer_settings_keep_their_defaults(monkeypatch):
+    import importlib
+
+    from app import config
+
+    for name in (
+        "TRAJMAP_RETENTION_DAYS",
+        "TRAJMAP_JOB_TIMEOUT",
+        "TRAJMAP_PREPROCESS_TIMEOUT",
+        "TRAJMAP_JOB_KILL_GRACE_SECONDS",
+        "TRAJMAP_CLEANUP_INTERVAL_MINUTES",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    importlib.reload(config)
+    assert config.SESSION_RETENTION_DAYS == 7
+    assert config.JOB_TIMEOUT_SECONDS == 30 * 60
+    assert config.PREPROCESS_TIMEOUT_SECONDS == 2 * 60 * 60
+    assert config.JOB_KILL_GRACE_SECONDS == 5
+    assert config.CLEANUP_INTERVAL_MINUTES == 60
+
+
 def test_env_int_uses_the_default_only_when_unset(monkeypatch):
     from app.config import env_int
 

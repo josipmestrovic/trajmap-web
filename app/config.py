@@ -83,11 +83,11 @@ def env_flag(name: str, default: bool) -> bool:
 MAX_CONTENT_LENGTH = 5 * 1024 * 1024 * 1024  # 5 GB, single request, no chunked upload
 ALLOWED_UPLOAD_EXTENSIONS = {"pdb", "gro", "xtc", "nc", "csv"}
 
-SESSION_RETENTION_DAYS = int(os.environ.get("TRAJMAP_RETENTION_DAYS", "7"))  # delete an idle session after this many days
-JOB_TIMEOUT_SECONDS = int(os.environ.get("TRAJMAP_JOB_TIMEOUT", str(30 * 60)))  # map, shift, average, difference, and validate
-PREPROCESS_TIMEOUT_SECONDS = int(os.environ.get("TRAJMAP_PREPROCESS_TIMEOUT", str(2 * 60 * 60)))  # preprocess loads the whole trajectory
-JOB_KILL_GRACE_SECONDS = int(os.environ.get("TRAJMAP_JOB_KILL_GRACE_SECONDS", "5"))  # seconds after terminate before kill
-CLEANUP_INTERVAL_MINUTES = int(os.environ.get("TRAJMAP_CLEANUP_INTERVAL_MINUTES", "60"))  # how often the worker deletes idle sessions
+SESSION_RETENTION_DAYS = env_int("TRAJMAP_RETENTION_DAYS", 7, minimum=1)  # delete an idle session after this many days
+JOB_TIMEOUT_SECONDS = env_int("TRAJMAP_JOB_TIMEOUT", 30 * 60, minimum=1)  # map, shift, average, difference, and validate
+PREPROCESS_TIMEOUT_SECONDS = env_int("TRAJMAP_PREPROCESS_TIMEOUT", 2 * 60 * 60, minimum=1)  # preprocess loads the whole trajectory
+JOB_KILL_GRACE_SECONDS = env_int("TRAJMAP_JOB_KILL_GRACE_SECONDS", 5, minimum=0)  # seconds after terminate before kill
+CLEANUP_INTERVAL_MINUTES = env_int("TRAJMAP_CLEANUP_INTERVAL_MINUTES", 60, minimum=1)  # how often the worker deletes idle sessions
 
 WORKER_POLL_INTERVAL_SECONDS = 2
 
