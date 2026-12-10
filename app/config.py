@@ -6,6 +6,7 @@ TRAJMAP_SECRET_KEY; python run.py may use the public fallback.
 """
 
 import os
+import re
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -40,15 +41,16 @@ def require_secret_key(dev: bool) -> str:
 def env_int(name: str, default: int, *, minimum: int, maximum: int | None = None) -> int:
     """Read an integer env var. Unset means the default.
 
-    A blank value, text, a float, or a number outside the range is a startup
-    error. The message names this variable and the allowed range. It does not
-    include the rejected text or any other environment value.
+    A blank value, text, a float, a Unicode digit, or a number outside the
+    range is a startup error. Only ASCII digits are accepted. The message
+    names this variable and the allowed range. It does not include the
+    rejected text or any other environment value.
     """
     raw = os.environ.get(name)
     if raw is None:
         return default
     text = raw.strip()
-    if not text.lstrip("-").isdigit() or text in {"", "-"}:
+    if re.fullmatch(r"-?[0-9]+", text) is None:
         raise RuntimeError(_integer_range_message(name, minimum, maximum))
     value = int(text)
     if value < minimum or (maximum is not None and value > maximum):

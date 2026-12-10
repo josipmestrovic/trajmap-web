@@ -133,7 +133,7 @@ def test_env_int_uses_the_default_only_when_unset(monkeypatch):
     assert env_int("TRAJMAP_EXAMPLE_LIMIT", 7, minimum=1) == 7
 
 
-@pytest.mark.parametrize("raw", ["", "   ", "abc", "1.5", "1.0", "0", "11"])
+@pytest.mark.parametrize("raw", ["", "   ", "abc", "1.5", "1.0", "²", "١٢", "0", "11"])
 def test_env_int_rejects_blank_text_float_and_out_of_range(monkeypatch, raw):
     from app.config import env_int
 
