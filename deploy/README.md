@@ -184,7 +184,7 @@ You should see `Uploading files...`, then `Running preprocessing...`, then `Runn
 
 The result menu under Trajectory map already has that matrix. Click `Generate map`. The results page shows `Status: finished`, a map picture, and `Download map.png`. Click the link. The file downloads.
 
-Go back to Analyze. The shift result menu has the same matrix. Set `Residue 1` to 1, `Residue 2` to 1, `Frame 1` to 2, and `Frame 2` to 2. Click `Generate shift graph`. You should see `Reading the matrix...`, then `Computing shift data...`. The results page then shows `Status: finished` and `Download graph.png`. Click the link. The file downloads.
+Go back to Analyze. The shift result menu has the same matrix. The trajectory needs at least 10 frames. Set `Residue 1` to 1, `Residue 2` to 1, `Frame 1` to 2, and `Frame 2` to 10. If the `Done.` line shows fewer than 10 frames, set `Frame 2` to that last frame number. Click `Generate shift graph`. You should see `Reading the matrix...`, then `Computing shift data...`. The results page then shows `Status: finished` and `Download graph.png`. Click the link. The file downloads.
 
 ### 3. Timeout
 
