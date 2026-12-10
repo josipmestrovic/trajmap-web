@@ -73,7 +73,7 @@ cp /home/trajmap-web/trajmap-web/deploy/trajmap.env.example /home/trajmap-web/tr
 chmod 600 /home/trajmap-web/trajmap.env
 ```
 
-Open `/home/trajmap-web/trajmap.env` and set `TRAJMAP_SECRET_KEY` to the string you just printed. Leave `TRAJMAP_COOKIE_SECURE=false` until the site has HTTPS. Do not commit this file.
+Open `/home/trajmap-web/trajmap.env` and set `TRAJMAP_SECRET_KEY` to the string you just printed. Leave `TRAJMAP_COOKIE_SECURE=false` until the site has HTTPS. The four `TRAJMAP_MAX_*` lines are placeholders until the client gives values. `GET /api/limits` shows them. The file limits are enforced from PR 8, and `TRAJMAP_MAX_AVERAGE_MATRICES` from PR 7. Do not commit this file.
 
 Create the temp directory named in `TMPDIR` (the example uses `data/tmp` inside the checkout). It must exist before the services start, or Python quietly uses `/tmp` instead.
 
