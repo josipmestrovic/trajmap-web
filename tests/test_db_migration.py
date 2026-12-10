@@ -59,6 +59,7 @@ def test_a_fresh_database_ends_at_user_version_1(monkeypatch, tmp_path):
     init_db()
     assert _user_version(path) == 1
     assert {"token", "expires_at", "parent_job_id", "error_code"} <= _column_names(path, "jobs")
+    assert {"token_hash", "expired_at", "deleted_at"} <= _column_names(path, "tombstones")
 
 
 def test_a_failing_migration_rolls_back(monkeypatch, tmp_path):

@@ -44,6 +44,12 @@ def migration_1(conn: sqlite3.Connection) -> None:
     conn.execute("ALTER TABLE jobs ADD COLUMN parent_job_id TEXT")
     conn.execute("ALTER TABLE jobs ADD COLUMN error_code TEXT")
     conn.execute("CREATE UNIQUE INDEX idx_jobs_token ON jobs(token)")
+    conn.execute(
+        "CREATE TABLE tombstones ("
+        "token_hash TEXT PRIMARY KEY, "
+        "expired_at TEXT NOT NULL, "
+        "deleted_at TEXT NOT NULL)"
+    )
 
 
 # One function per schema version, in order. Version 0 is SCHEMA above.
