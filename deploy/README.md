@@ -23,12 +23,20 @@ If `pip install` later fails while building mdtraj, read the error and install t
 
 ## 3. The account and the checkout
 
-Use a normal user, not root. These steps use `trajmap-web` and `/home/trajmap-web/trajmap-web`. If your paths differ, use the same paths in both systemd units.
+These steps use the account `trajmap-web` and the directory `/home/trajmap-web/trajmap-web`. If you change them, use the same paths in both systemd units.
+
+You are the admin user. Create the account first. `chown` and `sudo -u` fail if it does not exist yet.
 
 ```bash
+sudo adduser --disabled-password --gecos "" trajmap-web
 sudo mkdir -p /home/trajmap-web
 sudo chown trajmap-web:trajmap-web /home/trajmap-web
 sudo -u trajmap-web -H bash
+```
+
+You are now `trajmap-web`. Stay in this shell through the end of section 4.
+
+```bash
 cd /home/trajmap-web
 git clone https://github.com/josipmestrovic/trajmap-web.git
 cd trajmap-web
@@ -39,7 +47,7 @@ pip install -r requirements.txt
 
 ## 4. The env file
 
-The web app and the job worker read this same file. Keep it outside the git checkout.
+Still as `trajmap-web`. The web app and the job worker read this same file. Keep it outside the git checkout.
 
 ```bash
 python -c "import secrets; print(secrets.token_hex(32))"
@@ -49,21 +57,24 @@ chmod 600 /home/trajmap-web/trajmap.env
 
 Open `/home/trajmap-web/trajmap.env` and set `TRAJMAP_SECRET_KEY` to the string you just printed. Leave `TRAJMAP_COOKIE_SECURE=false` until the site has HTTPS. Do not commit this file.
 
-Create the temp directory named in `TMPDIR` (the example uses `data/tmp` inside the checkout):
+Create the temp directory named in `TMPDIR` (the example uses `data/tmp` inside the checkout). It must exist before the services start, or Python quietly uses `/tmp` instead.
 
 ```bash
 mkdir -p /home/trajmap-web/trajmap-web/data/tmp
+exit
 ```
 
-A large upload is written there and then copied into `data/sessions/.../uploads`. The disk needs about twice the size of the largest file at the same time. `data/` is created by the app and is not in git. Keep it on a local disk, not a network share. The SQLite database is `data/trajmap.db`.
+`exit` returns you to the admin user. The next section needs `sudo`, which this account does not have.
+
+A large upload is written to `TMPDIR` and then copied into `data/sessions/.../uploads`. The disk needs about twice the size of the largest file at the same time. `data/` is created by the app and is not in git. Keep it on a local disk, not a network share. The SQLite database is `data/trajmap.db`.
 
 ## 5. systemd
 
-Both units use the same `WorkingDirectory` and the same `EnvironmentFile`, so the worker sees the same timeouts, retention, and data directory as the web app. There must be exactly one job worker.
+You are the admin user again. Both units use the same `WorkingDirectory` and the same `EnvironmentFile`, so the worker sees the same timeouts, retention, and data directory as the web app. There must be exactly one job worker.
 
 ```bash
-sudo cp deploy/trajmap-web.service /etc/systemd/system/trajmap-web.service
-sudo cp deploy/trajmap-worker.service /etc/systemd/system/trajmap-worker.service
+sudo cp /home/trajmap-web/trajmap-web/deploy/trajmap-web.service /etc/systemd/system/trajmap-web.service
+sudo cp /home/trajmap-web/trajmap-web/deploy/trajmap-worker.service /etc/systemd/system/trajmap-worker.service
 sudo systemctl daemon-reload
 sudo systemctl enable --now trajmap-web.service
 sudo systemctl enable --now trajmap-worker.service
