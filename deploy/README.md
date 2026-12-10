@@ -142,6 +142,8 @@ sudo systemctl start trajmap-worker.service trajmap-web.service
 
 Replace `v0.1.0` with the tag you are deploying. To go back, check out the previous tag the same way and start both services again.
 
+After updating, run [Check the installation](#check-the-installation).
+
 ## 8. Stop
 
 ```bash
@@ -149,3 +151,145 @@ sudo systemctl stop trajmap-web.service trajmap-worker.service
 ```
 
 Stopping the worker sends SIGTERM. It stops the job it is running, records that the job was stopped, and exits. `TimeoutStopSec` is 30 seconds, which is longer than the 5 second kill grace.
+
+<a id="check-the-installation"></a>
+
+## 9. Check the installation
+
+Run this once after the first install, and again after every update. You are the admin user. The commands use the units `trajmap-web` and `trajmap-worker`, and the env file `/home/trajmap-web/trajmap.env`.
+
+Steps 3 to 6 interrupt running jobs, so run them before real users arrive or announce the downtime.
+
+### 1. Services up
+
+```bash
+sudo systemctl status trajmap-web trajmap-worker
+```
+
+Both units show `Active: active (running)`.
+
+```bash
+curl -I http://localhost:8000/
+```
+
+The first line is `HTTP/1.1 200 OK`.
+
+From an address you allowed through the firewall, open `http://<this-machine>:8000/` in a browser. Click `Try sample data`. The line under the button says `Loading sample data...`. The browser then opens the results page. You should see `Status: finished`, a map picture, and a link `Download map.png`. If you open the page a moment earlier, `Status:` is `running` and the page says `Job is queued or running — this page will update automatically.` It reloads by itself and then shows `finished`.
+
+### 2. Normal job
+
+On the home page, click `Start an analysis`. Choose a small trajectory of your own. Set the topology file. Leave the trajectory empty only when that same file is both the topology and the trajectory. Click `Run preprocessing`.
+
+You should see `Uploading files...`, then `Running preprocessing...`, then `Running for` and a clock such as `0:12`. When it finishes, the line starts with `Done.` and names the residue count and the frame count, for example `Done. 100 residues, 50 frames.` The numbers come from your file. The line also has links `matrix.csv` and `Aligned trajectory (PDB)`. Click each link. The file downloads.
+
+The result menu under Trajectory map already has that matrix. Click `Generate map`. The results page shows `Status: finished`, a map picture, and `Download map.png`. Click the link. The file downloads.
+
+Go back to Analyze. The shift result menu has the same matrix. Set `Residue 1` to 1, `Residue 2` to 1, `Frame 1` to 2, and `Frame 2` to 2. Click `Generate shift graph`. You should see `Reading the matrix...`, then `Computing shift data...`. The results page then shows `Status: finished` and `Download graph.png`. Click the link. The file downloads.
+
+### 3. Timeout
+
+The env file already contains `TRAJMAP_PREPROCESS_TIMEOUT=7200`. Leave that line. Add a second line at the end. The last line is the one the worker uses.
+
+```bash
+sudo sh -c 'printf "\nTRAJMAP_PREPROCESS_TIMEOUT=10\n" >> /home/trajmap-web/trajmap.env'
+sudo systemctl restart trajmap-worker
+sudo systemctl status trajmap-worker
+```
+
+`Active: active (running)`.
+
+On Analyze, run preprocessing on a large trajectory, one that takes longer than 10 seconds. Wait until the line says `Running for` and the clock is moving. The line then becomes exactly:
+
+```text
+The job took longer than 1 minute and was stopped.
+```
+
+Ten seconds is rounded up to one minute. The sentence says `1 minute`. One minute is written as `minute`.
+
+Remove only the line you added, then restart the worker. If you forget, every preprocessing job stops after about 10 seconds with that same sentence.
+
+```bash
+sudo sed -i '/^TRAJMAP_PREPROCESS_TIMEOUT=10$/d' /home/trajmap-web/trajmap.env
+sudo systemctl restart trajmap-worker
+sudo grep TRAJMAP_PREPROCESS_TIMEOUT /home/trajmap-web/trajmap.env
+```
+
+You should see only `TRAJMAP_PREPROCESS_TIMEOUT=7200`. You should not see `TRAJMAP_PREPROCESS_TIMEOUT=10`. Then:
+
+```bash
+sudo systemctl status trajmap-worker
+```
+
+`Active: active (running)`.
+
+### 4. Clean stop mid-job
+
+On Analyze, start preprocessing on a large trajectory. Wait until the line says `Running for` and the clock is moving.
+
+```bash
+sudo systemctl stop trajmap-worker
+```
+
+The line under `Run preprocessing` becomes exactly:
+
+```text
+The server stopped while this job was running. Please run it again.
+```
+
+The results page for that job, if you have it open, reloads once. `Status:` becomes `failed`. The same sentence is on the page. The sentence `Job is queued or running — this page will update automatically.` is gone, and the page does not keep asking for an update.
+
+```bash
+sudo systemctl start trajmap-worker
+sudo systemctl status trajmap-worker
+```
+
+`Active: active (running)`. The job stays failed with the stopped sentence. It does not start again by itself.
+
+### 5. Hard kill mid-job
+
+On Analyze, start preprocessing on a large trajectory. Wait until the line says `Running for` and the clock is moving.
+
+```bash
+sudo systemctl kill -s KILL trajmap-worker
+```
+
+Do not start the worker yourself. `Restart=on-failure` and `RestartSec=5` start it after about 5 seconds. Wait those 5 seconds, then:
+
+```bash
+sudo systemctl status trajmap-worker
+```
+
+`Active: active (running)`.
+
+The line under `Run preprocessing` becomes exactly:
+
+```text
+The server restarted while this job was running. Please run it again.
+```
+
+The results page for that job, if you have it open, reloads once. `Status:` is `failed`, the same sentence is on the page, and the page does not keep asking for an update.
+
+### 6. Reboot
+
+Optional. Do this only when nobody is using the server.
+
+```bash
+sudo reboot
+```
+
+The connection closes. Log in again, then:
+
+```bash
+sudo systemctl status trajmap-web trajmap-worker
+```
+
+Both units show `Active: active (running)`. You did not start them by hand.
+
+### 7. When something fails
+
+```bash
+sudo journalctl -u trajmap-worker -n 100
+sudo journalctl -u trajmap-web -n 100
+```
+
+In steps 1 to 6, neither log should contain `Traceback`. A timeout, a stop, and a kill fail the job with the sentence above.
