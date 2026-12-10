@@ -96,19 +96,27 @@ On the firewall, allow that port from Josip's address and from the client's addr
 
 ## 7. Update to a new release
 
-The server runs a tag, not whatever `main` happens to be.
+The server runs a tag, not whatever `main` happens to be. The first planned tag is `v0.1.0`.
+
+You are the admin user. Stop the services first:
 
 ```bash
-cd /home/trajmap-web/trajmap-web
 sudo systemctl stop trajmap-web.service trajmap-worker.service
-git fetch origin
-git checkout v1.0.0
-. .venv/bin/activate
-pip install -r requirements.txt
+```
+
+Git and pip run as `trajmap-web`, inside the app directory. If root runs them, git refuses with "dubious ownership", or root leaves files the service cannot change.
+
+```bash
+sudo -u trajmap-web -H bash -c 'cd /home/trajmap-web/trajmap-web && git fetch origin && git checkout v0.1.0 && . .venv/bin/activate && pip install -r requirements.txt'
+```
+
+You are the admin user again. Start both services:
+
+```bash
 sudo systemctl start trajmap-worker.service trajmap-web.service
 ```
 
-Replace `v1.0.0` with the tag you are deploying. To go back, check out the previous tag and start both services again.
+Replace `v0.1.0` with the tag you are deploying. To go back, check out the previous tag the same way and start both services again.
 
 ## 8. Stop
 
