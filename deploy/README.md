@@ -10,13 +10,24 @@ There is no login. Anyone who can open the port can upload a file and start a jo
 python3 --version
 ```
 
-You need **Python 3.12 or newer**. That is the minimum the pinned numpy and mdtraj packages declare (`Requires-Python >=3.12`). pandas allows 3.11, but the stricter packages win. If the version is older, install a newer Python before you go on. Do not guess a version from this page.
+You need **Python 3.12 or newer**. That is the minimum the pinned numpy and mdtraj packages declare (`Requires-Python >=3.12`). pandas allows 3.11, but the stricter packages win.
+
+Ubuntu 22.04 ships Python 3.10, which is too old. Install 3.12 or newer before you go on, for example from the deadsnakes PPA, and use `python3.12` in the commands below. Ubuntu 24.04 ships Python 3.12, so `python3` is enough.
 
 ## 2. Packages
+
+On Ubuntu 24.04:
 
 ```bash
 sudo apt update
 sudo apt install -y python3 python3-venv python3-dev build-essential
+```
+
+On Ubuntu 22.04, after Python 3.12 is installed:
+
+```bash
+sudo apt update
+sudo apt install -y python3.12 python3.12-venv python3.12-dev build-essential
 ```
 
 If `pip install` later fails while building mdtraj, read the error and install the library it names (often an HDF5 package). Stop and read the error. Do not ignore it.
@@ -44,6 +55,8 @@ python3 -m venv .venv
 . .venv/bin/activate
 pip install -r requirements.txt
 ```
+
+On Ubuntu 22.04, `python3` is still 3.10. Create the venv with `python3.12 -m venv .venv` instead of `python3 -m venv .venv`.
 
 ## 4. The env file
 
@@ -92,7 +105,13 @@ sudo journalctl -u trajmap-web.service -u trajmap-worker.service -f
 
 The page is `http://<this-machine>:8000` when you keep the bind address in `gunicorn.conf.py`. Port 8000 is the example. It is not 80 and not 443.
 
-On the firewall, allow that port from Josip's address and from the client's address. Do not leave it open to the whole internet for this test.
+Press Ctrl+C to leave the log. The services keep running.
+
+On the firewall, allow port 8000 once for each address that may open the page. Replace `<ip>` with Josip's address, run it, then run it again with the client's address. Do not leave the port open to the whole internet for this test.
+
+```bash
+sudo ufw allow from <ip> to any port 8000
+```
 
 ## 7. Update to a new release
 
