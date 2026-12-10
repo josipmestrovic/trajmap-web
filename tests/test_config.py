@@ -186,6 +186,15 @@ def test_the_worker_refuses_a_contradiction_before_the_database(monkeypatch):
     assert "TRAJMAP_MAX_JOB_INPUT_MIB" in str(caught.value)
 
 
+def test_the_suite_does_not_use_the_repo_database():
+    from pathlib import Path
+
+    from app import config
+
+    repo_data = Path(__file__).resolve().parents[1] / "data"
+    assert not config.DB_PATH.resolve().is_relative_to(repo_data.resolve())
+
+
 def test_create_app_uses_the_cookie_flag(monkeypatch):
     from app import create_app
 
