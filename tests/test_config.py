@@ -108,8 +108,11 @@ def test_debug_stays_off_unless_run_py_asks_for_it():
 
 
 def test_create_app_starts_when_the_secret_is_set():
+    import os
+
     from app import create_app
 
     app = create_app()
-    assert app.config["SECRET_KEY"] == "test-only-secret-key-not-for-the-server"
+    assert app.config["SECRET_KEY"] == os.environ["TRAJMAP_SECRET_KEY"]
+    assert app.config["SECRET_KEY"] != "dev-only-change-me"
     assert app.debug is False
