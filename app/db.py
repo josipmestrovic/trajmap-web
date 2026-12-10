@@ -37,8 +37,17 @@ def get_connection() -> sqlite3.Connection:
     return conn
 
 
+def migration_1(conn: sqlite3.Connection) -> None:
+    """Add the token columns. They stay unused until a later change writes them."""
+    conn.execute("ALTER TABLE jobs ADD COLUMN token TEXT")
+    conn.execute("ALTER TABLE jobs ADD COLUMN expires_at TEXT")
+    conn.execute("ALTER TABLE jobs ADD COLUMN parent_job_id TEXT")
+    conn.execute("ALTER TABLE jobs ADD COLUMN error_code TEXT")
+    conn.execute("CREATE UNIQUE INDEX idx_jobs_token ON jobs(token)")
+
+
 # One function per schema version, in order. Version 0 is SCHEMA above.
-MIGRATIONS: list = []
+MIGRATIONS: list = [migration_1]
 
 
 def migrate(conn: sqlite3.Connection) -> None:

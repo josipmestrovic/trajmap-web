@@ -46,6 +46,21 @@ def test_a_newer_database_is_left_alone(monkeypatch, tmp_path):
     assert _user_version(path) == 5
 
 
+def _column_names(path, table: str) -> set[str]:
+    conn = sqlite3.connect(path)
+    try:
+        return {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
+    finally:
+        conn.close()
+
+
+def test_a_fresh_database_ends_at_user_version_1(monkeypatch, tmp_path):
+    path = _point_at(monkeypatch, tmp_path)
+    init_db()
+    assert _user_version(path) == 1
+    assert {"token", "expires_at", "parent_job_id", "error_code"} <= _column_names(path, "jobs")
+
+
 def test_a_failing_migration_rolls_back(monkeypatch, tmp_path):
     from app import db
 
