@@ -87,6 +87,13 @@ def test_create_app_uses_the_cookie_flag(monkeypatch):
     assert app.config["SESSION_COOKIE_SECURE"] is False
 
 
+def test_debug_stays_off_unless_run_py_asks_for_it():
+    from app import create_app
+
+    assert create_app().debug is False
+    assert create_app(debug=True).debug is True
+
+
 def test_create_app_starts_when_the_secret_is_set():
     from app import create_app
 
