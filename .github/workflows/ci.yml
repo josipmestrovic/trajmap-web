@@ -21,3 +21,7 @@ jobs:
       - run: python -m pip install --upgrade pip
       - run: pip install -r requirements-dev.txt
       - run: python -m pytest -q
+      - name: Check the gunicorn config
+        env:
+          TRAJMAP_SECRET_KEY: ci-check-not-a-server-secret
+        run: gunicorn --check-config -c gunicorn.conf.py wsgi:app
