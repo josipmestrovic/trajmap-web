@@ -27,6 +27,42 @@ def test_debug_mode_may_use_the_public_fallback(monkeypatch):
     assert require_secret_key(dev=True) == DEV_SECRET_KEY
 
 
+@pytest.mark.parametrize("raw, expected", [
+    (None, True),
+    ("", True),
+    ("true", True),
+    ("YES", True),
+    ("1", True),
+    ("false", False),
+    ("No", False),
+    ("0", False),
+])
+def test_cookie_secure_accepts_only_strict_booleans(monkeypatch, raw, expected):
+    from app.config import env_flag
+
+    if raw is None:
+        monkeypatch.delenv("TRAJMAP_COOKIE_SECURE", raising=False)
+    else:
+        monkeypatch.setenv("TRAJMAP_COOKIE_SECURE", raw)
+    assert env_flag("TRAJMAP_COOKIE_SECURE", True) is expected
+
+
+def test_cookie_secure_rejects_an_unknown_word(monkeypatch):
+    from app.config import env_flag
+
+    monkeypatch.setenv("TRAJMAP_COOKIE_SECURE", "maybe")
+    with pytest.raises(RuntimeError, match="TRAJMAP_COOKIE_SECURE"):
+        env_flag("TRAJMAP_COOKIE_SECURE", True)
+
+
+def test_create_app_uses_the_cookie_flag(monkeypatch):
+    from app import create_app
+
+    monkeypatch.setenv("TRAJMAP_COOKIE_SECURE", "false")
+    app = create_app()
+    assert app.config["SESSION_COOKIE_SECURE"] is False
+
+
 def test_create_app_starts_when_the_secret_is_set():
     from app import create_app
 

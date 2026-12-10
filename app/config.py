@@ -37,6 +37,23 @@ def require_secret_key(dev: bool) -> str:
         )
     return raw
 
+
+def env_flag(name: str, default: bool) -> bool:
+    """Read a boolean env var. A blank value means the default.
+
+    Accepted words are 1/true/yes and 0/false/no. Anything else is a startup error.
+    """
+    raw = os.environ.get(name)
+    if raw is None or raw.strip() == "":
+        return default
+    value = raw.strip().lower()
+    if value in {"1", "true", "yes"}:
+        return True
+    if value in {"0", "false", "no"}:
+        return False
+    raise RuntimeError(f"{name} must be 1, true, yes, 0, false, or no.")
+
+
 MAX_CONTENT_LENGTH = 5 * 1024 * 1024 * 1024  # 5 GB, single request, no chunked upload
 ALLOWED_UPLOAD_EXTENSIONS = {"pdb", "gro", "xtc", "nc", "csv"}
 

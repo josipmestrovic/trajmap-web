@@ -1,9 +1,10 @@
 """Flask app factory. No ORM and no frontend build step, so the project stays small.
 
 The permanent cookie lasts as long as session retention. A page request
-slides it. Static files do not. An existing session directory gets a fresh
-.last_seen about every 10 minutes. The help page reads the retention
-setting from the app config.
+slides it. Static files do not. SESSION_COOKIE_SECURE follows
+TRAJMAP_COOKIE_SECURE (default true) so plain HTTP can turn the flag off.
+An existing session directory gets a fresh .last_seen about every 10 minutes.
+The help page reads the retention setting from the app config.
 """
 
 from __future__ import annotations
@@ -28,7 +29,8 @@ def create_app(*, debug: bool = False) -> Flask:
     app.config["MAX_CONTENT_LENGTH"] = config.MAX_CONTENT_LENGTH
     app.config["SESSION_COOKIE_HTTPONLY"] = True
     app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
-    app.config["SESSION_COOKIE_SECURE"] = not app.debug
+    # True once the site is HTTPS. The plain-HTTP test server sets this to false.
+    app.config["SESSION_COOKIE_SECURE"] = config.env_flag("TRAJMAP_COOKIE_SECURE", True)
     app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(days=config.SESSION_RETENTION_DAYS)
     app.config["SESSION_RETENTION_DAYS"] = config.SESSION_RETENTION_DAYS
 
