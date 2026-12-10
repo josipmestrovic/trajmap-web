@@ -1,5 +1,10 @@
 """Thin SQLite layer. One file is the whole database, with no ORM.
-WAL lets the web process and the worker use the database at the same time."""
+WAL lets the web process and the worker use the database at the same time.
+
+SCHEMA is version 0. Later changes are functions in MIGRATIONS.
+init_db applies them when the web app and the worker start.
+A user_version newer than this code is left unchanged.
+"""
 
 import sqlite3
 
@@ -32,10 +37,43 @@ def get_connection() -> sqlite3.Connection:
     return conn
 
 
+# One function per schema version, in order. Version 0 is SCHEMA above.
+MIGRATIONS: list = []
+
+
+def migrate(conn: sqlite3.Connection) -> None:
+    """Apply every pending migration in one transaction.
+
+    executescript() commits on its own, so this uses execute(), one
+    statement per call. A database from newer code, after a rollback of
+    this code, has a user_version above len(MIGRATIONS). That file is
+    left as it is and this function does not raise.
+    """
+    previous = conn.isolation_level
+    conn.isolation_level = None
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            version = int(conn.execute("PRAGMA user_version").fetchone()[0])
+            if version > len(MIGRATIONS):
+                conn.execute("COMMIT")
+                return
+            for index, step in enumerate(MIGRATIONS[version:], start=version + 1):
+                step(conn)
+                conn.execute(f"PRAGMA user_version = {int(index)}")
+            conn.execute("COMMIT")
+        except Exception:
+            conn.execute("ROLLBACK")
+            raise
+    finally:
+        conn.isolation_level = previous
+
+
 def init_db() -> None:
     conn = get_connection()
     try:
         conn.executescript(SCHEMA)
         conn.commit()
+        migrate(conn)
     finally:
         conn.close()
