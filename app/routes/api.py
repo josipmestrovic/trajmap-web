@@ -1,4 +1,4 @@
-"""JSON API used by the frontend: upload, job create/status, the session's
+"""JSON API used by the frontend: limits, upload, job create/status, the session's
 reusable matrices, sample data, and result download. Paths are checked with
 sessions.resolve_within_session. started_at uses jobs.format_utc_timestamp,
 the same UTC form as the results page.
@@ -12,11 +12,18 @@ from pathlib import Path
 from flask import Blueprint, jsonify, request, send_from_directory
 
 from .. import config, jobs, sessions
+from ..limits import current_limits
 from ..core.dispatcher import FUNCTION_NAMES
 from ..core.sample_data import get_sample_csv_path
 from ..sessions import get_or_create_session_id
 
 api_bp = Blueprint("api", __name__)
+
+
+@api_bp.route("/limits", methods=["GET"])
+def limits():
+    """Numbers for the limits panel. File limits and the average cap are not enforced yet."""
+    return jsonify(current_limits())
 
 
 @api_bp.route("/upload", methods=["POST"])

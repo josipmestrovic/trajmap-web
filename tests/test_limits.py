@@ -36,6 +36,18 @@ def test_current_limits_reports_the_shown_settings():
             assert runs[name] == 30
 
 
+def test_the_limits_endpoint_returns_json(monkeypatch):
+    from app import config, create_app
+
+    monkeypatch.setattr(config, "MAX_FILE_MIB", 100)
+    client = create_app().test_client()
+    response = client.get("/api/limits")
+    assert response.status_code == 200
+    body = response.get_json()
+    assert body["max_file_mib"] == 100
+    assert list(body["max_run_minutes"]) == EXPECTED_ANALYSES
+
+
 def test_a_monkeypatched_timeout_shows_up_on_the_next_call(monkeypatch):
     from app import config
 
