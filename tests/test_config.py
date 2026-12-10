@@ -87,6 +87,19 @@ def test_create_app_uses_the_cookie_flag(monkeypatch):
     assert app.config["SESSION_COOKIE_SECURE"] is False
 
 
+def test_pages_are_marked_as_english(monkeypatch, tmp_path):
+    from app import create_app
+
+    data = tmp_path / "data"
+    from app import config
+    monkeypatch.setattr(config, "DATA_DIR", data)
+    monkeypatch.setattr(config, "SESSIONS_DIR", data / "sessions")
+    monkeypatch.setattr(config, "SAMPLE_DIR", data / "sample")
+    monkeypatch.setattr(config, "DB_PATH", data / "trajmap.db")
+    page = create_app().test_client().get("/").get_data(as_text=True)
+    assert 'lang="en"' in page
+
+
 def test_debug_stays_off_unless_run_py_asks_for_it():
     from app import create_app
 
