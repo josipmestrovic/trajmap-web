@@ -23,6 +23,7 @@ def create_app(*, debug: bool = False) -> Flask:
 
     A server start refuses to run until TRAJMAP_SECRET_KEY is set.
     """
+    config.check_settings()
     app = Flask(__name__)
     app.debug = debug
     app.config["SECRET_KEY"] = config.require_secret_key(dev=debug)

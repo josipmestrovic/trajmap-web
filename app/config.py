@@ -107,6 +107,18 @@ ALLOWED_GRAPH_COLORS = {"black", "blue", "red", "green", "orange", "purple", "gr
 MATRIX_MAX_DIM = 10_000  # reject an oversized CSV
 
 
+def check_settings() -> None:
+    """Reject a file limit larger than the per-job input limit.
+
+    The attributes are read now, so a test can monkeypatch them.
+    """
+    if MAX_FILE_MIB > MAX_JOB_INPUT_MIB:
+        raise RuntimeError(
+            "TRAJMAP_MAX_FILE_MIB must not be greater than "
+            "TRAJMAP_MAX_JOB_INPUT_MIB."
+        )
+
+
 def ensure_directories() -> None:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     SESSIONS_DIR.mkdir(parents=True, exist_ok=True)

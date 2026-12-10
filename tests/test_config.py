@@ -161,6 +161,31 @@ def test_cookie_secure_rejects_an_unknown_word(monkeypatch):
         env_flag("TRAJMAP_COOKIE_SECURE", True)
 
 
+def test_create_app_rejects_a_file_limit_above_the_job_limit(monkeypatch):
+    from app import config, create_app
+
+    monkeypatch.setattr(config, "MAX_FILE_MIB", 5000)
+    monkeypatch.setattr(config, "MAX_JOB_INPUT_MIB", 100)
+    with pytest.raises(RuntimeError, match="TRAJMAP_MAX_FILE_MIB") as caught:
+        create_app()
+    assert "TRAJMAP_MAX_JOB_INPUT_MIB" in str(caught.value)
+
+
+def test_the_worker_refuses_a_contradiction_before_the_database(monkeypatch):
+    from app import config, worker
+
+    monkeypatch.setattr(config, "MAX_FILE_MIB", 5000)
+    monkeypatch.setattr(config, "MAX_JOB_INPUT_MIB", 100)
+
+    def must_not_open(*_args, **_kwargs):
+        raise AssertionError("database opened")
+
+    monkeypatch.setattr(worker.db, "init_db", must_not_open)
+    with pytest.raises(RuntimeError, match="TRAJMAP_MAX_FILE_MIB") as caught:
+        worker.run_forever()
+    assert "TRAJMAP_MAX_JOB_INPUT_MIB" in str(caught.value)
+
+
 def test_create_app_uses_the_cookie_flag(monkeypatch):
     from app import create_app
 
