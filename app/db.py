@@ -6,9 +6,15 @@ init_db applies them when the web app and the worker start.
 A user_version newer than this code is left unchanged.
 """
 
+import logging
+import secrets
 import sqlite3
+import time
+from datetime import datetime, timedelta, timezone
 
 from . import config
+
+logger = logging.getLogger(__name__)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS jobs (
@@ -50,6 +56,28 @@ def migration_1(conn: sqlite3.Connection) -> None:
         "expired_at TEXT NOT NULL, "
         "deleted_at TEXT NOT NULL)"
     )
+    _backfill_tokens(conn)
+
+
+def _backfill_tokens(conn: sqlite3.Connection) -> None:
+    """Give every existing job a token and an expiry. New jobs stay NULL until later."""
+    days = config.SESSION_RETENTION_DAYS
+    rows = conn.execute("SELECT id, created_at FROM jobs").fetchall()
+    for row in rows:
+        job_id = row["id"]
+        try:
+            created = datetime.fromisoformat(row["created_at"])
+        except (TypeError, ValueError):
+            logger.warning("Job %s has a created_at that cannot be parsed.", job_id)
+            expires = datetime.now(timezone.utc)
+        else:
+            if created.tzinfo is None:
+                created = created.replace(tzinfo=timezone.utc)
+            expires = created + timedelta(days=days)
+        conn.execute(
+            "UPDATE jobs SET token = ?, expires_at = ? WHERE id = ?",
+            (secrets.token_urlsafe(32), expires.isoformat(), job_id),
+        )
 
 
 # One function per schema version, in order. Version 0 is SCHEMA above.
@@ -67,6 +95,7 @@ def migrate(conn: sqlite3.Connection) -> None:
     previous = conn.isolation_level
     conn.isolation_level = None
     try:
+        conn.execute("PRAGMA busy_timeout = 30000")
         conn.execute("BEGIN IMMEDIATE")
         try:
             version = int(conn.execute("PRAGMA user_version").fetchone()[0])
@@ -78,17 +107,48 @@ def migrate(conn: sqlite3.Connection) -> None:
                 conn.execute(f"PRAGMA user_version = {int(index)}")
             conn.execute("COMMIT")
         except Exception:
-            conn.execute("ROLLBACK")
+            try:
+                conn.execute("ROLLBACK")
+            except sqlite3.Error:
+                pass
             raise
     finally:
         conn.isolation_level = previous
 
 
+def _is_locked(exc: BaseException) -> bool:
+    text = str(exc).lower()
+    return "locked" in text or "busy" in text
+
+
 def init_db() -> None:
-    conn = get_connection()
-    try:
-        conn.executescript(SCHEMA)
-        conn.commit()
-        migrate(conn)
-    finally:
-        conn.close()
+    """Create version 0 if needed, then migrate. Two starts may race.
+
+    The migration itself waits inside BEGIN IMMEDIATE. Opening the file
+    and applying SCHEMA can still fail with "database is locked" before
+    that transaction, so those steps are tried again.
+    """
+    last_error = None
+    for attempt in range(20):
+        try:
+            conn = get_connection()
+        except sqlite3.OperationalError as exc:
+            if not _is_locked(exc) or attempt == 19:
+                raise
+            last_error = exc
+            time.sleep(0.05)
+            continue
+        try:
+            try:
+                conn.executescript(SCHEMA)
+                conn.commit()
+                migrate(conn)
+                return
+            except sqlite3.OperationalError as exc:
+                if not _is_locked(exc) or attempt == 19:
+                    raise
+                last_error = exc
+        finally:
+            conn.close()
+        time.sleep(0.05)
+    raise last_error
