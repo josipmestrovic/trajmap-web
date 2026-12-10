@@ -1,28 +1,19 @@
-"""Builds a demo CSV matrix for the "Try sample data" button until real
-example trajectories are available."""
+"""The bundled demo matrix for the "Try sample data" button.
+
+The file ships with the app. data/ is only for files created at runtime,
+so a fresh checkout still has a sample.
+"""
 
 from __future__ import annotations
 
-import numpy as np
-import pandas as pd
-
-from .. import config
+from pathlib import Path
 
 SAMPLE_FILENAME = "sample_matrix.csv"
 
 
 def get_sample_csv_path() -> str:
-    config.ensure_directories()
-    path = config.SAMPLE_DIR / SAMPLE_FILENAME
-    if not path.exists():
-        _generate(path)
+    """Path to the tracked sample CSV. Raises if the checkout is incomplete."""
+    path = Path(__file__).resolve().parent.parent / "sample_data" / SAMPLE_FILENAME
+    if not path.is_file():
+        raise FileNotFoundError(f"The sample matrix is not in the installation: {path.name}")
     return str(path)
-
-
-def _generate(path) -> None:
-    rng = np.random.default_rng(seed=7)
-    n_residues, n_frames = 60, 100
-    base = np.linspace(0, 4, n_frames)[None, :] + rng.normal(0, 0.4, size=(n_residues, n_frames))
-    residue_offset = np.sin(np.linspace(0, 8, n_residues))[:, None] * 1.5
-    matrix = np.clip(base + residue_offset, 0, None)
-    pd.DataFrame(matrix).to_csv(path, index=False)

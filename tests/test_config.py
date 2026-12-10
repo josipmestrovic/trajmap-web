@@ -22,6 +22,17 @@ def test_a_server_start_refuses_a_missing_or_public_secret(monkeypatch):
     assert DEV_SECRET_KEY not in str(pasted.value)
 
 
+def test_the_bundled_sample_is_in_the_checkout():
+    from pathlib import Path
+
+    from app.core.sample_data import get_sample_csv_path
+
+    path = Path(get_sample_csv_path())
+    assert path.is_file()
+    assert path.parent.name == "sample_data"
+    assert path.stat().st_size > 0
+
+
 def test_debug_mode_may_use_the_public_fallback(monkeypatch):
     monkeypatch.delenv("TRAJMAP_SECRET_KEY", raising=False)
     assert require_secret_key(dev=True) == DEV_SECRET_KEY
