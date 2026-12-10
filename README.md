@@ -46,6 +46,10 @@ The app creates the data/ folder (database and uploads) on first run; it is giti
 
 Frame 1 of a matrix is the empty reference frame. Real frames start at 2, and residues start at 1. The trajectory map and the shift graph use those numbers. Major ticks on the map follow the matrix size unless they are set by hand. The black edge on the left and the bottom is padding added by the TrajMap core. Average is the mean of two or more matrices, up to eight. Difference is only A minus B; average each group first, then subtract the averages. The shift graph y-axis fits the data unless a maximum is set by hand. The map is a large picture, about 4800 pixels wide; the results page scales it to the window.
 
+## Server
+
+One Linux machine, plain HTTP, no domain yet: [deploy/README.md](deploy/README.md). `python run.py` on a laptop stays the section above.
+
 ## Tests
 
 ```powershell
