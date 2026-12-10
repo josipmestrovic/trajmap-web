@@ -1,7 +1,7 @@
-"""Production entry point for gunicorn: `gunicorn -w 2 -b 0.0.0.0:8000 wsgi:app`.
+"""HTTP entry point for gunicorn: `gunicorn -c gunicorn.conf.py wsgi:app`.
 
-Those workers serve HTTP. The job worker is separate and must stay a single
-`python -m app.worker`.
+That process serves pages. It is not the job worker. The job worker stays a
+single `python -m app.worker`. Debug stays off here.
 """
 
 from app import create_app

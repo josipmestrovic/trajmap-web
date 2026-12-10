@@ -1,0 +1,135 @@
+"""Startup settings: the secret key and, later, the cookie flag."""
+
+import pytest
+
+from app.config import DEV_SECRET_KEY, require_secret_key
+
+
+def test_a_server_start_refuses_a_missing_or_public_secret(monkeypatch):
+    monkeypatch.delenv("TRAJMAP_SECRET_KEY", raising=False)
+    with pytest.raises(RuntimeError, match="TRAJMAP_SECRET_KEY") as missing:
+        require_secret_key(dev=False)
+    assert DEV_SECRET_KEY not in str(missing.value)
+    assert "token_hex" in str(missing.value)
+
+    monkeypatch.setenv("TRAJMAP_SECRET_KEY", "   ")
+    with pytest.raises(RuntimeError, match="TRAJMAP_SECRET_KEY"):
+        require_secret_key(dev=False)
+
+    monkeypatch.setenv("TRAJMAP_SECRET_KEY", DEV_SECRET_KEY)
+    with pytest.raises(RuntimeError, match="TRAJMAP_SECRET_KEY") as pasted:
+        require_secret_key(dev=False)
+    assert DEV_SECRET_KEY not in str(pasted.value)
+
+    monkeypatch.setenv("TRAJMAP_SECRET_KEY", "too-short")
+    with pytest.raises(RuntimeError, match="TRAJMAP_SECRET_KEY") as short:
+        require_secret_key(dev=False)
+    assert "too-short" not in str(short.value)
+
+    monkeypatch.setenv("TRAJMAP_SECRET_KEY", "a" * 32)
+    assert require_secret_key(dev=False) == "a" * 32
+
+
+def test_the_env_example_lists_every_setting():
+    import re
+    from pathlib import Path
+
+    names = set()
+    for path in Path("app").rglob("*.py"):
+        names.update(re.findall(r"TRAJMAP_[A-Z0-9_]+", path.read_text(encoding="utf-8")))
+    names.add("TMPDIR")
+    example = Path("deploy/trajmap.env.example").read_text(encoding="utf-8")
+    assigned = set()
+    for line in example.splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        assigned.add(stripped.split("=", 1)[0].strip())
+    missing = sorted(name for name in names if name not in assigned)
+    assert missing == []
+    assert "193.198" not in example
+
+
+def test_the_bundled_sample_is_in_the_checkout():
+    from pathlib import Path
+
+    from app.core.sample_data import get_sample_csv_path
+
+    path = Path(get_sample_csv_path())
+    assert path.is_file()
+    assert path.parent.name == "sample_data"
+    assert path.stat().st_size > 0
+
+
+def test_debug_mode_may_use_the_public_fallback(monkeypatch):
+    monkeypatch.delenv("TRAJMAP_SECRET_KEY", raising=False)
+    assert require_secret_key(dev=True) == DEV_SECRET_KEY
+
+
+@pytest.mark.parametrize("raw, expected", [
+    (None, True),
+    ("true", True),
+    ("YES", True),
+    ("1", True),
+    ("false", False),
+    ("No", False),
+    ("0", False),
+])
+def test_cookie_secure_accepts_only_strict_booleans(monkeypatch, raw, expected):
+    from app.config import env_flag
+
+    if raw is None:
+        monkeypatch.delenv("TRAJMAP_COOKIE_SECURE", raising=False)
+    else:
+        monkeypatch.setenv("TRAJMAP_COOKIE_SECURE", raw)
+    assert env_flag("TRAJMAP_COOKIE_SECURE", True) is expected
+
+
+def test_cookie_secure_rejects_an_unknown_word(monkeypatch):
+    from app.config import env_flag
+
+    monkeypatch.setenv("TRAJMAP_COOKIE_SECURE", "maybe")
+    with pytest.raises(RuntimeError, match="TRAJMAP_COOKIE_SECURE"):
+        env_flag("TRAJMAP_COOKIE_SECURE", True)
+
+    monkeypatch.setenv("TRAJMAP_COOKIE_SECURE", "  ")
+    with pytest.raises(RuntimeError, match="TRAJMAP_COOKIE_SECURE"):
+        env_flag("TRAJMAP_COOKIE_SECURE", True)
+
+
+def test_create_app_uses_the_cookie_flag(monkeypatch):
+    from app import create_app
+
+    monkeypatch.setenv("TRAJMAP_COOKIE_SECURE", "false")
+    app = create_app()
+    assert app.config["SESSION_COOKIE_SECURE"] is False
+
+
+def test_pages_are_marked_as_english(monkeypatch, tmp_path):
+    from app import create_app
+
+    data = tmp_path / "data"
+    from app import config
+    monkeypatch.setattr(config, "DATA_DIR", data)
+    monkeypatch.setattr(config, "SESSIONS_DIR", data / "sessions")
+    monkeypatch.setattr(config, "DB_PATH", data / "trajmap.db")
+    page = create_app().test_client().get("/").get_data(as_text=True)
+    assert 'lang="en"' in page
+
+
+def test_debug_stays_off_unless_run_py_asks_for_it():
+    from app import create_app
+
+    assert create_app().debug is False
+    assert create_app(debug=True).debug is True
+
+
+def test_create_app_starts_when_the_secret_is_set():
+    import os
+
+    from app import create_app
+
+    app = create_app()
+    assert app.config["SECRET_KEY"] == os.environ["TRAJMAP_SECRET_KEY"]
+    assert app.config["SECRET_KEY"] != "dev-only-change-me"
+    assert app.debug is False

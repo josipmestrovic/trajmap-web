@@ -11,7 +11,7 @@ already missing. A database error is logged and tried again next time.
 Queued and running rows are kept.
 A session that cannot be deleted is logged and skipped, and its job
 rows stay until the folder is gone. Only finished and failed rows are
-deleted. data/sample and the database file are outside this walk.
+deleted. The database file is outside this walk. The sample matrix ships with the app.
 """
 
 from __future__ import annotations

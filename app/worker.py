@@ -13,7 +13,10 @@ Preprocess uses the longer timeout. A child that exits with no result is
 failed with the memory message. An ordinary exception stays the generic
 message, and its traceback is logged here. Both of those failures, and an expected TrajMapError, delete the job's
 partial results and are written to the session log. The TrajMapError text
-is what the user sees. On Ctrl+C or SIGTERM the current job's process is stopped, then the
+is what the user sees. If the partial folder cannot be deleted, that message
+stays. A failed session log still deletes the folder. A failed status
+write still deletes the folder.
+On Ctrl+C or SIGTERM the current job's process is stopped, then the
 job is failed and is not put back on the queue. The child ignores Ctrl+C,
 so the worker has to stop it. A SIGTERM that kills the child first, as a
 process-group stop does, is the same shutdown, not the memory failure.
@@ -221,16 +224,48 @@ def _record_result(job: dict, payload: dict | None, exit_code: int | None) -> No
     _finish_failed(job, CRASH_MESSAGE)
 
 
-def _finish_failed(job: dict, message: str) -> None:
-    """Fail a job that left no usable result, and drop its partial files."""
+def _delete_partial(job: dict, result_file: Path | None = None) -> None:
+    """Remove leftover files. A delete error is logged and does not change the job."""
     folder = _partial_results_dir(job["session_id"], job["id"])
     if folder.is_dir():
-        shutil.rmtree(folder)
-    jobs.mark_failed(job["id"], message)
-    sessions.append_log(job["session_id"], {
-        "job_id": job["id"], "function": job["function"], "params": job["params"],
-        "status": "failed", "error": message,
-    })
+        try:
+            shutil.rmtree(folder)
+        except OSError:
+            logger.exception("Could not delete partial results for job %s.", job["id"])
+    if result_file is None:
+        return
+    for path in (result_file, result_file.with_suffix(result_file.suffix + ".tmp")):
+        try:
+            path.unlink(missing_ok=True)
+        except OSError:
+            logger.exception("Could not delete %s.", path)
+
+
+def _record_failure(job: dict, message: str, result_file: Path | None = None) -> None:
+    """Save the message first. Deleting partial files still runs if that write fails.
+
+    A log error is recorded and does not replace the message. A database error
+    from mark_failed still deletes the folder, then the error propagates.
+    """
+    try:
+        jobs.mark_failed(job["id"], message)
+        try:
+            sessions.append_log(job["session_id"], {
+                "job_id": job["id"], "function": job["function"], "params": job["params"],
+                "status": "failed", "error": message,
+            })
+        except Exception:
+            logger.exception("Could not write the session log for job %s.", job["id"])
+    finally:
+        _delete_partial(job, result_file)
+
+
+def _finish_failed(job: dict, message: str) -> None:
+    """Record the failure, then drop partial files.
+
+    A log error or a delete error does not replace the message already stored.
+    """
+    _record_failure(job, message)
 
 
 def timeout_message(seconds: float) -> str:
@@ -275,21 +310,12 @@ def _wait_for_child(proc, timeout_seconds: float | None) -> str:
 
 
 def _fail_and_clean(job: dict, message: str, result_file: Path) -> None:
-    """Fail the job, drop its partial directory, and drop the result files.
+    """Save the timeout or stop message, then drop partial files and the result file.
 
     The child writes <job_id>.json.tmp before renaming it. A stop can leave
-    that temporary file behind.
+    that temporary file behind. A delete error does not replace the message.
     """
-    folder = _partial_results_dir(job["session_id"], job["id"])
-    if folder.is_dir():
-        shutil.rmtree(folder)
-    result_file.unlink(missing_ok=True)
-    result_file.with_suffix(result_file.suffix + ".tmp").unlink(missing_ok=True)
-    jobs.mark_failed(job["id"], message)
-    sessions.append_log(job["session_id"], {
-        "job_id": job["id"], "function": job["function"], "params": job["params"],
-        "status": "failed", "error": message,
-    })
+    _record_failure(job, message, result_file)
     logger.warning("Job %s failed: %s", job["id"], message)
 
 

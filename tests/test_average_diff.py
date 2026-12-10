@@ -119,7 +119,6 @@ def _point_data_at(monkeypatch, tmp_path):
     data = tmp_path / "data"
     monkeypatch.setattr(config, "DATA_DIR", data)
     monkeypatch.setattr(config, "SESSIONS_DIR", data / "sessions")
-    monkeypatch.setattr(config, "SAMPLE_DIR", data / "sample")
     monkeypatch.setattr(config, "DB_PATH", data / "trajmap.db")
     return data
 

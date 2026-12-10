@@ -29,7 +29,6 @@ def _point_data_at(monkeypatch, tmp_path):
     data = tmp_path / "data"
     monkeypatch.setattr(config, "DATA_DIR", data)
     monkeypatch.setattr(config, "SESSIONS_DIR", data / "sessions")
-    monkeypatch.setattr(config, "SAMPLE_DIR", data / "sample")
     monkeypatch.setattr(config, "DB_PATH", data / "trajmap.db")
     return data
 
@@ -235,6 +234,91 @@ def test_a_child_that_exits_hard_uses_the_crash_message(monkeypatch, tmp_path):
     assert failed["error_message"] == CRASH_MESSAGE
     assert not partial.exists()
     assert _failed_log(data, session_id)["status"] == "failed"
+
+
+def test_a_log_error_still_deletes_the_partial_folder(monkeypatch, tmp_path):
+    data = _point_data_at(monkeypatch, tmp_path)
+    from app import db, jobs, sessions
+    from app.worker import _finish_failed
+
+    db.init_db()
+    job_id, job = _claimed_job("session-one")
+    folder = data / "sessions" / job["session_id"] / "results" / job_id
+    folder.mkdir(parents=True)
+    (folder / "partial.txt").write_text("half", encoding="utf-8")
+
+    def broken_log(*_args, **_kwargs):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(sessions, "append_log", broken_log)
+    message = "The file has no protein atoms. Check the molecule type."
+    _finish_failed(job, message)
+    assert jobs.get_job(job_id)["error_message"] == message
+    assert not folder.exists()
+
+
+def test_a_status_write_error_still_deletes_the_partial_folder(monkeypatch, tmp_path):
+    import pytest
+
+    data = _point_data_at(monkeypatch, tmp_path)
+    from app import db, jobs
+    from app.worker import _finish_failed
+
+    db.init_db()
+    job_id, job = _claimed_job("session-one")
+    folder = data / "sessions" / job["session_id"] / "results" / job_id
+    folder.mkdir(parents=True)
+    (folder / "partial.txt").write_text("half", encoding="utf-8")
+
+    def broken_status(*_args, **_kwargs):
+        raise OSError("database locked")
+
+    monkeypatch.setattr(jobs, "mark_failed", broken_status)
+    with pytest.raises(OSError, match="database locked"):
+        _finish_failed(job, "The job took longer than 1 minute and was stopped.")
+    assert not folder.exists()
+
+
+def test_a_locked_folder_on_timeout_keeps_the_timeout_message(monkeypatch, tmp_path):
+    data = _point_data_at(monkeypatch, tmp_path)
+    from app import db, jobs, worker
+    from app.worker import _fail_and_clean
+
+    db.init_db()
+    job_id, job = _claimed_job("session-one")
+    folder = data / "sessions" / job["session_id"] / "results" / job_id
+    folder.mkdir(parents=True)
+    result_file = data / "job-results" / f"{job_id}.json"
+    result_file.parent.mkdir(parents=True)
+
+    def locked(*_args, **_kwargs):
+        raise PermissionError("locked")
+
+    monkeypatch.setattr(worker.shutil, "rmtree", locked)
+    message = "The job took longer than 1 minute and was stopped."
+    _fail_and_clean(job, message, result_file)
+    assert jobs.get_job(job_id)["error_message"] == message
+
+
+def test_a_locked_partial_folder_does_not_replace_the_message(monkeypatch, tmp_path):
+    data = _point_data_at(monkeypatch, tmp_path)
+    from app import db, jobs, worker
+    from app.worker import _finish_failed
+
+    db.init_db()
+    job_id, job = _claimed_job("session-one")
+    folder = data / "sessions" / job["session_id"] / "results" / job_id
+    folder.mkdir(parents=True)
+    (folder / "partial.txt").write_text("half", encoding="utf-8")
+
+    def locked(*_args, **_kwargs):
+        raise PermissionError("locked")
+
+    monkeypatch.setattr(worker.shutil, "rmtree", locked)
+    message = "The file has no protein atoms. Check the molecule type."
+    _finish_failed(job, message)
+    assert jobs.get_job(job_id)["error_message"] == message
+    assert folder.is_dir()
 
 
 def test_a_trajmap_error_removes_partial_files_and_keeps_its_message(monkeypatch, tmp_path):

@@ -1,7 +1,8 @@
 """Paths, limits, and retention in one place, so they are easy to find and change.
 
 Job timeouts, the kill grace, and the cleanup interval have environment
-overrides. The worker is what enforces them.
+overrides. The worker is what enforces them. A server start must set
+TRAJMAP_SECRET_KEY; python run.py may use the public fallback.
 """
 
 import os
@@ -10,11 +11,49 @@ from pathlib import Path
 BASE_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = BASE_DIR / "data"
 SESSIONS_DIR = DATA_DIR / "sessions"
-SAMPLE_DIR = DATA_DIR / "sample"
 DB_PATH = DATA_DIR / "trajmap.db"
 
 # No login. The session cookie carries only an unguessable id.
-SECRET_KEY = os.environ.get("TRAJMAP_SECRET_KEY", "dev-only-change-me")
+# python run.py may use this public fallback. A server start must not.
+DEV_SECRET_KEY = "dev-only-change-me"
+
+
+def require_secret_key(dev: bool) -> str:
+    """Return the session secret. A server start must set TRAJMAP_SECRET_KEY.
+
+    The error names the variable and how to generate a value. It does not
+    include the key.
+    """
+    raw = os.environ.get("TRAJMAP_SECRET_KEY")
+    if raw is not None:
+        raw = raw.strip()
+    if dev:
+        return raw or DEV_SECRET_KEY
+    if not raw or raw == DEV_SECRET_KEY or len(raw) < 32:
+        raise RuntimeError(
+            "TRAJMAP_SECRET_KEY must be set to a long random string. "
+            'Generate one with: python -c "import secrets; print(secrets.token_hex(32))"'
+        )
+    return raw
+
+
+def env_flag(name: str, default: bool) -> bool:
+    """Read a boolean env var. Unset means the default. A blank value is an error.
+
+    Accepted words are 1/true/yes and 0/false/no. Anything else is a startup error.
+    """
+    raw = os.environ.get(name)
+    if raw is None:
+        return default
+    if raw.strip() == "":
+        raise RuntimeError(f"{name} must be 1, true, yes, 0, false, or no.")
+    value = raw.strip().lower()
+    if value in {"1", "true", "yes"}:
+        return True
+    if value in {"0", "false", "no"}:
+        return False
+    raise RuntimeError(f"{name} must be 1, true, yes, 0, false, or no.")
+
 
 MAX_CONTENT_LENGTH = 5 * 1024 * 1024 * 1024  # 5 GB, single request, no chunked upload
 ALLOWED_UPLOAD_EXTENSIONS = {"pdb", "gro", "xtc", "nc", "csv"}
@@ -39,4 +78,3 @@ MATRIX_MAX_DIM = 10_000  # reject an oversized CSV
 def ensure_directories() -> None:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     SESSIONS_DIR.mkdir(parents=True, exist_ok=True)
-    SAMPLE_DIR.mkdir(parents=True, exist_ok=True)
