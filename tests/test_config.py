@@ -37,8 +37,15 @@ def test_the_env_example_lists_every_setting():
     names = set()
     for path in Path("app").rglob("*.py"):
         names.update(re.findall(r"TRAJMAP_[A-Z0-9_]+", path.read_text(encoding="utf-8")))
+    names.add("TMPDIR")
     example = Path("deploy/trajmap.env.example").read_text(encoding="utf-8")
-    missing = sorted(name for name in names if name not in example)
+    assigned = set()
+    for line in example.splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        assigned.add(stripped.split("=", 1)[0].strip())
+    missing = sorted(name for name in names if name not in assigned)
     assert missing == []
     assert "193.198" not in example
 
