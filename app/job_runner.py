@@ -28,7 +28,6 @@ def apply_data_dir(data_dir: str) -> None:
     root = Path(data_dir)
     config.DATA_DIR = root
     config.SESSIONS_DIR = root / "sessions"
-    config.SAMPLE_DIR = root / "sample"
     config.DB_PATH = root / "trajmap.db"
 
 

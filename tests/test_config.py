@@ -105,7 +105,6 @@ def test_pages_are_marked_as_english(monkeypatch, tmp_path):
     from app import config
     monkeypatch.setattr(config, "DATA_DIR", data)
     monkeypatch.setattr(config, "SESSIONS_DIR", data / "sessions")
-    monkeypatch.setattr(config, "SAMPLE_DIR", data / "sample")
     monkeypatch.setattr(config, "DB_PATH", data / "trajmap.db")
     page = create_app().test_client().get("/").get_data(as_text=True)
     assert 'lang="en"' in page

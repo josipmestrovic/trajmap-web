@@ -11,7 +11,6 @@ from pathlib import Path
 BASE_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = BASE_DIR / "data"
 SESSIONS_DIR = DATA_DIR / "sessions"
-SAMPLE_DIR = DATA_DIR / "sample"
 DB_PATH = DATA_DIR / "trajmap.db"
 
 # No login. The session cookie carries only an unguessable id.
@@ -79,4 +78,3 @@ MATRIX_MAX_DIM = 10_000  # reject an oversized CSV
 def ensure_directories() -> None:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     SESSIONS_DIR.mkdir(parents=True, exist_ok=True)
-    SAMPLE_DIR.mkdir(parents=True, exist_ok=True)
