@@ -1,0 +1,21 @@
+# Edit User, WorkingDirectory, EnvironmentFile, and ExecStart to match the checkout.
+# This unit and trajmap-worker.service must use the same WorkingDirectory
+# and the same EnvironmentFile.
+
+[Unit]
+Description=TrajMap web (gunicorn)
+After=network.target
+
+[Service]
+Type=simple
+User=trajmap-web
+Group=trajmap-web
+WorkingDirectory=/home/trajmap-web/trajmap-web
+EnvironmentFile=/home/trajmap-web/trajmap.env
+ExecStart=/home/trajmap-web/trajmap-web/.venv/bin/gunicorn -c gunicorn.conf.py wsgi:app
+Restart=on-failure
+KillSignal=SIGTERM
+TimeoutStopSec=30
+
+[Install]
+WantedBy=multi-user.target

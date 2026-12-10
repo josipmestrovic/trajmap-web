@@ -22,6 +22,19 @@ def test_a_server_start_refuses_a_missing_or_public_secret(monkeypatch):
     assert DEV_SECRET_KEY not in str(pasted.value)
 
 
+def test_the_env_example_lists_every_setting():
+    import re
+    from pathlib import Path
+
+    names = set()
+    for path in Path("app").rglob("*.py"):
+        names.update(re.findall(r"TRAJMAP_[A-Z0-9_]+", path.read_text(encoding="utf-8")))
+    example = Path("deploy/trajmap.env.example").read_text(encoding="utf-8")
+    missing = sorted(name for name in names if name not in example)
+    assert missing == []
+    assert "193.198" not in example
+
+
 def test_the_bundled_sample_is_in_the_checkout():
     from pathlib import Path
 

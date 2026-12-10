@@ -1,0 +1,23 @@
+# Exactly one job worker. Do not start a second copy.
+# Same WorkingDirectory and EnvironmentFile as trajmap-web.service, so this
+# process sees the same timeouts, retention, and data directory.
+# TimeoutStopSec is longer than the 5 second kill grace so the worker can
+# mark the current job failed after SIGTERM.
+
+[Unit]
+Description=TrajMap job worker
+After=network.target
+
+[Service]
+Type=simple
+User=trajmap-web
+Group=trajmap-web
+WorkingDirectory=/home/trajmap-web/trajmap-web
+EnvironmentFile=/home/trajmap-web/trajmap.env
+ExecStart=/home/trajmap-web/trajmap-web/.venv/bin/python -m app.worker
+Restart=on-failure
+KillSignal=SIGTERM
+TimeoutStopSec=30
+
+[Install]
+WantedBy=multi-user.target
