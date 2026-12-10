@@ -14,7 +14,8 @@ failed with the memory message. An ordinary exception stays the generic
 message, and its traceback is logged here. Both of those failures, and an expected TrajMapError, delete the job's
 partial results and are written to the session log. The TrajMapError text
 is what the user sees. If the partial folder cannot be deleted, that message
-stays. A failed session log still deletes the folder.
+stays. A failed session log still deletes the folder. A failed status
+write still deletes the folder.
 On Ctrl+C or SIGTERM the current job's process is stopped, then the
 job is failed and is not put back on the queue. The child ignores Ctrl+C,
 so the worker has to stop it. A SIGTERM that kills the child first, as a
@@ -241,15 +242,20 @@ def _delete_partial(job: dict, result_file: Path | None = None) -> None:
 
 
 def _record_failure(job: dict, message: str, result_file: Path | None = None) -> None:
-    """Save the message first. Deleting partial files still runs if the log fails."""
-    jobs.mark_failed(job["id"], message)
+    """Save the message first. Deleting partial files still runs if that write fails.
+
+    A log error is recorded and does not replace the message. A database error
+    from mark_failed still deletes the folder, then the error propagates.
+    """
     try:
-        sessions.append_log(job["session_id"], {
-            "job_id": job["id"], "function": job["function"], "params": job["params"],
-            "status": "failed", "error": message,
-        })
-    except Exception:
-        logger.exception("Could not write the session log for job %s.", job["id"])
+        jobs.mark_failed(job["id"], message)
+        try:
+            sessions.append_log(job["session_id"], {
+                "job_id": job["id"], "function": job["function"], "params": job["params"],
+                "status": "failed", "error": message,
+            })
+        except Exception:
+            logger.exception("Could not write the session log for job %s.", job["id"])
     finally:
         _delete_partial(job, result_file)
 

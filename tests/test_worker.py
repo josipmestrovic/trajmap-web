@@ -257,6 +257,28 @@ def test_a_log_error_still_deletes_the_partial_folder(monkeypatch, tmp_path):
     assert not folder.exists()
 
 
+def test_a_status_write_error_still_deletes_the_partial_folder(monkeypatch, tmp_path):
+    import pytest
+
+    data = _point_data_at(monkeypatch, tmp_path)
+    from app import db, jobs
+    from app.worker import _finish_failed
+
+    db.init_db()
+    job_id, job = _claimed_job("session-one")
+    folder = data / "sessions" / job["session_id"] / "results" / job_id
+    folder.mkdir(parents=True)
+    (folder / "partial.txt").write_text("half", encoding="utf-8")
+
+    def broken_status(*_args, **_kwargs):
+        raise OSError("database locked")
+
+    monkeypatch.setattr(jobs, "mark_failed", broken_status)
+    with pytest.raises(OSError, match="database locked"):
+        _finish_failed(job, "The job took longer than 1 minute and was stopped.")
+    assert not folder.exists()
+
+
 def test_a_locked_folder_on_timeout_keeps_the_timeout_message(monkeypatch, tmp_path):
     data = _point_data_at(monkeypatch, tmp_path)
     from app import db, jobs, worker
