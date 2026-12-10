@@ -14,7 +14,8 @@ failed with the memory message. An ordinary exception stays the generic
 message, and its traceback is logged here. Both of those failures, and an expected TrajMapError, delete the job's
 partial results and are written to the session log. The TrajMapError text
 is what the user sees. If the partial folder cannot be deleted, that message
-stays. A failed session log still deletes the folder. On Ctrl+C or SIGTERM the current job's process is stopped, then the
+stays. A failed session log still deletes the folder.
+On Ctrl+C or SIGTERM the current job's process is stopped, then the
 job is failed and is not put back on the queue. The child ignores Ctrl+C,
 so the worker has to stop it. A SIGTERM that kills the child first, as a
 process-group stop does, is the same shutdown, not the memory failure.
