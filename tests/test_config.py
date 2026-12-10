@@ -106,6 +106,26 @@ def test_existing_integer_settings_keep_their_defaults(monkeypatch):
     assert config.CLEANUP_INTERVAL_MINUTES == 60
 
 
+def test_placeholder_limits_keep_their_defaults(monkeypatch):
+    import importlib
+
+    from app import config
+
+    for name in (
+        "TRAJMAP_MAX_FILE_MIB",
+        "TRAJMAP_MAX_JOB_INPUT_MIB",
+        "TRAJMAP_MAX_FILES_PER_JOB",
+        "TRAJMAP_MAX_AVERAGE_MATRICES",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    importlib.reload(config)
+    assert config.MAX_FILE_MIB == 2048
+    assert config.MAX_JOB_INPUT_MIB == 4096
+    assert config.MAX_FILES_PER_JOB == 20
+    assert config.MAX_AVERAGE_MATRICES == 8
+    assert config.MAX_CONTENT_LENGTH == 5 * 1024 * 1024 * 1024
+
+
 def test_env_int_uses_the_default_only_when_unset(monkeypatch):
     from app.config import env_int
 
