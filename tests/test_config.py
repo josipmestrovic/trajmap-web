@@ -85,6 +85,29 @@ def test_cookie_secure_accepts_only_strict_booleans(monkeypatch, raw, expected):
     assert env_flag("TRAJMAP_COOKIE_SECURE", True) is expected
 
 
+def test_env_int_uses_the_default_only_when_unset(monkeypatch):
+    from app.config import env_int
+
+    monkeypatch.delenv("TRAJMAP_EXAMPLE_LIMIT", raising=False)
+    assert env_int("TRAJMAP_EXAMPLE_LIMIT", 7, minimum=1) == 7
+
+
+@pytest.mark.parametrize("raw", ["", "   ", "abc", "1.5", "1.0", "0", "11"])
+def test_env_int_rejects_blank_text_float_and_out_of_range(monkeypatch, raw):
+    from app.config import env_int
+
+    monkeypatch.setenv("TRAJMAP_EXAMPLE_LIMIT", raw)
+    monkeypatch.setenv("TRAJMAP_OTHER_LIMIT", "secret-neighbour")
+    with pytest.raises(RuntimeError, match="TRAJMAP_EXAMPLE_LIMIT") as caught:
+        env_int("TRAJMAP_EXAMPLE_LIMIT", 7, minimum=1, maximum=10)
+    message = str(caught.value)
+    assert "from 1 to 10" in message
+    assert "secret-neighbour" not in message
+    rejected = raw.strip()
+    if rejected and not rejected.isdigit():
+        assert rejected not in message
+
+
 def test_cookie_secure_rejects_an_unknown_word(monkeypatch):
     from app.config import env_flag
 

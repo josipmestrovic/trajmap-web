@@ -37,6 +37,31 @@ def require_secret_key(dev: bool) -> str:
     return raw
 
 
+def env_int(name: str, default: int, *, minimum: int, maximum: int | None = None) -> int:
+    """Read an integer env var. Unset means the default.
+
+    A blank value, text, a float, or a number outside the range is a startup
+    error. The message names this variable and the allowed range. It does not
+    include the rejected text or any other environment value.
+    """
+    raw = os.environ.get(name)
+    if raw is None:
+        return default
+    text = raw.strip()
+    if not text.lstrip("-").isdigit() or text in {"", "-"}:
+        raise RuntimeError(_integer_range_message(name, minimum, maximum))
+    value = int(text)
+    if value < minimum or (maximum is not None and value > maximum):
+        raise RuntimeError(_integer_range_message(name, minimum, maximum))
+    return value
+
+
+def _integer_range_message(name: str, minimum: int, maximum: int | None) -> str:
+    if maximum is None:
+        return f"{name} must be a whole number of at least {minimum}."
+    return f"{name} must be a whole number from {minimum} to {maximum}."
+
+
 def env_flag(name: str, default: bool) -> bool:
     """Read a boolean env var. Unset means the default. A blank value is an error.
 
