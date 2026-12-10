@@ -2,8 +2,13 @@
 WAL lets the web process and the worker use the database at the same time.
 
 SCHEMA is version 0. Later changes are functions in MIGRATIONS.
-init_db applies them when the web app and the worker start.
-A user_version newer than this code is left unchanged.
+The schema version is PRAGMA user_version. init_db applies pending
+migrations when the web app and the worker start. Migrations only add
+columns and tables. A user_version newer than this code is left unchanged.
+
+A backup must copy a file that already exists. sqlite3.connect creates
+an empty database if the path is missing, so check first: Test-Path
+data\\trajmap.db on Windows, test -f data/trajmap.db on the server.
 """
 
 import logging
