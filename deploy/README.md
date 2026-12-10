@@ -12,7 +12,13 @@ python3 --version
 
 You need **Python 3.12 or newer**. That is the minimum the pinned numpy and mdtraj packages declare (`Requires-Python >=3.12`). pandas allows 3.11, but the stricter packages win.
 
-Ubuntu 22.04 ships Python 3.10, which is too old. Install 3.12 or newer before you go on, for example from the deadsnakes PPA, and use `python3.12` in the commands below. Ubuntu 24.04 ships Python 3.12, so `python3` is enough.
+Ubuntu 22.04 ships Python 3.10, which is too old. Install 3.12 before you go on. Ubuntu 24.04 ships Python 3.12, so `python3` is enough and you skip these three commands.
+
+```bash
+sudo add-apt-repository ppa:deadsnakes/ppa
+sudo apt update
+sudo apt install python3.12 python3.12-venv python3.12-dev
+```
 
 ## 2. Packages
 
@@ -23,11 +29,10 @@ sudo apt update
 sudo apt install -y python3 python3-venv python3-dev build-essential
 ```
 
-On Ubuntu 22.04, after Python 3.12 is installed:
+On Ubuntu 22.04, Python 3.12 is already installed from section 1. Install the build tools:
 
 ```bash
-sudo apt update
-sudo apt install -y python3.12 python3.12-venv python3.12-dev build-essential
+sudo apt install -y build-essential
 ```
 
 If `pip install` later fails while building mdtraj, read the error and install the library it names (often an HDF5 package). Stop and read the error. Do not ignore it.
@@ -56,7 +61,7 @@ python3 -m venv .venv
 pip install -r requirements.txt
 ```
 
-On Ubuntu 22.04, `python3` is still 3.10. Create the venv with `python3.12 -m venv .venv` instead of `python3 -m venv .venv`.
+On Ubuntu 22.04, `python3` is still 3.10. Create the venv with `python3.12 -m venv .venv`.
 
 ## 4. The env file
 
