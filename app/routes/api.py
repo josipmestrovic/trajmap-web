@@ -21,6 +21,12 @@ api_bp = Blueprint("api", __name__)
 
 @api_bp.route("/upload", methods=["POST"])
 def upload():
+    """Save one upload. Werkzeug spills it to a temp file after 500 KB.
+
+    save() copies that file in 16 KB pieces, so the body is not held in RAM.
+    The temp file lives in TMPDIR (otherwise /tmp) until the copy finishes,
+    so the disk needs room for the temp copy and the saved file together.
+    """
     session_id = get_or_create_session_id()
     file = request.files.get("file")
     if file is None or file.filename == "":
