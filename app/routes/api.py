@@ -111,6 +111,8 @@ def download_result(session_id: str, job_id: str, filename: str):
     not_found = jsonify({"error": "Job not found."})
     if session_id != current_session or not sessions.is_hex_id(session_id):
         return not_found, 404
+    if not sessions.is_hex_id(job_id):
+        return not_found, 404
     job = jobs.get_job(job_id)
     if job is None or job["session_id"] != session_id:
         return not_found, 404

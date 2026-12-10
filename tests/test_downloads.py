@@ -41,6 +41,19 @@ def test_a_fake_job_id_does_not_create_a_folder(monkeypatch, tmp_path):
     assert not (data / "sessions" / session_id / "results" / fake).exists()
 
 
+def test_a_non_hex_job_id_is_rejected_before_the_lookup(monkeypatch, tmp_path):
+    _data, client, session_id, _job_id = _owner(monkeypatch, tmp_path)
+    from app import jobs
+
+    def must_not_run(_job_id):
+        raise AssertionError("get_job should not run")
+
+    monkeypatch.setattr(jobs, "get_job", must_not_run)
+    response = client.get(f"/api/results/files/{session_id}/not-hex/map.png")
+    assert response.status_code == 404
+    assert response.get_json()["error"] == "Job not found."
+
+
 def test_another_session_cannot_download_or_read_the_job(monkeypatch, tmp_path):
     data, owner, session_id, job_id = _owner(monkeypatch, tmp_path)
     from app import create_app, jobs
