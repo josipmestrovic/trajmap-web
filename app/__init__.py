@@ -17,9 +17,14 @@ from . import config, db
 from .sessions import get_or_create_session_id, touch_last_seen
 
 
-def create_app() -> Flask:
+def create_app(*, debug: bool = False) -> Flask:
+    """Build the app. Only python run.py passes debug=True.
+
+    A server start refuses to run until TRAJMAP_SECRET_KEY is set.
+    """
     app = Flask(__name__)
-    app.config["SECRET_KEY"] = config.SECRET_KEY
+    app.debug = debug
+    app.config["SECRET_KEY"] = config.require_secret_key(dev=debug)
     app.config["MAX_CONTENT_LENGTH"] = config.MAX_CONTENT_LENGTH
     app.config["SESSION_COOKIE_HTTPONLY"] = True
     app.config["SESSION_COOKIE_SAMESITE"] = "Lax"

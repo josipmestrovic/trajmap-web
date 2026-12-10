@@ -1,7 +1,8 @@
 """Paths, limits, and retention in one place, so they are easy to find and change.
 
 Job timeouts, the kill grace, and the cleanup interval have environment
-overrides. The worker is what enforces them.
+overrides. The worker is what enforces them. A server start must set
+TRAJMAP_SECRET_KEY; python run.py may use the public fallback.
 """
 
 import os
@@ -14,7 +15,27 @@ SAMPLE_DIR = DATA_DIR / "sample"
 DB_PATH = DATA_DIR / "trajmap.db"
 
 # No login. The session cookie carries only an unguessable id.
-SECRET_KEY = os.environ.get("TRAJMAP_SECRET_KEY", "dev-only-change-me")
+# python run.py may use this public fallback. A server start must not.
+DEV_SECRET_KEY = "dev-only-change-me"
+
+
+def require_secret_key(dev: bool) -> str:
+    """Return the session secret. A server start must set TRAJMAP_SECRET_KEY.
+
+    The error names the variable and how to generate a value. It does not
+    include the key.
+    """
+    raw = os.environ.get("TRAJMAP_SECRET_KEY")
+    if raw is not None:
+        raw = raw.strip()
+    if dev:
+        return raw or DEV_SECRET_KEY
+    if not raw or raw == DEV_SECRET_KEY:
+        raise RuntimeError(
+            "TRAJMAP_SECRET_KEY must be set to a long random string. "
+            'Generate one with: python -c "import secrets; print(secrets.token_hex(32))"'
+        )
+    return raw
 
 MAX_CONTENT_LENGTH = 5 * 1024 * 1024 * 1024  # 5 GB, single request, no chunked upload
 ALLOWED_UPLOAD_EXTENSIONS = {"pdb", "gro", "xtc", "nc", "csv"}
