@@ -48,7 +48,7 @@ Frame 1 of a matrix is the empty reference frame. Real frames start at 2, and re
 
 ## Server
 
-One Linux machine, plain HTTP, no domain yet: [deploy/README.md](deploy/README.md). `python run.py` on a laptop stays the section above.
+One Linux machine, plain HTTP, no domain yet: [deploy/README.md](deploy/README.md). Gunicorn uses one process and four threads, so at most four uploads run at once. `python run.py` on a laptop stays the section above.
 
 ## Tests
 

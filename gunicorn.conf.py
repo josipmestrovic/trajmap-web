@@ -4,13 +4,16 @@ One process, so the scientific libraries load once. Threads, so a long upload
 does not freeze the other pages. The timeout is one hour because a multi-GB
 upload is one request and gunicorn's default of 30 seconds would stop it.
 The job worker is a separate process, not one of these HTTP workers.
+Four threads means at most four uploads at once.
 graceful_timeout is only for stopping this HTTP process.
+Gunicorn 27 opens a control socket unless this is turned off. Nothing here uses it.
 """
 
 bind = "0.0.0.0:8000"
 workers = 1
 worker_class = "gthread"
 threads = 4
+control_socket_disable = True
 timeout = 3600
 graceful_timeout = 30
 accesslog = "-"
