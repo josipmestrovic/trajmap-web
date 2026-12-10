@@ -23,5 +23,5 @@ jobs:
       - run: python -m pytest -q
       - name: Check the gunicorn config
         env:
-          TRAJMAP_SECRET_KEY: ci-check-not-a-server-secret
+          TRAJMAP_SECRET_KEY: ci-check-not-a-server-secret-value
         run: gunicorn --check-config -c gunicorn.conf.py wsgi:app

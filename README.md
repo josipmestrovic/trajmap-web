@@ -34,7 +34,7 @@ Without the worker, jobs stay queued. The app is at http://127.0.0.1:5000.
 python -c "import secrets; print(secrets.token_hex(32))"
 ```
 
-The session cookie is marked Secure by default (`TRAJMAP_COOKIE_SECURE`). On plain HTTP set it to `false` until HTTPS exists. Accepted values are `1`/`true`/`yes` and `0`/`false`/`no`.
+The session cookie is marked Secure by default (`TRAJMAP_COOKIE_SECURE`). On plain HTTP set it to `false` until HTTPS exists. Accepted values are `1`/`true`/`yes` and `0`/`false`/`no`. A blank value is rejected. A production key must be at least 32 characters.
 
 Keep exactly one worker. A second one exits at once. It holds an operating-system lock on data/worker.lock for as long as it runs, and the system releases that lock when the process dies. The PID written in the file is only there so a person can see who holds it, and it can be read while the lock is held. Each job runs in its own process. The worker records whether it finished or failed. The child writes a result file under data/job-results/ and the worker deletes that file after reading it. A stop also deletes the temporary file next to it. On start the worker marks every job still listed as running as failed, because a restart means that job was interrupted, deletes that job's partial results, and removes leftover result files. A folder or file that cannot be deleted is logged and skipped, and the worker still starts. Run the job again.
 

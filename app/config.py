@@ -30,7 +30,7 @@ def require_secret_key(dev: bool) -> str:
         raw = raw.strip()
     if dev:
         return raw or DEV_SECRET_KEY
-    if not raw or raw == DEV_SECRET_KEY:
+    if not raw or raw == DEV_SECRET_KEY or len(raw) < 32:
         raise RuntimeError(
             "TRAJMAP_SECRET_KEY must be set to a long random string. "
             'Generate one with: python -c "import secrets; print(secrets.token_hex(32))"'
@@ -39,13 +39,15 @@ def require_secret_key(dev: bool) -> str:
 
 
 def env_flag(name: str, default: bool) -> bool:
-    """Read a boolean env var. A blank value means the default.
+    """Read a boolean env var. Unset means the default. A blank value is an error.
 
     Accepted words are 1/true/yes and 0/false/no. Anything else is a startup error.
     """
     raw = os.environ.get(name)
-    if raw is None or raw.strip() == "":
+    if raw is None:
         return default
+    if raw.strip() == "":
+        raise RuntimeError(f"{name} must be 1, true, yes, 0, false, or no.")
     value = raw.strip().lower()
     if value in {"1", "true", "yes"}:
         return True

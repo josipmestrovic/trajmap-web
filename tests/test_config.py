@@ -21,6 +21,14 @@ def test_a_server_start_refuses_a_missing_or_public_secret(monkeypatch):
         require_secret_key(dev=False)
     assert DEV_SECRET_KEY not in str(pasted.value)
 
+    monkeypatch.setenv("TRAJMAP_SECRET_KEY", "too-short")
+    with pytest.raises(RuntimeError, match="TRAJMAP_SECRET_KEY") as short:
+        require_secret_key(dev=False)
+    assert "too-short" not in str(short.value)
+
+    monkeypatch.setenv("TRAJMAP_SECRET_KEY", "a" * 32)
+    assert require_secret_key(dev=False) == "a" * 32
+
 
 def test_the_env_example_lists_every_setting():
     import re
@@ -53,7 +61,6 @@ def test_debug_mode_may_use_the_public_fallback(monkeypatch):
 
 @pytest.mark.parametrize("raw, expected", [
     (None, True),
-    ("", True),
     ("true", True),
     ("YES", True),
     ("1", True),
@@ -75,6 +82,10 @@ def test_cookie_secure_rejects_an_unknown_word(monkeypatch):
     from app.config import env_flag
 
     monkeypatch.setenv("TRAJMAP_COOKIE_SECURE", "maybe")
+    with pytest.raises(RuntimeError, match="TRAJMAP_COOKIE_SECURE"):
+        env_flag("TRAJMAP_COOKIE_SECURE", True)
+
+    monkeypatch.setenv("TRAJMAP_COOKIE_SECURE", "  ")
     with pytest.raises(RuntimeError, match="TRAJMAP_COOKIE_SECURE"):
         env_flag("TRAJMAP_COOKIE_SECURE", True)
 
