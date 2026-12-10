@@ -49,7 +49,7 @@ def get_connection() -> sqlite3.Connection:
 
 
 def migration_1(conn: sqlite3.Connection) -> None:
-    """Add the token columns. They stay unused until a later change writes them."""
+    """Add the token, expiry, parent and error code columns and the tombstones table, and backfill token and expires_at for existing jobs. New jobs keep NULL until a later change writes them."""
     conn.execute("ALTER TABLE jobs ADD COLUMN token TEXT")
     conn.execute("ALTER TABLE jobs ADD COLUMN expires_at TEXT")
     conn.execute("ALTER TABLE jobs ADD COLUMN parent_job_id TEXT")
