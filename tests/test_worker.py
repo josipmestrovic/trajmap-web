@@ -237,6 +237,27 @@ def test_a_child_that_exits_hard_uses_the_crash_message(monkeypatch, tmp_path):
     assert _failed_log(data, session_id)["status"] == "failed"
 
 
+def test_a_locked_partial_folder_does_not_replace_the_message(monkeypatch, tmp_path):
+    data = _point_data_at(monkeypatch, tmp_path)
+    from app import db, jobs, worker
+    from app.worker import _finish_failed
+
+    db.init_db()
+    job_id, job = _claimed_job("session-one")
+    folder = data / "sessions" / job["session_id"] / "results" / job_id
+    folder.mkdir(parents=True)
+    (folder / "partial.txt").write_text("half", encoding="utf-8")
+
+    def locked(*_args, **_kwargs):
+        raise PermissionError("locked")
+
+    monkeypatch.setattr(worker.shutil, "rmtree", locked)
+    message = "The file has no protein atoms. Check the molecule type."
+    _finish_failed(job, message)
+    assert jobs.get_job(job_id)["error_message"] == message
+    assert folder.is_dir()
+
+
 def test_a_trajmap_error_removes_partial_files_and_keeps_its_message(monkeypatch, tmp_path):
     data = _point_data_at(monkeypatch, tmp_path)
     from app import db, jobs

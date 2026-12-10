@@ -13,7 +13,8 @@ Preprocess uses the longer timeout. A child that exits with no result is
 failed with the memory message. An ordinary exception stays the generic
 message, and its traceback is logged here. Both of those failures, and an expected TrajMapError, delete the job's
 partial results and are written to the session log. The TrajMapError text
-is what the user sees. On Ctrl+C or SIGTERM the current job's process is stopped, then the
+is what the user sees. If the partial folder cannot be deleted, that message
+stays. On Ctrl+C or SIGTERM the current job's process is stopped, then the
 job is failed and is not put back on the queue. The child ignores Ctrl+C,
 so the worker has to stop it. A SIGTERM that kills the child first, as a
 process-group stop does, is the same shutdown, not the memory failure.
@@ -222,15 +223,22 @@ def _record_result(job: dict, payload: dict | None, exit_code: int | None) -> No
 
 
 def _finish_failed(job: dict, message: str) -> None:
-    """Fail a job that left no usable result, and drop its partial files."""
-    folder = _partial_results_dir(job["session_id"], job["id"])
-    if folder.is_dir():
-        shutil.rmtree(folder)
+    """Record the failure first, then drop partial files.
+
+    A delete error is logged and does not replace the message already stored.
+    """
     jobs.mark_failed(job["id"], message)
     sessions.append_log(job["session_id"], {
         "job_id": job["id"], "function": job["function"], "params": job["params"],
         "status": "failed", "error": message,
     })
+    folder = _partial_results_dir(job["session_id"], job["id"])
+    if not folder.is_dir():
+        return
+    try:
+        shutil.rmtree(folder)
+    except OSError:
+        logger.exception("Could not delete partial results for job %s.", job["id"])
 
 
 def timeout_message(seconds: float) -> str:
