@@ -128,6 +128,19 @@ You are the admin user. Stop the services first:
 sudo systemctl stop trajmap-web.service trajmap-worker.service
 ```
 
+Back up the database before the update. The backup runs as `trajmap-web`, from the checkout (the folder that contains `data/`). `sqlite3.connect` creates an empty file if the source is missing, so check that `data/trajmap.db` exists first.
+
+```bash
+sudo -u trajmap-web -H bash -c 'cd /home/trajmap-web/trajmap-web && test -f data/trajmap.db && . .venv/bin/activate && python -c "import sqlite3; s=sqlite3.connect('"'"'data/trajmap.db'"'"'); d=sqlite3.connect('"'"'data/trajmap.db.bak'"'"'); s.backup(d); d.close(); s.close()"'
+```
+
+To restore, stop both services again, copy the backup over the database, and delete the WAL files if they are there:
+
+```bash
+sudo systemctl stop trajmap-web.service trajmap-worker.service
+sudo -u trajmap-web -H bash -c 'cd /home/trajmap-web/trajmap-web && cp data/trajmap.db.bak data/trajmap.db && rm -f data/trajmap.db-wal data/trajmap.db-shm'
+```
+
 Git and pip run as `trajmap-web`, inside the app directory. If root runs them, git refuses with "dubious ownership", or root leaves files the service cannot change.
 
 ```bash
