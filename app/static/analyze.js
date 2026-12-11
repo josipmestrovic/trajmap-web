@@ -2,7 +2,8 @@
 // create a job, wait, then chain the next step. Average is its own section
 // and can take up to eight matrices. Difference is a later section and always
 // uses exactly two, A minus B. While a job runs, the status line shows the
-// elapsed time. A failure shows error_message.
+// elapsed time. Any status other than finished shows error_message, or a
+// fallback that names the status.
 
 function elapsedClock(startedAt) {
     const started = new Date(startedAt);
@@ -11,6 +12,10 @@ function elapsedClock(startedAt) {
     const minutes = Math.floor(seconds / 60);
     const rest = String(seconds % 60).padStart(2, "0");
     return `${minutes}:${rest}`;
+}
+
+function failureMessage(result) {
+    return result.error_message || `The job ended with status ${result.status}.`;
 }
 
 async function pollJob(jobId, statusEl) {
@@ -23,7 +28,7 @@ async function pollJob(jobId, statusEl) {
             throw new Error("Could not read the job.");
         }
         if (!res.ok) throw new Error(data.error || "Could not read the job.");
-        if (data.status === "finished" || data.status === "failed") return data;
+        if (data.status !== "queued" && data.status !== "running") return data;
         if (statusEl) {
             const clock = elapsedClock(data.started_at);
             if (clock) statusEl.textContent = `Running for ${clock}`;
@@ -141,7 +146,7 @@ document.getElementById("preproc-run").addEventListener("click", () => {
                 molecule,
             });
             const result = await pollJob(jobId, status);
-            if (result.status === "failed") { status.textContent = result.error_message; return; }
+            if (result.status !== "finished") { status.textContent = failureMessage(result); return; }
 
             const meta = result.outputs.metadata || {};
             const names = result.outputs.outputs || [];
@@ -277,7 +282,7 @@ document.getElementById("shift-run").addEventListener("click", () => {
             });
             status.textContent = "Computing shift data...";
             const shiftResult = await pollJob(shiftJobId, status);
-            if (shiftResult.status === "failed") { status.textContent = shiftResult.error_message; return; }
+            if (shiftResult.status !== "finished") { status.textContent = failureMessage(shiftResult); return; }
 
             const shiftCsvPath = `results/${shiftJobId}/${shiftResult.outputs.outputs[0]}`;
             const graphParams = {
@@ -408,7 +413,7 @@ document.getElementById("average-run").addEventListener("click", () => {
             const jobId = await createJob("matrix_average", { csv_paths: paths });
             status.textContent = "Running...";
             const result = await pollJob(jobId, status);
-            if (result.status === "failed") { status.textContent = result.error_message; return; }
+            if (result.status !== "finished") { status.textContent = failureMessage(result); return; }
             await finishMatrixJob(status, jobId, result.outputs.outputs[0], false);
         } catch (e) {
             status.textContent = e.message;
@@ -435,7 +440,7 @@ document.getElementById("subtract-run").addEventListener("click", () => {
             });
             status.textContent = "Running...";
             const result = await pollJob(jobId, status);
-            if (result.status === "failed") { status.textContent = result.error_message; return; }
+            if (result.status !== "finished") { status.textContent = failureMessage(result); return; }
             await finishMatrixJob(status, jobId, result.outputs.outputs[0], true);
         } catch (e) {
             status.textContent = e.message;
