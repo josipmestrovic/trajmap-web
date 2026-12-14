@@ -11,10 +11,11 @@ import json
 import re
 import secrets
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Optional
 
+from . import config
 from . import db as db_module
 
 STATUS_QUEUED = "queued"
@@ -75,14 +76,42 @@ def format_utc_timestamp(value: str | None) -> str | None:
     return parsed.strftime("%Y-%m-%dT%H:%M:%S.") + f"{parsed.microsecond // 1000:03d}Z"
 
 
-def create_job(session_id: str, function: str, params: dict) -> str:
+def create_job(
+    session_id: str,
+    function: str,
+    params: dict,
+    *,
+    parent_job_id: str | None = None,
+    expires_at: str | None = None,
+) -> str:
+    """Create a queued job and return its 32-hex id.
+
+    expires_at, when given, is an ISO 8601 string and is stored as given.
+    A child copies its parent's stored value that way. When omitted, expiry
+    is the same moment as created_at plus SESSION_RETENTION_DAYS.
+    """
     job_id = uuid.uuid4().hex
+    created = datetime.now(timezone.utc)
+    if expires_at is None:
+        expires_at = (created + timedelta(days=config.SESSION_RETENTION_DAYS)).isoformat()
     conn = db_module.get_connection()
     try:
         conn.execute(
-            "INSERT INTO jobs (id, session_id, function, params_json, status, created_at) "
-            "VALUES (?, ?, ?, ?, 'queued', ?)",
-            (job_id, session_id, function, json.dumps(params), _now()),
+            "INSERT INTO jobs ("
+            "id, session_id, function, params_json, status, created_at, "
+            "token, expires_at, parent_job_id"
+            ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                job_id,
+                session_id,
+                function,
+                json.dumps(params),
+                STATUS_QUEUED,
+                created.isoformat(),
+                new_token(),
+                expires_at,
+                parent_job_id,
+            ),
         )
         conn.commit()
     finally:
