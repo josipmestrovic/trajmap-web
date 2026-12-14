@@ -8,12 +8,51 @@ every running job failed when the single worker starts after a restart.
 from __future__ import annotations
 
 import json
+import re
+import secrets
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
 from . import db as db_module
+
+STATUS_QUEUED = "queued"
+STATUS_RUNNING = "running"
+STATUS_FINISHED = "finished"
+STATUS_FAILED = "failed"
+STATUS_TIMEOUT = "timeout"
+STATUS_INTERRUPTED = "interrupted"
+STATUS_RESOURCE_LIMIT = "resource_limit"
+STATUS_EXPIRED = "expired"
+
+# Every status except queued and running. finished is terminal, but a
+# finished job is written by mark_finished, not mark_ended.
+TERMINAL_STATUSES = {
+    STATUS_FINISHED,
+    STATUS_FAILED,
+    STATUS_TIMEOUT,
+    STATUS_INTERRUPTED,
+    STATUS_RESOURCE_LIMIT,
+}
+ENDED_STATUSES = TERMINAL_STATUSES - {STATUS_FINISHED}
+
+_TOKEN_PATTERN = re.compile(r"[A-Za-z0-9_-]{43}")
+
+
+def new_token() -> str:
+    """43 url-safe characters, 256 bits. The spec asks for at least 128."""
+    return secrets.token_urlsafe(32)
+
+
+def is_token(value) -> bool:
+    """True only for a 43-character url-safe token. A job id does not match.
+
+    fullmatch rejects a trailing newline. $ would accept one.
+    """
+    if not isinstance(value, str):
+        return False
+    return re.fullmatch(_TOKEN_PATTERN, value) is not None
 
 
 def _now() -> str:
