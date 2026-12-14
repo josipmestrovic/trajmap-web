@@ -1,7 +1,7 @@
 """Job tokens and the status vocabulary. Routes and the worker stay unchanged."""
 
 import uuid
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 from app import config, db
 from app.jobs import (
@@ -16,7 +16,9 @@ from app.jobs import (
     STATUS_TIMEOUT,
     TERMINAL_STATUSES,
     create_job,
+    effective_status,
     get_job,
+    get_job_by_token,
     is_token,
     new_token,
 )
@@ -94,3 +96,50 @@ def test_create_job_stores_an_explicit_iso_expiry_and_parent():
     literal = "2026-01-02T03:04:05+00:00"
     literal_id = create_job("b" * 32, "matrix2map", {}, expires_at=literal)
     assert get_job(literal_id)["expires_at"] == literal
+
+
+def test_get_job_by_token_hits_misses_and_skips_a_bad_token():
+    assert get_job_by_token(None) is None
+    assert get_job_by_token("abc") is None
+    assert get_job_by_token("A" * 43 + "\n") is None
+    db.init_db()
+    job_id = create_job("c" * 32, "matrix2map", {})
+    token = get_job(job_id)["token"]
+    assert get_job_by_token(token)["id"] == job_id
+    assert get_job_by_token("B" * 43) is None
+    conn = db.get_connection()
+    try:
+        conn.execute(
+            "INSERT INTO jobs (id, session_id, function, params_json, status, created_at) "
+            "VALUES (?, ?, ?, ?, 'queued', ?)",
+            ("d" * 32, "c" * 32, "matrix2map", "{}", "2026-01-01T00:00:00+00:00"),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    assert get_job("d" * 32)["token"] is None
+    assert get_job_by_token("C" * 43) is None
+
+
+def test_effective_status_expires_non_running_jobs_including_finished():
+    expires = "2026-12-14T10:00:00+00:00"
+    before = datetime(2026, 12, 14, 9, 0, tzinfo=timezone.utc)
+    on_expiry = datetime(2026, 12, 14, 10, 0, tzinfo=timezone.utc)
+    after = datetime(2026, 12, 14, 10, 0, 0, 500000, tzinfo=timezone.utc)
+    for status in ("queued", "finished", "failed", "timeout"):
+        job = {"status": status, "expires_at": expires}
+        assert effective_status(job, now=before) == status
+        assert effective_status(job, now=on_expiry) == "expired"
+        assert effective_status(job, now=after) == "expired"
+    running = {"status": "running", "expires_at": expires}
+    assert effective_status(running, now=after) == "running"
+    assert effective_status({"status": "finished", "expires_at": None}, now=after) == "finished"
+    assert effective_status({"status": "queued"}, now=after) == "queued"
+    # Same instant written with explicit zero microseconds. Text order puts
+    # the form without a fraction first, so a string compare would miss it.
+    same_instant = "2026-12-14T10:00:00.000000+00:00"
+    finished = {"status": "finished", "expires_at": same_instant}
+    assert effective_status(finished, now=on_expiry) == "expired"
+    naive = {"status": "finished", "expires_at": "2026-12-14T10:00:00"}
+    assert effective_status(naive, now=before) == "finished"
+    assert effective_status(naive, now=on_expiry) == "expired"

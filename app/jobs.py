@@ -130,6 +130,58 @@ def get_job(job_id: str) -> Optional[dict]:
     return _row_to_dict(row)
 
 
+def get_job_by_token(token) -> Optional[dict]:
+    """Return the job for this token, or None.
+
+    A value that is not a token does not touch the database. A row whose
+    token is NULL is never matched.
+    """
+    if not is_token(token):
+        return None
+    conn = db_module.get_connection()
+    try:
+        row = conn.execute("SELECT * FROM jobs WHERE token = ?", (token,)).fetchone()
+    finally:
+        conn.close()
+    if row is None:
+        return None
+    return _row_to_dict(row)
+
+
+def _parse_utc(value: str) -> datetime:
+    """Parse an ISO timestamp. A naive value is UTC."""
+    parsed = datetime.fromisoformat(value)
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
+def effective_status(job: dict, now=None) -> str:
+    """Stored status, or expired once a job that is not running is past its expiry.
+
+    queued and every terminal status, including finished, can expire. A
+    running job never does. A missing expires_at stays as stored and does
+    not raise. Both timestamps are parsed: text order is wrong when one
+    value has no fractional seconds.
+    """
+    stored = job.get("status")
+    expires_raw = job.get("expires_at")
+    if stored == STATUS_RUNNING or not expires_raw:
+        return stored
+    if stored != STATUS_QUEUED and stored not in TERMINAL_STATUSES:
+        return stored
+    if now is None:
+        moment = datetime.now(timezone.utc)
+    elif isinstance(now, datetime):
+        moment = now if now.tzinfo else now.replace(tzinfo=timezone.utc)
+        moment = moment.astimezone(timezone.utc)
+    else:
+        moment = _parse_utc(now)
+    if moment >= _parse_utc(expires_raw):
+        return STATUS_EXPIRED
+    return stored
+
+
 def claim_next_job() -> Optional[dict]:
     """Atomically take the oldest queued job and mark it running."""
     conn = db_module.get_connection()
