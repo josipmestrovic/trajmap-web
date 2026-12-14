@@ -49,7 +49,7 @@ def get_connection() -> sqlite3.Connection:
 
 
 def migration_1(conn: sqlite3.Connection) -> None:
-    """Add the token, expiry, parent and error code columns and the tombstones table, and backfill token and expires_at for existing jobs. New jobs keep NULL until a later change writes them."""
+    """Add the token, expiry, parent and error code columns and the tombstones table, and backfill token and expires_at for existing jobs. create_job writes those fields for jobs created after this."""
     conn.execute("ALTER TABLE jobs ADD COLUMN token TEXT")
     conn.execute("ALTER TABLE jobs ADD COLUMN expires_at TEXT")
     conn.execute("ALTER TABLE jobs ADD COLUMN parent_job_id TEXT")
@@ -65,7 +65,7 @@ def migration_1(conn: sqlite3.Connection) -> None:
 
 
 def _backfill_tokens(conn: sqlite3.Connection) -> None:
-    """Give every existing job a token and an expiry. New jobs stay NULL until later."""
+    """Give every existing job a token and an expiry. create_job does that for jobs created later."""
     days = config.SESSION_RETENTION_DAYS
     rows = conn.execute("SELECT id, created_at FROM jobs").fetchall()
     for row in rows:

@@ -1,5 +1,12 @@
 """CRUD for the jobs table. The queue is FIFO.
 
+Each job stores a 43-character url-safe token, an expiry, an optional parent
+job id, and an error code. Stored statuses are queued, running, finished,
+failed, timeout, interrupted, and resource_limit. effective_status returns
+expired for queued and every terminal status, including finished, once the
+expiry has passed. A running job does not expire. expired is never stored.
+A tombstone keeps the hash of a deleted token, not the token.
+
 list_matrices is the session's finished matrix CSVs, newest first, for the
 analyze page to reuse without a new upload. fail_jobs_left_running marks
 every running job failed when the single worker starts after a restart.
