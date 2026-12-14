@@ -1,5 +1,12 @@
 """CRUD for the jobs table. The queue is FIFO.
 
+Each job stores a 43-character url-safe token, an expiry, an optional parent
+job id, and an error code. Stored statuses are queued, running, finished,
+failed, timeout, interrupted, and resource_limit. effective_status returns
+expired for queued and every terminal status, including finished, once the
+expiry has passed. A running job does not expire. expired is never stored.
+A tombstone keeps the hash of a deleted token, not the token.
+
 list_matrices is the session's finished matrix CSVs, newest first, for the
 analyze page to reuse without a new upload. fail_jobs_left_running marks
 every running job failed when the single worker starts after a restart.
@@ -7,13 +14,54 @@ every running job failed when the single worker starts after a restart.
 
 from __future__ import annotations
 
+import hashlib
 import json
+import re
+import secrets
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Optional
 
+from . import config
 from . import db as db_module
+
+STATUS_QUEUED = "queued"
+STATUS_RUNNING = "running"
+STATUS_FINISHED = "finished"
+STATUS_FAILED = "failed"
+STATUS_TIMEOUT = "timeout"
+STATUS_INTERRUPTED = "interrupted"
+STATUS_RESOURCE_LIMIT = "resource_limit"
+STATUS_EXPIRED = "expired"
+
+# Every status except queued and running. finished is terminal, but a
+# finished job is written by mark_finished, not mark_ended.
+TERMINAL_STATUSES = {
+    STATUS_FINISHED,
+    STATUS_FAILED,
+    STATUS_TIMEOUT,
+    STATUS_INTERRUPTED,
+    STATUS_RESOURCE_LIMIT,
+}
+ENDED_STATUSES = TERMINAL_STATUSES - {STATUS_FINISHED}
+
+_TOKEN_PATTERN = re.compile(r"[A-Za-z0-9_-]{43}")
+
+
+def new_token() -> str:
+    """43 url-safe characters, 256 bits. The spec asks for at least 128."""
+    return secrets.token_urlsafe(32)
+
+
+def is_token(value) -> bool:
+    """True only for a 43-character url-safe token. A job id does not match.
+
+    fullmatch rejects a trailing newline. $ would accept one.
+    """
+    if not isinstance(value, str):
+        return False
+    return re.fullmatch(_TOKEN_PATTERN, value) is not None
 
 
 def _now() -> str:
@@ -36,14 +84,42 @@ def format_utc_timestamp(value: str | None) -> str | None:
     return parsed.strftime("%Y-%m-%dT%H:%M:%S.") + f"{parsed.microsecond // 1000:03d}Z"
 
 
-def create_job(session_id: str, function: str, params: dict) -> str:
+def create_job(
+    session_id: str,
+    function: str,
+    params: dict,
+    *,
+    parent_job_id: str | None = None,
+    expires_at: str | None = None,
+) -> str:
+    """Create a queued job and return its 32-hex id.
+
+    expires_at, when given, is an ISO 8601 string and is stored as given.
+    A child copies its parent's stored value that way. When omitted, expiry
+    is the same moment as created_at plus SESSION_RETENTION_DAYS.
+    """
     job_id = uuid.uuid4().hex
+    created = datetime.now(timezone.utc)
+    if expires_at is None:
+        expires_at = (created + timedelta(days=config.SESSION_RETENTION_DAYS)).isoformat()
     conn = db_module.get_connection()
     try:
         conn.execute(
-            "INSERT INTO jobs (id, session_id, function, params_json, status, created_at) "
-            "VALUES (?, ?, ?, ?, 'queued', ?)",
-            (job_id, session_id, function, json.dumps(params), _now()),
+            "INSERT INTO jobs ("
+            "id, session_id, function, params_json, status, created_at, "
+            "token, expires_at, parent_job_id"
+            ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                job_id,
+                session_id,
+                function,
+                json.dumps(params),
+                STATUS_QUEUED,
+                created.isoformat(),
+                new_token(),
+                expires_at,
+                parent_job_id,
+            ),
         )
         conn.commit()
     finally:
@@ -60,6 +136,58 @@ def get_job(job_id: str) -> Optional[dict]:
     if row is None:
         return None
     return _row_to_dict(row)
+
+
+def get_job_by_token(token) -> Optional[dict]:
+    """Return the job for this token, or None.
+
+    A value that is not a token does not touch the database. A row whose
+    token is NULL is never matched.
+    """
+    if not is_token(token):
+        return None
+    conn = db_module.get_connection()
+    try:
+        row = conn.execute("SELECT * FROM jobs WHERE token = ?", (token,)).fetchone()
+    finally:
+        conn.close()
+    if row is None:
+        return None
+    return _row_to_dict(row)
+
+
+def _parse_utc(value: str) -> datetime:
+    """Parse an ISO timestamp. A naive value is UTC."""
+    parsed = datetime.fromisoformat(value)
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
+def effective_status(job: dict, now=None) -> str:
+    """Stored status, or expired once a job that is not running is past its expiry.
+
+    queued and every terminal status, including finished, can expire. A
+    running job never does. A missing expires_at stays as stored and does
+    not raise. Both timestamps are parsed: text order is wrong when one
+    value has no fractional seconds.
+    """
+    stored = job.get("status")
+    expires_raw = job.get("expires_at")
+    if stored == STATUS_RUNNING or not expires_raw:
+        return stored
+    if stored != STATUS_QUEUED and stored not in TERMINAL_STATUSES:
+        return stored
+    if now is None:
+        moment = datetime.now(timezone.utc)
+    elif isinstance(now, datetime):
+        moment = now if now.tzinfo else now.replace(tzinfo=timezone.utc)
+        moment = moment.astimezone(timezone.utc)
+    else:
+        moment = _parse_utc(now)
+    if moment >= _parse_utc(expires_raw):
+        return STATUS_EXPIRED
+    return stored
 
 
 def claim_next_job() -> Optional[dict]:
@@ -121,16 +249,88 @@ def fail_jobs_left_running() -> list[dict]:
     return [{"id": row["id"], "session_id": row["session_id"]} for row in rows]
 
 
-def mark_failed(job_id: str, error_message: str) -> None:
+def mark_ended(job_id: str, status: str, message: str, error_code: str | None = None) -> None:
+    """Record a terminal status other than finished.
+
+    finished is written by mark_finished. queued, running, expired, and any
+    other value outside ENDED_STATUSES raise ValueError.
+    """
+    if status not in ENDED_STATUSES:
+        raise ValueError("status must be one of failed, timeout, interrupted, resource_limit")
     conn = db_module.get_connection()
     try:
         conn.execute(
-            "UPDATE jobs SET status = 'failed', error_message = ?, finished_at = ? WHERE id = ?",
-            (error_message, _now(), job_id),
+            "UPDATE jobs SET status = ?, error_message = ?, error_code = ?, finished_at = ? "
+            "WHERE id = ?",
+            (status, message, error_code, _now(), job_id),
         )
         conn.commit()
     finally:
         conn.close()
+
+
+def mark_failed(job_id: str, error_message: str) -> None:
+    mark_ended(job_id, STATUS_FAILED, error_message)
+
+
+def token_hash(token: str) -> str:
+    """SHA-256 hex of the token text. A tombstone stores this, not the token."""
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def add_tombstone(token: str, expired_at: str) -> None:
+    """Record a deleted token. A second call leaves the first row unchanged."""
+    conn = db_module.get_connection()
+    try:
+        conn.execute(
+            "INSERT OR IGNORE INTO tombstones (token_hash, expired_at, deleted_at) "
+            "VALUES (?, ?, ?)",
+            (token_hash(token), expired_at, _now()),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def is_tombstoned(token) -> bool:
+    """True when this token's hash is stored. A bad token does not query."""
+    if not is_token(token):
+        return False
+    conn = db_module.get_connection()
+    try:
+        row = conn.execute(
+            "SELECT 1 FROM tombstones WHERE token_hash = ?",
+            (token_hash(token),),
+        ).fetchone()
+    finally:
+        conn.close()
+    return row is not None
+
+
+def purge_tombstones(older_than: datetime) -> int:
+    """Delete tombstones whose deleted_at is strictly before older_than.
+
+    A naive cutoff is UTC. Rows are compared as parsed timestamps, because
+    stored text may omit microseconds.
+    """
+    if older_than.tzinfo is None:
+        cutoff = older_than.replace(tzinfo=timezone.utc)
+    else:
+        cutoff = older_than.astimezone(timezone.utc)
+    conn = db_module.get_connection()
+    try:
+        rows = conn.execute("SELECT token_hash, deleted_at FROM tombstones").fetchall()
+        doomed = [
+            row["token_hash"]
+            for row in rows
+            if _parse_utc(row["deleted_at"]) < cutoff
+        ]
+        for digest in doomed:
+            conn.execute("DELETE FROM tombstones WHERE token_hash = ?", (digest,))
+        conn.commit()
+    finally:
+        conn.close()
+    return len(doomed)
 
 
 _MATRIX_OUTPUTS = {

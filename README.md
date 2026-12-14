@@ -44,6 +44,8 @@ Uploads and results are deleted after 7 days without activity (`TRAJMAP_RETENTIO
 
 The app creates the data/ folder (database and uploads) on first run; it is gitignored and never committed. The sample matrix is shipped in the app, not generated into data/. The schema version is `PRAGMA user_version`. The web app and the worker run migrations when they start. Migrations only add columns and tables.
 
+Each job stores a 43-character url-safe token, an expiry, an optional parent job id, and an error code. Stored statuses are queued, running, finished, failed, timeout, interrupted, and resource_limit. A queued job, and one whose stored status is finished, failed, timeout, interrupted, or resource_limit, counts as expired once that expiry has passed. A running job does not. expired is not written on the row. Deleting a job records only the hash of its token.
+
 Frame 1 of a matrix is the empty reference frame. Real frames start at 2, and residues start at 1. The trajectory map and the shift graph use those numbers. Major ticks on the map follow the matrix size unless they are set by hand. The black edge on the left and the bottom is padding added by the TrajMap core. Average is the mean of two or more matrices, up to eight. Difference is only A minus B; average each group first, then subtract the averages. The shift graph y-axis fits the data unless a maximum is set by hand. The map is a large picture, about 4800 pixels wide; the results page scales it to the window.
 
 ## Server
