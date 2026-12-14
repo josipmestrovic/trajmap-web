@@ -7,6 +7,7 @@ every running job failed when the single worker starts after a restart.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import secrets
@@ -241,16 +242,88 @@ def fail_jobs_left_running() -> list[dict]:
     return [{"id": row["id"], "session_id": row["session_id"]} for row in rows]
 
 
-def mark_failed(job_id: str, error_message: str) -> None:
+def mark_ended(job_id: str, status: str, message: str, error_code: str | None = None) -> None:
+    """Record a terminal status other than finished.
+
+    finished is written by mark_finished. queued, running, expired, and any
+    other value outside ENDED_STATUSES raise ValueError.
+    """
+    if status not in ENDED_STATUSES:
+        raise ValueError("status must be one of failed, timeout, interrupted, resource_limit")
     conn = db_module.get_connection()
     try:
         conn.execute(
-            "UPDATE jobs SET status = 'failed', error_message = ?, finished_at = ? WHERE id = ?",
-            (error_message, _now(), job_id),
+            "UPDATE jobs SET status = ?, error_message = ?, error_code = ?, finished_at = ? "
+            "WHERE id = ?",
+            (status, message, error_code, _now(), job_id),
         )
         conn.commit()
     finally:
         conn.close()
+
+
+def mark_failed(job_id: str, error_message: str) -> None:
+    mark_ended(job_id, STATUS_FAILED, error_message)
+
+
+def token_hash(token: str) -> str:
+    """SHA-256 hex of the token text. A tombstone stores this, not the token."""
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def add_tombstone(token: str, expired_at: str) -> None:
+    """Record a deleted token. A second call leaves the first row unchanged."""
+    conn = db_module.get_connection()
+    try:
+        conn.execute(
+            "INSERT OR IGNORE INTO tombstones (token_hash, expired_at, deleted_at) "
+            "VALUES (?, ?, ?)",
+            (token_hash(token), expired_at, _now()),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def is_tombstoned(token) -> bool:
+    """True when this token's hash is stored. A bad token does not query."""
+    if not is_token(token):
+        return False
+    conn = db_module.get_connection()
+    try:
+        row = conn.execute(
+            "SELECT 1 FROM tombstones WHERE token_hash = ?",
+            (token_hash(token),),
+        ).fetchone()
+    finally:
+        conn.close()
+    return row is not None
+
+
+def purge_tombstones(older_than: datetime) -> int:
+    """Delete tombstones whose deleted_at is strictly before older_than.
+
+    A naive cutoff is UTC. Rows are compared as parsed timestamps, because
+    stored text may omit microseconds.
+    """
+    if older_than.tzinfo is None:
+        cutoff = older_than.replace(tzinfo=timezone.utc)
+    else:
+        cutoff = older_than.astimezone(timezone.utc)
+    conn = db_module.get_connection()
+    try:
+        rows = conn.execute("SELECT token_hash, deleted_at FROM tombstones").fetchall()
+        doomed = [
+            row["token_hash"]
+            for row in rows
+            if _parse_utc(row["deleted_at"]) < cutoff
+        ]
+        for digest in doomed:
+            conn.execute("DELETE FROM tombstones WHERE token_hash = ?", (digest,))
+        conn.commit()
+    finally:
+        conn.close()
+    return len(doomed)
 
 
 _MATRIX_OUTPUTS = {

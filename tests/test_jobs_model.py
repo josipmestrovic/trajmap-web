@@ -3,6 +3,8 @@
 import uuid
 from datetime import datetime, timedelta, timezone
 
+import pytest
+
 from app import config, db
 from app.jobs import (
     ENDED_STATUSES,
@@ -16,11 +18,17 @@ from app.jobs import (
     STATUS_TIMEOUT,
     TERMINAL_STATUSES,
     create_job,
+    add_tombstone,
     effective_status,
     get_job,
     get_job_by_token,
     is_token,
+    is_tombstoned,
+    mark_ended,
+    mark_failed,
     new_token,
+    purge_tombstones,
+    token_hash,
 )
 
 
@@ -143,3 +151,62 @@ def test_effective_status_expires_non_running_jobs_including_finished():
     naive = {"status": "finished", "expires_at": "2026-12-14T10:00:00"}
     assert effective_status(naive, now=before) == "finished"
     assert effective_status(naive, now=on_expiry) == "expired"
+
+
+def test_mark_ended_persists_and_rejects_other_statuses():
+    db.init_db()
+    job_id = create_job("e" * 32, "matrix2map", {})
+    mark_ended(job_id, "timeout", "Stopped after 30 minutes.", error_code="timeout")
+    job = get_job(job_id)
+    assert job["status"] == "timeout"
+    assert job["error_message"] == "Stopped after 30 minutes."
+    assert job["error_code"] == "timeout"
+    assert job["finished_at"]
+    for bad in ("queued", "running", "finished", "expired", "nope"):
+        with pytest.raises(ValueError):
+            mark_ended(job_id, bad, "no")
+    assert get_job(job_id)["status"] == "timeout"
+
+
+def test_mark_failed_still_records_a_failure():
+    db.init_db()
+    job_id = create_job("f" * 32, "matrix2map", {})
+    mark_failed(job_id, "The job stopped unexpectedly.")
+    job = get_job(job_id)
+    assert job["status"] == "failed"
+    assert job["error_message"] == "The job stopped unexpectedly."
+    assert job["error_code"] is None
+    assert job["finished_at"]
+
+
+def test_tombstones_keep_the_hash_and_purge_by_parsed_time(monkeypatch):
+    assert is_tombstoned(None) is False
+    assert is_tombstoned("abc") is False
+    assert is_tombstoned("A" * 43 + "\n") is False
+    db.init_db()
+    token = "A" * 43
+    monkeypatch.setattr("app.jobs._now", lambda: "2026-12-01T00:00:00+00:00")
+    add_tombstone(token, "2026-12-14T00:00:00+00:00")
+    add_tombstone(token, "2099-01-01T00:00:00+00:00")
+    assert is_tombstoned(token)
+    conn = db.get_connection()
+    try:
+        rows = conn.execute(
+            "SELECT token_hash, expired_at, deleted_at FROM tombstones"
+        ).fetchall()
+    finally:
+        conn.close()
+    assert len(rows) == 1
+    assert rows[0]["token_hash"] == token_hash(token)
+    assert rows[0]["expired_at"] == "2026-12-14T00:00:00+00:00"
+    assert rows[0]["deleted_at"] == "2026-12-01T00:00:00+00:00"
+    assert token not in " ".join(str(value) for value in rows[0])
+    other = "B" * 43
+    monkeypatch.setattr("app.jobs._now", lambda: "2026-12-10T00:00:00.500000+00:00")
+    add_tombstone(other, "2026-12-20T00:00:00+00:00")
+    assert purge_tombstones(datetime(2026, 12, 5, tzinfo=timezone.utc)) == 1
+    assert is_tombstoned(token) is False
+    assert is_tombstoned(other) is True
+    same_moment = datetime(2026, 12, 10, 0, 0, 0, 500000, tzinfo=timezone.utc)
+    assert purge_tombstones(same_moment) == 0
+    assert is_tombstoned(other) is True
