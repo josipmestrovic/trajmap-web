@@ -82,17 +82,20 @@ def is_hex_id(value: str) -> bool:
 
 
 def is_token_request() -> bool:
-    """True for the public job route when the id is not a 32-hex session job.
+    """True for a public token URL.
 
-    A 43-character token, an unknown token, and junk such as "abc" are all
-    token requests. A 32-hex id stays the session-bound branch. An unmatched
-    URL has no view args, and that is not a token request.
+    The result page is always a token request, including a 32-hex string,
+    junk, and a request whose view args are missing. The job API is a token
+    request only when the id is not a 32-hex session job. An unmatched URL
+    has no view args, and that is not a token request.
 
-    Later token pages and downloads add their endpoints here. This function
-    is the only check, and it reads the route, not a flag set by the view.
+    Later token downloads add their endpoints here. This function is the
+    only check, and it reads the route, not a flag set by the view.
     """
     from flask import request
 
+    if request.endpoint == "pages.result_page":
+        return True
     if request.endpoint != "api.job_status":
         return False
     view_args = request.view_args
