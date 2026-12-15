@@ -299,3 +299,17 @@ def test_a_blocked_lookup_sets_no_cookie_and_sends_privacy_headers(monkeypatch):
         assert response.headers["Referrer-Policy"] == "no-referrer"
         assert response.headers["Cache-Control"] == "no-store"
         assert response.headers["Retry-After"].isdigit()
+
+
+def test_gunicorn_stays_at_one_worker_while_the_lookup_limiter_is_in_memory():
+    import importlib.util
+    from pathlib import Path
+
+    path = Path(__file__).resolve().parents[1] / "gunicorn.conf.py"
+    spec = importlib.util.spec_from_file_location("gunicorn_conf", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    assert module.workers == 1, (
+        "The lookup limiter is in process memory. "
+        "Move it to SQLite or nginx before raising workers."
+    )

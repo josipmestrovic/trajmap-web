@@ -10,6 +10,8 @@ Gunicorn 27 opens a control socket unless this is turned off. Nothing here uses 
 """
 
 bind = "0.0.0.0:8000"
+# One worker: the lookup limiter lives in this process. Move it to SQLite
+# or nginx before raising this number.
 workers = 1
 worker_class = "gthread"
 threads = 4
