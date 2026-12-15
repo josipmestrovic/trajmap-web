@@ -24,6 +24,12 @@ from ..sessions import get_or_create_session_id
 
 api_bp = Blueprint("api", __name__)
 
+_DOWNLOAD_TYPES = {
+    ".png": "image/png",
+    ".csv": "text/csv",
+    ".pdb": "chemical/x-pdb",
+}
+
 
 @api_bp.route("/limits", methods=["GET"])
 def limits():
@@ -174,6 +180,15 @@ def download_by_token(rest: str):
     if found is None:
         return _job_not_found()
     folder, safe_name = found
-    return send_from_directory(
-        folder, safe_name, as_attachment=True, download_name=safe_name
+    mimetype = _DOWNLOAD_TYPES.get(Path(safe_name).suffix.lower())
+    if mimetype is None:
+        return _job_not_found()
+    response = send_from_directory(
+        folder,
+        safe_name,
+        as_attachment=True,
+        download_name=safe_name,
+        mimetype=mimetype,
     )
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    return response

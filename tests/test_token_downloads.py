@@ -349,3 +349,66 @@ def test_is_token_request_includes_every_token_download():
         ):
             request.view_args = args
             assert sessions.is_token_request() is True
+
+
+def test_a_png_download_is_image_png_and_nosniff():
+    from app import create_app
+
+    _ready()
+    app = create_app()
+    _job_id, token = _finished_map(b"\x89PNG\r\n")
+    response = app.test_client().get("/api/results/" + token + "/map.png")
+    assert response.status_code == 200
+    assert response.headers["Content-Type"] == "image/png"
+    assert response.headers["Content-Disposition"] == "attachment; filename=map.png"
+    assert response.headers["X-Content-Type-Options"] == "nosniff"
+
+
+def test_a_csv_download_is_text_csv():
+    from app import create_app, jobs
+
+    _ready()
+    app = create_app()
+    session_id = _session()
+    job_id = jobs.create_job(session_id, "matrix_subtract", {})
+    jobs.mark_finished(job_id, ["difference.csv"], {})
+    _place(session_id, job_id, "difference.csv", b"a,b\n")
+    token = jobs.get_job(job_id)["token"]
+    response = app.test_client().get("/api/results/" + token + "/difference.csv")
+    assert response.status_code == 200
+    assert response.headers["Content-Type"].split(";", 1)[0] == "text/csv"
+    assert response.headers["X-Content-Type-Options"] == "nosniff"
+
+
+def test_a_pdb_download_is_chemical_x_pdb():
+    from app import create_app, jobs
+
+    _ready()
+    app = create_app()
+    session_id = _session()
+    job_id = jobs.create_job(session_id, "preprocess", {})
+    jobs.mark_finished(job_id, ["traj2pdb_output.pdb"], {})
+    _place(session_id, job_id, "traj2pdb_output.pdb", b"ATOM\n")
+    token = jobs.get_job(job_id)["token"]
+    response = app.test_client().get("/api/results/" + token + "/traj2pdb_output.pdb")
+    assert response.status_code == 200
+    assert response.headers["Content-Type"] == "chemical/x-pdb"
+    assert response.headers["X-Content-Type-Options"] == "nosniff"
+
+
+def test_an_unknown_extension_is_not_served():
+    from app import create_app, jobs
+
+    _ready()
+    app = create_app()
+    session_id = _session()
+    job_id = jobs.create_job(session_id, "matrix2map", {})
+    jobs.mark_finished(job_id, ["notes.txt"], {})
+    _place(session_id, job_id, "notes.txt", b"secret")
+    token = jobs.get_job(job_id)["token"]
+    response = app.test_client().get("/api/results/" + token + "/notes.txt")
+    reference = app.test_client().get("/api/jobs/" + ("B" * 43))
+    assert response.status_code == 404
+    assert response.get_data() == reference.get_data()
+    assert b"secret" not in response.data
+    assert response.headers.get("X-Content-Type-Options") is None
