@@ -1,7 +1,9 @@
 """Session handling: a UUID cookie with no login, a directory on disk,
 and a JSON log of calls so a run can be repeated.
 
-The cookie lifetime matches the retention period and slides on each request.
+The cookie lifetime matches the retention period and slides on each ordinary
+request. A token request is skipped in the request hook and when the cookie
+is saved, so an existing cookie is not sent again.
 .last_seen is refreshed only when the session directory already exists, so a
 visit that never uploaded does not create folders. It is rewritten about
 every 10 minutes, and static files do not refresh it. Cleanup treats that

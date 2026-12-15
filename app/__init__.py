@@ -1,7 +1,8 @@
 """Flask app factory. No ORM and no frontend build step, so the project stays small.
 
 The permanent cookie lasts as long as session retention. A page request
-slides it. Static files do not. SESSION_COOKIE_SECURE follows
+slides it. A token request does not set one, even when the browser already
+has one. Static files do not. SESSION_COOKIE_SECURE follows
 TRAJMAP_COOKIE_SECURE (default true) so plain HTTP can turn the flag off.
 An existing session directory gets a fresh .last_seen about every 10 minutes.
 The help page reads the retention setting from the app config.
@@ -52,6 +53,7 @@ def create_app(*, debug: bool = False) -> Flask:
 
     @app.before_request
     def _ensure_session():
+        """Slide the cookie on an ordinary request. A token request is left alone."""
         if request.endpoint == "static" or is_token_request():
             return
         session_id = get_or_create_session_id()

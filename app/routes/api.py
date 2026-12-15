@@ -4,7 +4,8 @@ sessions.resolve_within_session. started_at uses jobs.format_utc_timestamp,
 the same UTC form as the results page.
 
 GET /api/jobs/<token> returns result_view.build_result and does not check
-the session. The 32-hex GET stays session-bound and is unchanged.
+the session. That response sets no cookie and sends the privacy headers.
+The 32-hex GET stays session-bound and is unchanged.
 """
 
 from __future__ import annotations
@@ -83,8 +84,8 @@ def _job_not_found():
 def job_status(job_id: str):
     """A 32-hex id stays session-bound. A token is the public view.
 
-    The token branch does not look up a session. A cookie may still be set
-    by the request hook; skipping that is a later change.
+    The token response sets no session cookie. It sends X-Robots-Tag,
+    Referrer-Policy, and Cache-Control. The 32-hex response does not.
     """
     if jobs.is_token(job_id):
         body = build_result(job_id)
