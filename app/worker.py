@@ -2,22 +2,23 @@
 through the dispatcher. Start it separately from the web process:
 `python -m app.worker`.
 
-On start, every job still marked running is failed and its partial results
-are removed. A locked folder or result file is logged and skipped, so it
-cannot stop the worker before the loop. A restart means that job was
-interrupted. Keep one worker.
+On start, every job still marked running is marked interrupted and its
+partial results are removed. A locked folder or result file is logged and
+skipped, so it cannot stop the worker before the loop. Queued jobs stay
+queued. Keep one worker.
 Each job runs in a spawned child. This process is the only writer of job
 status. The child writes data/job-results/<job_id>.json. A job that runs
-longer than its timeout is stopped and its partial results are deleted.
-Preprocess uses the longer timeout. A child that exits with no result is
-failed with the memory message. An ordinary exception stays the generic
-message, and its traceback is logged here. Both of those failures, and an expected TrajMapError, delete the job's
-partial results and are written to the session log. The TrajMapError text
-is what the user sees. If the partial folder cannot be deleted, that message
-stays. A failed session log still deletes the folder. A failed status
-write still deletes the folder.
+longer than its timeout is stored as timeout and its partial results are
+deleted. Preprocess uses the longer timeout. A child that exits with no
+result stays failed, with the memory message and error code crash. An
+ordinary exception stays the generic message, and its traceback is logged
+here. Both of those failures, and an expected TrajMapError, stay failed,
+delete the job's partial results, and are written to the session log. The
+TrajMapError text is what the user sees. If the partial folder cannot be
+deleted, that message stays. A failed session log still deletes the folder.
+A failed status write still deletes the folder.
 On Ctrl+C or SIGTERM the current job's process is stopped, then the
-job is failed and is not put back on the queue. The child ignores Ctrl+C,
+job is marked interrupted and is not put back on the queue. The child ignores Ctrl+C,
 so the worker has to stop it. A SIGTERM that kills the child first, as a
 process-group stop does, is the same shutdown, not the memory failure.
 A stop that arrives after the child has written its result keeps that result.
@@ -57,7 +58,7 @@ _stop_requested = False
 
 
 def request_stop() -> None:
-    """Ask the loop to stop after the current child has been failed."""
+    """Ask the loop to stop after the current child has been interrupted."""
     global _stop_requested
     _stop_requested = True
 
@@ -221,7 +222,7 @@ def _record_result(job: dict, payload: dict | None, exit_code: int | None) -> No
         _finish_failed(job, UNEXPECTED_MESSAGE)
         return
     logger.error("Job %s exited with code %s and no result.", job_id, exit_code)
-    _finish_failed(job, CRASH_MESSAGE)
+    _finish_failed(job, CRASH_MESSAGE, error_code="crash")
 
 
 def _delete_partial(job: dict, result_file: Path | None = None) -> None:
@@ -241,18 +242,26 @@ def _delete_partial(job: dict, result_file: Path | None = None) -> None:
             logger.exception("Could not delete %s.", path)
 
 
-def _record_failure(job: dict, message: str, result_file: Path | None = None) -> None:
+def _record_failure(
+    job: dict,
+    message: str,
+    result_file: Path | None = None,
+    *,
+    status: str = jobs.STATUS_FAILED,
+    error_code: str | None = None,
+) -> None:
     """Save the message first. Deleting partial files still runs if that write fails.
 
     A log error is recorded and does not replace the message. A database error
-    from mark_failed still deletes the folder, then the error propagates.
+    from mark_ended still deletes the folder, then the error propagates.
+    status defaults to failed, so callers that do not pass one keep today's row.
     """
     try:
-        jobs.mark_failed(job["id"], message)
+        jobs.mark_ended(job["id"], status, message, error_code)
         try:
             sessions.append_log(job["session_id"], {
                 "job_id": job["id"], "function": job["function"], "params": job["params"],
-                "status": "failed", "error": message,
+                "status": status, "error": message,
             })
         except Exception:
             logger.exception("Could not write the session log for job %s.", job["id"])
@@ -260,12 +269,19 @@ def _record_failure(job: dict, message: str, result_file: Path | None = None) ->
         _delete_partial(job, result_file)
 
 
-def _finish_failed(job: dict, message: str) -> None:
-    """Record the failure, then drop partial files.
+def _finish_failed(
+    job: dict,
+    message: str,
+    *,
+    status: str = jobs.STATUS_FAILED,
+    error_code: str | None = None,
+) -> None:
+    """Record a failed outcome, then drop partial files.
 
-    A log error or a delete error does not replace the message already stored.
+    A child with no result passes error code crash. An analysis error passes
+    none. A log error or a delete error does not replace the stored message.
     """
-    _record_failure(job, message)
+    _record_failure(job, message, status=status, error_code=error_code)
 
 
 def timeout_message(seconds: float) -> str:
@@ -309,14 +325,22 @@ def _wait_for_child(proc, timeout_seconds: float | None) -> str:
     return "finished"
 
 
-def _fail_and_clean(job: dict, message: str, result_file: Path) -> None:
-    """Save the timeout or stop message, then drop partial files and the result file.
+def _fail_and_clean(
+    job: dict,
+    message: str,
+    result_file: Path,
+    *,
+    status: str = jobs.STATUS_FAILED,
+    error_code: str | None = None,
+) -> None:
+    """Save the timeout or stop, then drop partial files and the result file.
 
+    Callers pass status timeout or interrupted. The default is failed.
     The child writes <job_id>.json.tmp before renaming it. A stop can leave
     that temporary file behind. A delete error does not replace the message.
     """
-    _record_failure(job, message, result_file)
-    logger.warning("Job %s failed: %s", job["id"], message)
+    _record_failure(job, message, result_file, status=status, error_code=error_code)
+    logger.warning("Job %s %s: %s", job["id"], status, message)
 
 
 def execute_job(job: dict, *, runner=None, timeout_seconds: float | None = None) -> None:
@@ -352,7 +376,12 @@ def execute_job(job: dict, *, runner=None, timeout_seconds: float | None = None)
     ):
         outcome = "stopped"
     if outcome == "timeout":
-        _fail_and_clean(job, timeout_message(timeout_seconds or 0), result_file)
+        _fail_and_clean(
+            job,
+            timeout_message(timeout_seconds or 0),
+            result_file,
+            status=jobs.STATUS_TIMEOUT,
+        )
         return
     if outcome == "stopped":
         abandon_current_job(proc, job, result_file)
@@ -361,13 +390,13 @@ def execute_job(job: dict, *, runner=None, timeout_seconds: float | None = None)
 
 
 def abandon_current_job(proc, job: dict, result_file: Path) -> None:
-    """Stop the child and fail the job. Shutdown and Ctrl+C use this.
+    """Stop the child and mark the job interrupted. Shutdown and Ctrl+C use this.
 
     The worker does not queue the job again.
     """
     if proc.is_alive():
         _stop_child(proc)
-    _fail_and_clean(job, STOP_MESSAGE, result_file)
+    _fail_and_clean(job, STOP_MESSAGE, result_file, status=jobs.STATUS_INTERRUPTED)
 
 
 def process_one(job: dict) -> None:
@@ -380,20 +409,21 @@ def _partial_results_dir(session_id: str, job_id: str) -> Path:
 
 
 def recover_interrupted_jobs() -> None:
-    """Fail jobs left running by a dead worker and delete their partial files.
+    """Mark jobs left running by a dead worker interrupted and delete their partial files.
 
-    One locked directory or result file is logged and skipped. The other jobs
-    are still failed, and this function returns.
+    Queued jobs stay queued and run later. One locked directory or result
+    file is logged and skipped. The other jobs are still interrupted, and
+    this function returns.
     """
     clear_leftover_job_results()
-    for job in jobs.fail_jobs_left_running():
+    for job in jobs.interrupt_jobs_left_running():
         folder = _partial_results_dir(job["session_id"], job["id"])
         if folder.is_dir():
             try:
                 shutil.rmtree(folder)
             except OSError:
                 logger.exception("Could not delete partial results for job %s.", job["id"])
-        logger.warning("Job %s was still running at startup and was failed.", job["id"])
+        logger.warning("Job %s was still running at startup and was interrupted.", job["id"])
 
 
 _next_cleanup = 0.0

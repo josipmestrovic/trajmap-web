@@ -8,8 +8,9 @@ expiry has passed. A running job does not expire. expired is never stored.
 A tombstone keeps the hash of a deleted token, not the token.
 
 list_matrices is the session's finished matrix CSVs, newest first, for the
-analyze page to reuse without a new upload. fail_jobs_left_running marks
-every running job failed when the single worker starts after a restart.
+analyze page to reuse without a new upload. interrupt_jobs_left_running
+marks every running job interrupted when the single worker starts after a
+restart. Queued jobs stay queued.
 """
 
 from __future__ import annotations
@@ -226,11 +227,12 @@ def mark_finished(job_id: str, outputs: list[str], metadata: dict) -> None:
 RESTART_MESSAGE = "The server restarted while this job was running. Please run it again."
 
 
-def fail_jobs_left_running() -> list[dict]:
-    """Fail every job still marked running. Returns id and session_id for each.
+def interrupt_jobs_left_running() -> list[dict]:
+    """Mark every job still listed as running interrupted. Returns id and session_id.
 
-    The worker calls this on start. It is safe only while one worker runs,
-    because a second worker would fail a job the first one is still executing.
+    Queued rows are not touched. The worker calls this on start. It is safe
+    only while one worker runs, because a second worker would interrupt a
+    job the first one is still executing.
     """
     conn = db_module.get_connection()
     try:
@@ -239,9 +241,9 @@ def fail_jobs_left_running() -> list[dict]:
         ).fetchall()
         if rows:
             conn.execute(
-                "UPDATE jobs SET status = 'failed', error_message = ?, finished_at = ? "
+                "UPDATE jobs SET status = ?, error_message = ?, error_code = ?, finished_at = ? "
                 "WHERE status = 'running'",
-                (RESTART_MESSAGE, _now()),
+                (STATUS_INTERRUPTED, RESTART_MESSAGE, None, _now()),
             )
             conn.commit()
     finally:

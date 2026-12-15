@@ -249,14 +249,14 @@ The line under `Run preprocessing` becomes exactly:
 The server stopped while this job was running. Please run it again.
 ```
 
-The results page for that job, if you have it open, reloads once. `Status:` becomes `failed`. The same sentence is on the page. The sentence `Job is queued or running — this page will update automatically.` is gone, and the page does not keep asking for an update.
+The results page for that job, if you have it open, reloads once. `Status:` becomes `interrupted`. The same sentence is on the page. The sentence `Job is queued or running — this page will update automatically.` is gone, and the page does not keep asking for an update.
 
 ```bash
 sudo systemctl start trajmap-worker
 sudo systemctl status trajmap-worker
 ```
 
-`Active: active (running)`. The job stays failed with the stopped sentence. It does not start again by itself.
+`Active: active (running)`. The job stays interrupted with the stopped sentence. It does not start again by itself.
 
 ### 5. Hard kill mid-job
 
@@ -280,7 +280,7 @@ The line under `Run preprocessing` becomes exactly:
 The server restarted while this job was running. Please run it again.
 ```
 
-The results page for that job, if you have it open, reloads once. `Status:` is `failed`, the same sentence is on the page, and the page does not keep asking for an update.
+The results page for that job, if you have it open, reloads once. `Status:` is `interrupted`, the same sentence is on the page, and the page does not keep asking for an update.
 
 ### 6. Reboot
 
@@ -305,4 +305,4 @@ sudo journalctl -u trajmap-worker -n 100
 sudo journalctl -u trajmap-web -n 100
 ```
 
-In steps 1 to 6, neither log should contain `Traceback`. A timeout, a stop, and a kill fail the job with the sentence above.
+In steps 1 to 6, neither log should contain `Traceback`. `timeout` means the job hit its time limit. `interrupted` means the worker stopped or restarted while the job was running. `failed` means the analysis failed, or the child exited with no result. A stop and a kill use the sentences above and store `interrupted`.

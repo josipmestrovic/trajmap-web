@@ -33,7 +33,7 @@ def _point_data_at(monkeypatch, tmp_path):
     return data
 
 
-def test_jobs_left_running_fail_when_the_worker_starts(monkeypatch, tmp_path):
+def test_jobs_left_running_are_interrupted_when_the_worker_starts(monkeypatch, tmp_path):
     data = _point_data_at(monkeypatch, tmp_path)
     from app import db, jobs
     from app.worker import recover_interrupted_jobs
@@ -51,7 +51,8 @@ def test_jobs_left_running_fail_when_the_worker_starts(monkeypatch, tmp_path):
     recover_interrupted_jobs()
 
     failed = jobs.get_job(running)
-    assert failed["status"] == "failed"
+    assert failed["status"] == "interrupted"
+    assert failed["error_code"] is None
     assert failed["error_message"] == (
         "The server restarted while this job was running. Please run it again."
     )
@@ -103,8 +104,12 @@ def test_a_locked_results_folder_does_not_stop_startup(monkeypatch, tmp_path):
     monkeypatch.setattr(worker.shutil, "rmtree", refuse_first)
     monkeypatch.setattr(worker.Path, "unlink", refuse_leftover)
     recover_interrupted_jobs()
-    assert jobs.get_job(first)["status"] == "failed"
-    assert jobs.get_job(second)["status"] == "failed"
+    first_job = jobs.get_job(first)
+    second_job = jobs.get_job(second)
+    assert first_job["status"] == "interrupted"
+    assert first_job["error_code"] is None
+    assert second_job["status"] == "interrupted"
+    assert second_job["error_code"] is None
     assert leftover.is_file()
 
 
@@ -191,7 +196,8 @@ def test_a_slow_job_is_stopped_and_the_next_job_runs(monkeypatch, tmp_path):
     execute_job(slow_job, runner=worker_targets.sleep_past_timeout, timeout_seconds=15)
 
     failed = jobs.get_job(slow)
-    assert failed["status"] == "failed"
+    assert failed["status"] == "timeout"
+    assert failed["error_code"] is None
     assert failed["error_message"] == "The job took longer than 1 minute and was stopped."
     assert seen["partial"]
     assert not partial.exists()
@@ -231,6 +237,7 @@ def test_a_child_that_exits_hard_uses_the_crash_message(monkeypatch, tmp_path):
     execute_job(job, runner=_worker_targets().exit_hard, timeout_seconds=30)
     failed = jobs.get_job(job_id)
     assert failed["status"] == "failed"
+    assert failed["error_code"] == "crash"
     assert failed["error_message"] == CRASH_MESSAGE
     assert not partial.exists()
     assert _failed_log(data, session_id)["status"] == "failed"
@@ -273,7 +280,7 @@ def test_a_status_write_error_still_deletes_the_partial_folder(monkeypatch, tmp_
     def broken_status(*_args, **_kwargs):
         raise OSError("database locked")
 
-    monkeypatch.setattr(jobs, "mark_failed", broken_status)
+    monkeypatch.setattr(jobs, "mark_ended", broken_status)
     with pytest.raises(OSError, match="database locked"):
         _finish_failed(job, "The job took longer than 1 minute and was stopped.")
     assert not folder.exists()
@@ -298,6 +305,24 @@ def test_a_locked_folder_on_timeout_keeps_the_timeout_message(monkeypatch, tmp_p
     message = "The job took longer than 1 minute and was stopped."
     _fail_and_clean(job, message, result_file)
     assert jobs.get_job(job_id)["error_message"] == message
+
+
+def test_fail_and_clean_records_a_timeout(monkeypatch, tmp_path):
+    data = _point_data_at(monkeypatch, tmp_path)
+    from app import db, jobs
+    from app.worker import _fail_and_clean
+
+    db.init_db()
+    session_id = "session-one"
+    job_id, job = _claimed_job(session_id)
+    result_file = data / "job-results" / f"{job_id}.json"
+    message = "The job took longer than 1 minute and was stopped."
+    _fail_and_clean(job, message, result_file, status=jobs.STATUS_TIMEOUT)
+    stored = jobs.get_job(job_id)
+    assert stored["status"] == "timeout"
+    assert stored["error_code"] is None
+    assert stored["error_message"] == message
+    assert _failed_log(data, session_id)["status"] == "timeout"
 
 
 def test_a_locked_partial_folder_does_not_replace_the_message(monkeypatch, tmp_path):
@@ -452,6 +477,23 @@ def test_fail_and_clean_removes_the_temporary_result_file(monkeypatch, tmp_path)
     assert jobs.get_job(job_id)["status"] == "failed"
 
 
+def test_fail_and_clean_records_an_interrupt(monkeypatch, tmp_path):
+    data = _point_data_at(monkeypatch, tmp_path)
+    from app import db, jobs
+    from app.worker import STOP_MESSAGE, _fail_and_clean
+
+    db.init_db()
+    session_id = "session-one"
+    job_id, job = _claimed_job(session_id)
+    result_file = data / "job-results" / f"{job_id}.json"
+    _fail_and_clean(job, STOP_MESSAGE, result_file, status=jobs.STATUS_INTERRUPTED)
+    stored = jobs.get_job(job_id)
+    assert stored["status"] == "interrupted"
+    assert stored["error_code"] is None
+    assert stored["error_message"] == STOP_MESSAGE
+    assert _failed_log(data, session_id)["status"] == "interrupted"
+
+
 def test_keyboard_interrupt_stops_the_child(monkeypatch, tmp_path):
     data = _point_data_at(monkeypatch, tmp_path)
     import multiprocessing
@@ -480,7 +522,8 @@ def test_keyboard_interrupt_stops_the_child(monkeypatch, tmp_path):
             execute_job(job, runner=_worker_targets().sleep_past_timeout, timeout_seconds=30)
         assert multiprocessing.active_children() == []
         failed = jobs.get_job(job_id)
-        assert failed["status"] == "failed"
+        assert failed["status"] == "interrupted"
+        assert failed["error_code"] is None
         assert failed["error_message"] == STOP_MESSAGE
         assert not partial.exists()
     finally:
@@ -548,7 +591,7 @@ def test_a_finished_result_is_kept_when_stop_is_requested(monkeypatch, tmp_path)
         reset_stop()
 
 
-def test_sigterm_to_the_child_fails_as_a_shutdown(monkeypatch, tmp_path):
+def test_sigterm_to_the_child_is_interrupted(monkeypatch, tmp_path):
     data = _point_data_at(monkeypatch, tmp_path)
     import multiprocessing
     import signal
@@ -579,7 +622,8 @@ def test_sigterm_to_the_child_fails_as_a_shutdown(monkeypatch, tmp_path):
         execute_job(job, runner=_worker_targets().sleep_past_timeout, timeout_seconds=30)
         assert multiprocessing.active_children() == []
         failed = jobs.get_job(job_id)
-        assert failed["status"] == "failed"
+        assert failed["status"] == "interrupted"
+        assert failed["error_code"] is None
         assert failed["error_message"] == STOP_MESSAGE
         assert not partial.exists()
         assert jobs.get_job(waiting)["status"] == "queued"
@@ -590,7 +634,7 @@ def test_sigterm_to_the_child_fails_as_a_shutdown(monkeypatch, tmp_path):
         reset_stop()
 
 
-def test_shutdown_fails_the_current_job_and_leaves_the_queue(monkeypatch, tmp_path):
+def test_shutdown_interrupts_the_current_job_and_leaves_the_queue(monkeypatch, tmp_path):
     data = _point_data_at(monkeypatch, tmp_path)
     import multiprocessing
     import threading
@@ -618,7 +662,8 @@ def test_shutdown_fails_the_current_job_and_leaves_the_queue(monkeypatch, tmp_pa
         execute_job(job, runner=_worker_targets().sleep_past_timeout, timeout_seconds=30)
         assert multiprocessing.active_children() == []
         failed = jobs.get_job(job_id)
-        assert failed["status"] == "failed"
+        assert failed["status"] == "interrupted"
+        assert failed["error_code"] is None
         assert failed["error_message"] == STOP_MESSAGE
         assert not partial.exists()
         assert jobs.get_job(waiting)["status"] == "queued"
