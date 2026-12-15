@@ -45,7 +45,8 @@
 {% if view is defined and (view.status == "queued" or view.status == "running") %}
 <script>
 const token = {{ token | tojson }};
-const statusValue = document.getElementById("status-value");
+const renderedStatus = {{ view.status | tojson }};
+const renderedAhead = {{ view.jobs_ahead | tojson }};
 const elapsed = document.getElementById("elapsed");
 function elapsedClock(startedAt) {
     const started = new Date(startedAt);
@@ -71,11 +72,12 @@ async function poll() {
             return;
         }
         const data = await res.json();
-        if (data.status === "expired" || (data.status !== "queued" && data.status !== "running")) {
+        const statusChanged = data.status === "expired" || data.status !== renderedStatus;
+        const queueMoved = renderedStatus === "queued" && data.jobs_ahead !== renderedAhead;
+        if (statusChanged || queueMoved) {
             window.location.reload();
             return;
         }
-        if (statusValue) statusValue.textContent = data.status;
         if (elapsed) {
             const clock = elapsedClock(data.started_at);
             if (clock) elapsed.textContent = "Running for " + clock;
@@ -85,9 +87,7 @@ async function poll() {
         setTimeout(poll, 2000);
     }
 }
-if (statusValue && (statusValue.textContent.trim() === "queued" || statusValue.textContent.trim() === "running")) {
-    setTimeout(poll, 2000);
-}
+setTimeout(poll, 2000);
 </script>
 {% endif %}
 {% endblock %}

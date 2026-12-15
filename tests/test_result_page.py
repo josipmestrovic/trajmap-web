@@ -266,18 +266,23 @@ def test_a_queued_result_page_polls_the_token_status():
     import json
 
     from app import create_app, jobs
+    from app.result_view import build_result
 
     _ready()
     app = create_app()
     session_id = "cd" * 16
     queued_id = jobs.create_job(session_id, "matrix2map", {})
     queued_token = jobs.get_job(queued_id)["token"]
+    view = build_result(queued_token)
     finished_id = jobs.create_job(session_id, "matrix2map", {})
     jobs.mark_finished(finished_id, [], {})
     client = app.test_client()
     queued = client.get("/result/" + queued_token).get_data(as_text=True)
-    assert '"/api/jobs/"' in queued
-    assert json.dumps(queued_token) in queued
-    assert "2000" in queued
+    script = queued.split("<script>", 1)[1].split("</script>", 1)[0]
+    assert '"/api/jobs/"' in script
+    assert json.dumps(queued_token) in script
+    assert "const renderedStatus = " + json.dumps(view["status"]) in script
+    assert "const renderedAhead = " + json.dumps(view["jobs_ahead"]) in script
+    assert "2000" in script
     finished = client.get("/result/" + jobs.get_job(finished_id)["token"]).get_data(as_text=True)
     assert '"/api/jobs/"' not in finished
