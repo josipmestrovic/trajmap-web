@@ -161,3 +161,35 @@ def test_unknown_malformed_and_foreign_hex_share_one_not_found_body():
     assert foreign.status_code == 404
     assert unknown.get_data() == junk.get_data() == foreign.get_data()
     assert unknown.get_json() == {"error": "Job not found."}
+
+
+def test_creating_a_job_returns_its_token():
+    from app import create_app
+
+    _ready()
+    client = create_app().test_client()
+    client.get("/")
+    response = client.post("/api/jobs", json={"function": "matrix2map", "params": {}})
+    assert response.status_code == 200
+    body = response.get_json()
+    assert body["status"] == "queued"
+    assert len(body["job_id"]) == 32
+    assert jobs.is_token(body["token"])
+    assert jobs.get_job_by_token(body["token"])["id"] == body["job_id"]
+
+
+def test_sample_returns_its_token():
+    from app import create_app
+
+    _ready()
+    client = create_app().test_client()
+    client.get("/")
+    response = client.post("/api/sample")
+    assert response.status_code == 200
+    body = response.get_json()
+    assert set(body) == {"job_id", "token"}
+    assert len(body["job_id"]) == 32
+    assert jobs.is_token(body["token"])
+    found = jobs.get_job_by_token(body["token"])
+    assert found["id"] == body["job_id"]
+    assert found["function"] == "matrix2map"

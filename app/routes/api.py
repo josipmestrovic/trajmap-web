@@ -67,7 +67,8 @@ def create_job():
         return jsonify({"error": "params must be an object."}), 400
 
     job_id = jobs.create_job(session_id, function, params)
-    return jsonify({"job_id": job_id, "status": "queued"})
+    token = jobs.get_job(job_id)["token"]
+    return jsonify({"job_id": job_id, "status": "queued", "token": token})
 
 
 def _job_not_found():
@@ -122,7 +123,8 @@ def load_sample():
         "csv_path": f"uploads/{dest_name}",
         "title": "Sample data",
     })
-    return jsonify({"job_id": job_id})
+    token = jobs.get_job(job_id)["token"]
+    return jsonify({"job_id": job_id, "token": token})
 
 
 @api_bp.route("/results/files/<session_id>/<job_id>/<path:filename>")
