@@ -273,7 +273,7 @@ def test_a_status_write_error_still_deletes_the_partial_folder(monkeypatch, tmp_
     def broken_status(*_args, **_kwargs):
         raise OSError("database locked")
 
-    monkeypatch.setattr(jobs, "mark_failed", broken_status)
+    monkeypatch.setattr(jobs, "mark_ended", broken_status)
     with pytest.raises(OSError, match="database locked"):
         _finish_failed(job, "The job took longer than 1 minute and was stopped.")
     assert not folder.exists()

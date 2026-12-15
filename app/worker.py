@@ -241,18 +241,26 @@ def _delete_partial(job: dict, result_file: Path | None = None) -> None:
             logger.exception("Could not delete %s.", path)
 
 
-def _record_failure(job: dict, message: str, result_file: Path | None = None) -> None:
+def _record_failure(
+    job: dict,
+    message: str,
+    result_file: Path | None = None,
+    *,
+    status: str = jobs.STATUS_FAILED,
+    error_code: str | None = None,
+) -> None:
     """Save the message first. Deleting partial files still runs if that write fails.
 
     A log error is recorded and does not replace the message. A database error
-    from mark_failed still deletes the folder, then the error propagates.
+    from mark_ended still deletes the folder, then the error propagates.
+    status defaults to failed, so callers that do not pass one keep today's row.
     """
     try:
-        jobs.mark_failed(job["id"], message)
+        jobs.mark_ended(job["id"], status, message, error_code)
         try:
             sessions.append_log(job["session_id"], {
                 "job_id": job["id"], "function": job["function"], "params": job["params"],
-                "status": "failed", "error": message,
+                "status": status, "error": message,
             })
         except Exception:
             logger.exception("Could not write the session log for job %s.", job["id"])
@@ -260,12 +268,18 @@ def _record_failure(job: dict, message: str, result_file: Path | None = None) ->
         _delete_partial(job, result_file)
 
 
-def _finish_failed(job: dict, message: str) -> None:
+def _finish_failed(
+    job: dict,
+    message: str,
+    *,
+    status: str = jobs.STATUS_FAILED,
+    error_code: str | None = None,
+) -> None:
     """Record the failure, then drop partial files.
 
     A log error or a delete error does not replace the message already stored.
     """
-    _record_failure(job, message)
+    _record_failure(job, message, status=status, error_code=error_code)
 
 
 def timeout_message(seconds: float) -> str:
@@ -309,14 +323,21 @@ def _wait_for_child(proc, timeout_seconds: float | None) -> str:
     return "finished"
 
 
-def _fail_and_clean(job: dict, message: str, result_file: Path) -> None:
+def _fail_and_clean(
+    job: dict,
+    message: str,
+    result_file: Path,
+    *,
+    status: str = jobs.STATUS_FAILED,
+    error_code: str | None = None,
+) -> None:
     """Save the timeout or stop message, then drop partial files and the result file.
 
     The child writes <job_id>.json.tmp before renaming it. A stop can leave
     that temporary file behind. A delete error does not replace the message.
     """
-    _record_failure(job, message, result_file)
-    logger.warning("Job %s failed: %s", job["id"], message)
+    _record_failure(job, message, result_file, status=status, error_code=error_code)
+    logger.warning("Job %s %s: %s", job["id"], status, message)
 
 
 def execute_job(job: dict, *, runner=None, timeout_seconds: float | None = None) -> None:
