@@ -74,4 +74,4 @@ def result_page(token: str):
         return page, 404
     if view.get("status") == "expired":
         return render_template("result.html", expired=True, message=_EXPIRED)
-    return render_template("result.html", view=view, when=_utc_label)
+    return render_template("result.html", view=view, when=_utc_label, token=token)

@@ -41,3 +41,53 @@
 <p>Expires: <time datetime="{{ view.expires_at }}">{{ when(view.expires_at) }}</time></p>
 {% endif %}
 {% endblock %}
+{% block scripts %}
+{% if view is defined and (view.status == "queued" or view.status == "running") %}
+<script>
+const token = {{ token | tojson }};
+const statusValue = document.getElementById("status-value");
+const elapsed = document.getElementById("elapsed");
+function elapsedClock(startedAt) {
+    const started = new Date(startedAt);
+    if (!startedAt || Number.isNaN(started.getTime())) return "";
+    const seconds = Math.max(0, Math.floor((Date.now() - started.getTime()) / 1000));
+    const minutes = Math.floor(seconds / 60);
+    const rest = String(seconds % 60).padStart(2, "0");
+    return minutes + ":" + rest;
+}
+if (elapsed && elapsed.dataset.started) {
+    const clock = elapsedClock(elapsed.dataset.started);
+    if (clock) elapsed.textContent = "Running for " + clock;
+}
+async function poll() {
+    try {
+        const res = await fetch("/api/jobs/" + token);
+        if (res.status === 404) {
+            window.location.reload();
+            return;
+        }
+        if (!res.ok) {
+            setTimeout(poll, 2000);
+            return;
+        }
+        const data = await res.json();
+        if (data.status === "expired" || (data.status !== "queued" && data.status !== "running")) {
+            window.location.reload();
+            return;
+        }
+        if (statusValue) statusValue.textContent = data.status;
+        if (elapsed) {
+            const clock = elapsedClock(data.started_at);
+            if (clock) elapsed.textContent = "Running for " + clock;
+        }
+        setTimeout(poll, 2000);
+    } catch (error) {
+        setTimeout(poll, 2000);
+    }
+}
+if (statusValue && (statusValue.textContent.trim() === "queued" || statusValue.textContent.trim() === "running")) {
+    setTimeout(poll, 2000);
+}
+</script>
+{% endif %}
+{% endblock %}

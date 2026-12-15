@@ -260,3 +260,24 @@ def test_a_finished_result_lists_files_without_links_or_an_image(tmp_path):
         assert "https://" not in text
         assert "hidden" not in text
         assert str(tmp_path) not in text
+
+
+def test_a_queued_result_page_polls_the_token_status():
+    import json
+
+    from app import create_app, jobs
+
+    _ready()
+    app = create_app()
+    session_id = "cd" * 16
+    queued_id = jobs.create_job(session_id, "matrix2map", {})
+    queued_token = jobs.get_job(queued_id)["token"]
+    finished_id = jobs.create_job(session_id, "matrix2map", {})
+    jobs.mark_finished(finished_id, [], {})
+    client = app.test_client()
+    queued = client.get("/result/" + queued_token).get_data(as_text=True)
+    assert '"/api/jobs/"' in queued
+    assert json.dumps(queued_token) in queued
+    assert "2000" in queued
+    finished = client.get("/result/" + jobs.get_job(finished_id)["token"]).get_data(as_text=True)
+    assert '"/api/jobs/"' not in finished
