@@ -108,7 +108,7 @@ sudo systemctl status trajmap-worker.service
 sudo journalctl -u trajmap-web.service -u trajmap-worker.service -f
 ```
 
-The page is `http://<this-machine>:8000` when you keep the bind address in `gunicorn.conf.py`. Port 8000 is the example. It is not 80 and not 443.
+The page is `http://<this-machine>:8000` when you keep the bind address in `gunicorn.conf.py`. Port 8000 is the example. It is not 80 and not 443. Gunicorn stays at one process because failed token lookups are counted in that process's memory. Do not raise `workers` in `gunicorn.conf.py` until that counter moves to SQLite or nginx. There is no proxy, so the client address is the connecting address. When nginx is added, set `ProxyFix(x_for=1)` before trusting `X-Forwarded-For`. `TRAJMAP_LOOKUP_FAILURE_MAX` (default 20) and `TRAJMAP_LOOKUP_WINDOW_SECONDS` (default 600) are placeholders in the env file.
 
 Press Ctrl+C to leave the log. The services keep running.
 

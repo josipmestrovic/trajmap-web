@@ -90,6 +90,7 @@ def is_token_request() -> bool:
     32-hex session job. An unmatched URL has no view args, and that is
     not a token request.
 
+    The lookup limit counts a request exactly when this function is true.
     Later token routes add their endpoints here. This function is the
     only check, and it reads the route, not a flag set by the view.
     """

@@ -98,6 +98,13 @@ PREPROCESS_TIMEOUT_SECONDS = env_int("TRAJMAP_PREPROCESS_TIMEOUT", 2 * 60 * 60, 
 JOB_KILL_GRACE_SECONDS = env_int("TRAJMAP_JOB_KILL_GRACE_SECONDS", 5, minimum=0)  # seconds after terminate before kill
 CLEANUP_INTERVAL_MINUTES = env_int("TRAJMAP_CLEANUP_INTERVAL_MINUTES", 60, minimum=1)  # how often the worker deletes idle sessions
 
+# Placeholder until the client gives a value. Not shown by GET /api/limits.
+# A token lookup from one address is refused after this many 404s.
+LOOKUP_FAILURE_MAX = env_int("TRAJMAP_LOOKUP_FAILURE_MAX", 20, minimum=1)
+# Placeholder until the client gives a value. Not shown by GET /api/limits.
+# Seconds that those 404s stay counted.
+LOOKUP_WINDOW_SECONDS = env_int("TRAJMAP_LOOKUP_WINDOW_SECONDS", 600, minimum=1)
+
 WORKER_POLL_INTERVAL_SECONDS = 2
 
 # Colormap codes TM_CORE.matrix2map accepts: 0 magma, 1 seismic,

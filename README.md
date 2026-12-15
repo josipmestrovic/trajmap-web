@@ -58,6 +58,8 @@ One Linux machine, plain HTTP, no domain yet: [deploy/README.md](deploy/README.m
 
 `GET /api/results/<token>/<name>` downloads one output of a finished job. The name has to be one of that job's files. An unknown token, junk, an expired or deleted job, a job that is not finished, a name that is not an output, and a malformed path are the same JSON 404 as a missing job. An expired job is still 200 on the page and on `GET /api/jobs/<token>`. The download sets no cookie. It sends `X-Robots-Tag: noindex, nofollow`, `Referrer-Policy: no-referrer`, `Cache-Control: no-store`, and `X-Content-Type-Options: nosniff`. The type is fixed: `image/png`, `text/csv`, or `chemical/x-pdb`.
 
+A token lookup is that page, that download, and `GET /api/jobs/<token>`. Twenty failed lookups from one address in 600 seconds (`TRAJMAP_LOOKUP_FAILURE_MAX` and `TRAJMAP_LOOKUP_WINDOW_SECONDS`, both placeholders) get `429` and `Retry-After`, including a later request for a real token. A successful lookup is not counted. A request from another site is counted too: the server cannot tell it from a script that sets `Sec-Fetch-Site`, and on plain HTTP the browser does not send that header. The 32-hex job route is not a lookup. The counter is in the memory of the one web process.
+
 `GET /api/limits` reports the current limits as JSON. `TRAJMAP_MAX_FILE_MIB`, `TRAJMAP_MAX_JOB_INPUT_MIB`, and `TRAJMAP_MAX_FILES_PER_JOB` are placeholders shown there and enforced from PR 8. `TRAJMAP_MAX_AVERAGE_MATRICES` is a placeholder shown there and enforced from PR 7. The analyze page still uses its own cap of eight until then. `MAX_CONTENT_LENGTH` stays 5 GB.
 
 ## Tests
