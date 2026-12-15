@@ -26,12 +26,19 @@
 <p id="elapsed" data-started="{{ view.started_at or '' }}"></p>
 <p>Maximum run time: {{ view.max_runtime_minutes }} minutes.</p>
 {% elif view.status == "finished" %}
-{# 3c adds the download link and the map image. #}
 <p>Source: {{ view.params.source }}</p>
 <p>Finished: <time datetime="{{ view.finished_at }}">{{ when(view.finished_at) }}</time></p>
 <ul>
 {% for item in view.outputs %}
-<li>{{ item.label }} ({{ item.size_bytes }} bytes)</li>
+<li>
+{% if item.id == "map.png" %}
+<img src="{{ url_for('api.download_by_token', rest=token ~ '/' ~ item.id) }}" class="result-image" alt="Trajectory map">
+{% elif item.id == "graph.png" %}
+<img src="{{ url_for('api.download_by_token', rest=token ~ '/' ~ item.id) }}" class="result-image" alt="Shift graph">
+{% endif %}
+<a href="{{ url_for('api.download_by_token', rest=token ~ '/' ~ item.id) }}">{% if item.id == "traj2pdb_output.pdb" %}Aligned trajectory (PDB){% else %}{{ item.label }}{% endif %}</a>
+({{ item.size_bytes }} bytes)
+</li>
 {% endfor %}
 </ul>
 {% else %}
