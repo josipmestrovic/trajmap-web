@@ -1,7 +1,8 @@
-"""The only view of a job that may leave the server.
+"""What a token request may show or send.
 
-build_result is what a token request is allowed to show. It never includes
-a session id, a filesystem path, or the stored metadata dict.
+build_result is the public job. It never includes a session id, a filesystem
+path, or the stored metadata dict. output_file is the one finished file a
+download may send. It does not create directories.
 """
 
 from __future__ import annotations
