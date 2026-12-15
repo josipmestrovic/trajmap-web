@@ -221,7 +221,7 @@ def _record_result(job: dict, payload: dict | None, exit_code: int | None) -> No
         _finish_failed(job, UNEXPECTED_MESSAGE)
         return
     logger.error("Job %s exited with code %s and no result.", job_id, exit_code)
-    _finish_failed(job, CRASH_MESSAGE)
+    _finish_failed(job, CRASH_MESSAGE, error_code="crash")
 
 
 def _delete_partial(job: dict, result_file: Path | None = None) -> None:

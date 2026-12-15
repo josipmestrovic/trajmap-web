@@ -237,6 +237,7 @@ def test_a_child_that_exits_hard_uses_the_crash_message(monkeypatch, tmp_path):
     execute_job(job, runner=_worker_targets().exit_hard, timeout_seconds=30)
     failed = jobs.get_job(job_id)
     assert failed["status"] == "failed"
+    assert failed["error_code"] == "crash"
     assert failed["error_message"] == CRASH_MESSAGE
     assert not partial.exists()
     assert _failed_log(data, session_id)["status"] == "failed"
