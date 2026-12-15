@@ -226,11 +226,12 @@ def mark_finished(job_id: str, outputs: list[str], metadata: dict) -> None:
 RESTART_MESSAGE = "The server restarted while this job was running. Please run it again."
 
 
-def fail_jobs_left_running() -> list[dict]:
-    """Fail every job still marked running. Returns id and session_id for each.
+def interrupt_jobs_left_running() -> list[dict]:
+    """Mark every job still listed as running interrupted. Returns id and session_id.
 
-    The worker calls this on start. It is safe only while one worker runs,
-    because a second worker would fail a job the first one is still executing.
+    Queued rows are not touched. The worker calls this on start. It is safe
+    only while one worker runs, because a second worker would interrupt a
+    job the first one is still executing.
     """
     conn = db_module.get_connection()
     try:
@@ -239,9 +240,9 @@ def fail_jobs_left_running() -> list[dict]:
         ).fetchall()
         if rows:
             conn.execute(
-                "UPDATE jobs SET status = 'failed', error_message = ?, finished_at = ? "
+                "UPDATE jobs SET status = ?, error_message = ?, error_code = ?, finished_at = ? "
                 "WHERE status = 'running'",
-                (RESTART_MESSAGE, _now()),
+                (STATUS_INTERRUPTED, RESTART_MESSAGE, None, _now()),
             )
             conn.commit()
     finally:

@@ -387,13 +387,13 @@ def execute_job(job: dict, *, runner=None, timeout_seconds: float | None = None)
 
 
 def abandon_current_job(proc, job: dict, result_file: Path) -> None:
-    """Stop the child and fail the job. Shutdown and Ctrl+C use this.
+    """Stop the child and mark the job interrupted. Shutdown and Ctrl+C use this.
 
     The worker does not queue the job again.
     """
     if proc.is_alive():
         _stop_child(proc)
-    _fail_and_clean(job, STOP_MESSAGE, result_file)
+    _fail_and_clean(job, STOP_MESSAGE, result_file, status=jobs.STATUS_INTERRUPTED)
 
 
 def process_one(job: dict) -> None:
@@ -406,20 +406,21 @@ def _partial_results_dir(session_id: str, job_id: str) -> Path:
 
 
 def recover_interrupted_jobs() -> None:
-    """Fail jobs left running by a dead worker and delete their partial files.
+    """Mark jobs left running by a dead worker interrupted and delete their partial files.
 
-    One locked directory or result file is logged and skipped. The other jobs
-    are still failed, and this function returns.
+    Queued jobs stay queued and run later. One locked directory or result
+    file is logged and skipped. The other jobs are still interrupted, and
+    this function returns.
     """
     clear_leftover_job_results()
-    for job in jobs.fail_jobs_left_running():
+    for job in jobs.interrupt_jobs_left_running():
         folder = _partial_results_dir(job["session_id"], job["id"])
         if folder.is_dir():
             try:
                 shutil.rmtree(folder)
             except OSError:
                 logger.exception("Could not delete partial results for job %s.", job["id"])
-        logger.warning("Job %s was still running at startup and was failed.", job["id"])
+        logger.warning("Job %s was still running at startup and was interrupted.", job["id"])
 
 
 _next_cleanup = 0.0
