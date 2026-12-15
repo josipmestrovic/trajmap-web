@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Result — TrajMap{% endblock %}
+{% block head %}
+<meta name="robots" content="noindex, nofollow">
+{% endblock %}
+{% block content %}
+{% if not_found %}
+<p>{{ message }}</p>
+{% elif expired %}
+<p>{{ message }}</p>
+{% else %}
+<p id="status-line">Status: <strong id="status-value">{{ view.status }}</strong></p>
+{% endif %}
+{% endblock %}
