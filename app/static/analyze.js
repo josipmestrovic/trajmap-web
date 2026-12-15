@@ -1,5 +1,7 @@
 // /analyze page: upload a file or pick a finished matrix from the result menus,
-// create a job, wait, then chain the next step. Average is its own section
+// create a job, wait, then chain the next step. The browser polls
+// /api/jobs/<token> and opens /result/<token>. An input path
+// results/<job id>/<file> still uses the job id. Average is its own section
 // and can take up to eight matrices. Difference is a later section and always
 // uses exactly two, A minus B. While a job runs, the status line shows the
 // elapsed time. Any status other than finished shows error_message, or a

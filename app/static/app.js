@@ -12,8 +12,8 @@ async function uploadFile(inputElement) {
     return data.path;
 }
 
-// createJob returns {job_id, status, token}. Pages follow the token.
-// job_id is only for a results/<job_id>/<file> input path.
+// createJob returns {job_id, status, token}. The browser opens /result/<token>.
+// job_id is only for an input path results/<job id>/<file>.
 
 async function createJob(functionName, params) {
     const res = await fetch("/api/jobs", {
