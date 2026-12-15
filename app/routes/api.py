@@ -80,12 +80,14 @@ def _job_not_found():
     return jsonify({"error": "Job not found."}), 404
 
 
-@api_bp.route("/jobs/<job_id>", methods=["GET"])
+@api_bp.route("/jobs/<job_id>", methods=["GET"], strict_slashes=False)
 def job_status(job_id: str):
     """A 32-hex id stays session-bound. A token is the public view.
 
     The token response sets no session cookie. It sends X-Robots-Tag,
     Referrer-Policy, and Cache-Control. The 32-hex response does not.
+    A trailing slash is this same view. It is not a separate response,
+    so it cannot set a cookie on its own.
     """
     if jobs.is_token(job_id):
         body = build_result(job_id)

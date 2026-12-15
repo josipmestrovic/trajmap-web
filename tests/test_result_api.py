@@ -331,3 +331,45 @@ def test_token_responses_carry_the_privacy_headers():
     denied = foreign.get(f"/api/jobs/{job_id}")
     assert denied.status_code == 404
     assert denied.headers.get("X-Robots-Tag") is None
+
+
+def test_a_trailing_slash_on_a_token_url_sets_no_cookie():
+    import os
+
+    from app import create_app
+
+    _ready()
+    app = create_app()
+    job_id = jobs.create_job(_SESSION, "matrix2map", {})
+    token = jobs.get_job(job_id)["token"]
+    warmed = app.test_client()
+    warmed.get("/")
+    with warmed.session_transaction() as flask_session:
+        session_id = flask_session["sid"]
+    folder = config.SESSIONS_DIR / session_id
+    folder.mkdir()
+    marker = folder / ".last_seen"
+    marker.write_text("old", encoding="utf-8")
+    previous = marker.stat().st_mtime - 3600
+    os.utime(marker, (previous, previous))
+    stamped = marker.stat().st_mtime
+    fresh = app.test_client()
+    cases = (
+        (f"/api/jobs/{token}/", 200),
+        ("/api/jobs/" + ("A" * 43) + "/", 404),
+        ("/api/jobs/abc/", 404),
+    )
+    for client in (fresh, warmed):
+        for path, status in cases:
+            response = client.get(path, follow_redirects=False)
+            assert response.status_code == status
+            assert response.headers.getlist("Set-Cookie") == []
+            assert response.headers["X-Robots-Tag"] == "noindex, nofollow"
+            assert response.headers["Referrer-Policy"] == "no-referrer"
+            assert response.headers["Cache-Control"] == "no-store"
+            assert marker.stat().st_mtime == stamped
+    hex_response = warmed.get("/api/jobs/" + ("ab" * 16) + "/", follow_redirects=False)
+    assert hex_response.status_code == 404
+    assert hex_response.get_json() == {"error": "Job not found."}
+    assert hex_response.headers.getlist("Set-Cookie")
+    assert hex_response.headers.get("X-Robots-Tag") is None
