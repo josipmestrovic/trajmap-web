@@ -54,6 +54,8 @@ One Linux machine, plain HTTP, no domain yet: [deploy/README.md](deploy/README.m
 
 `GET /api/jobs/<token>` needs no session. It returns the public job as JSON: status, times, a file-name summary, and, for a finished job, the output file names and sizes. An expired or tombstoned token is 200 with status `expired` and no files. An unknown or malformed token is the same 404 as a missing job. The response does not set a session cookie, even when the browser already has one. It sends `X-Robots-Tag: noindex, nofollow`, `Referrer-Policy: no-referrer`, and `Cache-Control: no-store` on success, on an expired job, and on that 404. The 32-character job id route is still session-bound.
 
+`/result/<token>` is the same public job as a page. It shows queued, running, finished, and the failure states, the expiry sentence, and one HTML 404 for a bad or unknown link, including a trailing slash and an extra path segment. It sets no cookie and sends the same three headers. A queued or running page reloads itself. There are no download links and no map image until a later change. Static files do not set or refresh the session cookie.
+
 `GET /api/limits` reports the current limits as JSON. `TRAJMAP_MAX_FILE_MIB`, `TRAJMAP_MAX_JOB_INPUT_MIB`, and `TRAJMAP_MAX_FILES_PER_JOB` are placeholders shown there and enforced from PR 8. `TRAJMAP_MAX_AVERAGE_MATRICES` is a placeholder shown there and enforced from PR 7. The analyze page still uses its own cap of eight until then. `MAX_CONTENT_LENGTH` stays 5 GB.
 
 ## Tests

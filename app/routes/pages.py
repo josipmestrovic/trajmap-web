@@ -1,4 +1,9 @@
-"""Server-rendered pages (Jinja). No frontend build step."""
+"""Server-rendered pages (Jinja). No frontend build step.
+
+/result/<token> is the public result page. It does not look up a session.
+A miss and an extra path segment share one HTML 404. An expired job shows
+only the expiry sentence. Download links wait for a later change.
+"""
 
 from __future__ import annotations
 
