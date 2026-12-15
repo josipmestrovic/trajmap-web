@@ -58,4 +58,13 @@ def create_app(*, debug: bool = False) -> Flask:
         flask_session.modified = True
         touch_last_seen(session_id)
 
+    @app.after_request
+    def _token_privacy(response):
+        if not is_token_request():
+            return response
+        response.headers["X-Robots-Tag"] = "noindex, nofollow"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
     return app

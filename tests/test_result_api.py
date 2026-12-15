@@ -301,3 +301,33 @@ def test_a_token_request_does_not_create_or_touch_last_seen():
     stamped = marker.stat().st_mtime
     client.get("/api/jobs/" + token)
     assert marker.stat().st_mtime == stamped
+
+
+def test_token_responses_carry_the_privacy_headers():
+    from app import create_app
+
+    _ready()
+    app = create_app()
+    client = app.test_client()
+    misses = []
+    for path, status in _token_paths():
+        response = client.get(path)
+        assert response.status_code == status
+        assert response.headers["X-Robots-Tag"] == "noindex, nofollow"
+        assert response.headers["Referrer-Policy"] == "no-referrer"
+        assert response.headers["Cache-Control"] == "no-store"
+        assert response.headers.getlist("Set-Cookie") == []
+        if status == 404:
+            misses.append(response.get_data())
+    assert misses[0] == misses[1]
+    assert client.get("/").headers.get("X-Robots-Tag") is None
+    owner = app.test_client()
+    owner.get("/")
+    with owner.session_transaction() as flask_session:
+        session_id = flask_session["sid"]
+    job_id = jobs.create_job(session_id, "matrix2map", {})
+    foreign = app.test_client()
+    foreign.get("/")
+    denied = foreign.get(f"/api/jobs/{job_id}")
+    assert denied.status_code == 404
+    assert denied.headers.get("X-Robots-Tag") is None
