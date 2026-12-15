@@ -78,6 +78,26 @@ def is_hex_id(value: str) -> bool:
     return isinstance(value, str) and _HEX_ID.fullmatch(value) is not None
 
 
+def is_token_request() -> bool:
+    """True for the public job route when the id is not a 32-hex session job.
+
+    A 43-character token, an unknown token, and junk such as "abc" are all
+    token requests. A 32-hex id stays the session-bound branch. An unmatched
+    URL has no view args, and that is not a token request.
+
+    Later token pages and downloads add their endpoints here. This function
+    is the only check, and it reads the route, not a flag set by the view.
+    """
+    from flask import request
+
+    if request.endpoint != "api.job_status":
+        return False
+    view_args = request.view_args
+    if not view_args or "job_id" not in view_args:
+        return False
+    return not is_hex_id(view_args["job_id"])
+
+
 def existing_job_results_dir(session_id: str, job_id: str) -> Path | None:
     """Result folder for one job, or None. Does not create directories."""
     if not is_hex_id(session_id) or not is_hex_id(job_id):

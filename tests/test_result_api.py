@@ -2,7 +2,10 @@
 
 import json
 
-from app import config, db, jobs
+from flask import request
+from werkzeug.routing import Rule
+
+from app import config, db, jobs, sessions
 from app.result_view import build_result
 
 _SESSION = "ab" * 16
@@ -193,3 +196,32 @@ def test_sample_returns_its_token():
     found = jobs.get_job_by_token(body["token"])
     assert found["id"] == body["job_id"]
     assert found["function"] == "matrix2map"
+
+
+def test_is_token_request_treats_junk_like_a_token_and_hex_as_a_session():
+    from app import create_app
+
+    _ready()
+    app = create_app()
+    seen = {}
+
+    @app.before_request
+    def record():
+        seen[request.path] = sessions.is_token_request()
+
+    client = app.test_client()
+    client.get("/api/jobs/" + ("A" * 43))
+    client.get("/api/jobs/abc")
+    client.get("/api/jobs/" + ("ab" * 16))
+    client.get("/")
+    assert seen["/api/jobs/" + ("A" * 43)] is True
+    assert seen["/api/jobs/abc"] is True
+    assert seen["/api/jobs/" + ("ab" * 16)] is False
+    assert seen["/"] is False
+
+    with app.test_request_context("/"):
+        request.url_rule = Rule("/api/jobs/<job_id>", endpoint="api.job_status")
+        request.view_args = None
+        assert sessions.is_token_request() is False
+        request.view_args = {}
+        assert sessions.is_token_request() is False
