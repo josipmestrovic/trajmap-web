@@ -12,10 +12,11 @@ from __future__ import annotations
 
 from datetime import timedelta
 
-from flask import Flask, request
+from flask import Flask, Response, request
 from flask import session as flask_session
 
 from . import config, db
+from .ratelimit import SlidingWindow
 from .sessions import (
     TokenBypassSessionInterface,
     get_or_create_session_id,
@@ -50,6 +51,7 @@ def create_app(*, debug: bool = False) -> Flask:
     app.register_blueprint(pages_bp)
     app.register_blueprint(api_bp, url_prefix="/api")
     app.session_interface = TokenBypassSessionInterface()
+    app.extensions["trajmap_lookup_limiter"] = SlidingWindow()
 
     @app.before_request
     def _ensure_session():
@@ -60,6 +62,24 @@ def create_app(*, debug: bool = False) -> Flask:
         flask_session.modified = True
         touch_last_seen(session_id)
 
+    @app.before_request
+    def _block_token_lookups():
+        """Refuse a token lookup from an address that is already over the limit.
+
+        This runs after the session hook and before the view, so a blocked
+        address is not looked up and cannot tell a real token from a miss.
+        """
+        if not is_token_request():
+            return None
+        blocked, _retry_after = app.extensions["trajmap_lookup_limiter"].check(
+            request.remote_addr or "unknown",
+            config.LOOKUP_FAILURE_MAX,
+            config.LOOKUP_WINDOW_SECONDS,
+        )
+        if not blocked:
+            return None
+        return Response("Too many requests.", status=429)
+
     @app.after_request
     def _token_privacy(response):
         if not is_token_request():
@@ -67,6 +87,20 @@ def create_app(*, debug: bool = False) -> Flask:
         response.headers["X-Robots-Tag"] = "noindex, nofollow"
         response.headers["Referrer-Policy"] = "no-referrer"
         response.headers["Cache-Control"] = "no-store"
+        return response
+
+    @app.after_request
+    def _record_lookup_miss(response):
+        """Count a token 404. A 200 and a 429 are not counted.
+
+        Registered after the privacy hook, so Flask runs this first and the
+        status it sees is the one the view or the block hook returned.
+        """
+        if is_token_request() and response.status_code == 404:
+            app.extensions["trajmap_lookup_limiter"].record(
+                request.remote_addr or "unknown",
+                config.LOOKUP_WINDOW_SECONDS,
+            )
         return response
 
     return app

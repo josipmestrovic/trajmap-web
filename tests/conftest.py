@@ -28,3 +28,16 @@ def _keep_tests_off_the_repo_data_directory(monkeypatch, tmp_path):
     monkeypatch.setattr(config, "DATA_DIR", data)
     monkeypatch.setattr(config, "SESSIONS_DIR", data / "sessions")
     monkeypatch.setattr(config, "DB_PATH", data / "trajmap.db")
+
+
+@pytest.fixture(autouse=True)
+def _lookup_limit_stays_out_of_ordinary_tests(monkeypatch):
+    """Keep a shared test address from tripping the lookup limit.
+
+    A fresh client and a warmed client use one app and 127.0.0.1, so their
+    404s add up. Rate-limit tests set LOOKUP_FAILURE_MAX themselves. The
+    default of 20 is proved by reloading config from the environment.
+    """
+    from app import config
+
+    monkeypatch.setattr(config, "LOOKUP_FAILURE_MAX", 1_000_000)

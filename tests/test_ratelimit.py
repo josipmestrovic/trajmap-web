@@ -94,3 +94,145 @@ def test_concurrent_records_keep_every_event():
     for thread in threads:
         thread.join()
     assert len(window._events["a"]) == 80
+
+
+def _limited_app(monkeypatch, max_events=3, window=60):
+    from app import config, create_app
+
+    monkeypatch.setattr(config, "LOOKUP_FAILURE_MAX", max_events)
+    monkeypatch.setattr(config, "LOOKUP_WINDOW_SECONDS", window)
+    app = create_app()
+    now = {"t": 1000.0}
+    limiter = app.extensions.get("trajmap_lookup_limiter")
+    if limiter is not None:
+        limiter.clock = lambda: now["t"]
+    return app, now
+
+
+def _token():
+    from app import jobs
+
+    job_id = jobs.create_job("ab" * 16, "matrix2map", {})
+    return jobs.get_job(job_id)["token"]
+
+
+def test_three_misses_then_the_fourth_lookup_is_blocked(monkeypatch):
+    app, _now = _limited_app(monkeypatch)
+    client = app.test_client()
+    unknown = "C" * 43
+    assert client.get("/api/jobs/" + unknown).status_code == 404
+    assert client.get("/result/" + unknown).status_code == 404
+    assert client.get("/api/results/" + unknown + "/map.png").status_code == 404
+    assert client.get("/api/jobs/" + unknown).status_code == 429
+
+
+def test_a_blocked_address_cannot_confirm_a_valid_token(monkeypatch):
+    from app import jobs
+
+    app, _now = _limited_app(monkeypatch)
+    token = _token()
+    client = app.test_client()
+    unknown = "C" * 43
+    for _ in range(3):
+        assert client.get("/api/jobs/" + unknown).status_code == 404
+
+    def boom(*_args, **_kwargs):
+        raise AssertionError("lookup ran")
+
+    monkeypatch.setattr(jobs, "get_job_by_token", boom)
+    assert client.get("/api/jobs/" + token).status_code == 429
+    assert client.get("/result/" + token).status_code == 429
+    assert client.get("/api/results/" + token + "/map.png").status_code == 429
+
+
+def test_another_address_is_not_blocked(monkeypatch):
+    app, _now = _limited_app(monkeypatch)
+    token = _token()
+    client = app.test_client()
+    unknown = "C" * 43
+    for _ in range(3):
+        assert client.get("/api/jobs/" + unknown).status_code == 404
+    other = app.test_client()
+    response = other.get("/api/jobs/" + token, environ_base={"REMOTE_ADDR": "203.0.113.5"})
+    assert response.status_code == 200
+
+
+def test_the_block_ends_when_the_clock_passes_the_window(monkeypatch):
+    app, now = _limited_app(monkeypatch)
+    token = _token()
+    client = app.test_client()
+    unknown = "C" * 43
+    for _ in range(3):
+        assert client.get("/api/jobs/" + unknown).status_code == 404
+    now["t"] = 1060.0
+    assert client.get("/api/jobs/" + token).status_code == 200
+
+
+def test_successful_lookups_do_not_count(monkeypatch):
+    app, _now = _limited_app(monkeypatch)
+    token = _token()
+    client = app.test_client()
+    for _ in range(10):
+        assert client.get("/api/jobs/" + token).status_code == 200
+    assert client.get("/api/jobs/" + ("C" * 43)).status_code == 404
+
+
+def test_a_blocked_response_does_not_extend_the_block(monkeypatch):
+    app, now = _limited_app(monkeypatch)
+    token = _token()
+    client = app.test_client()
+    unknown = "C" * 43
+    for _ in range(3):
+        assert client.get("/api/jobs/" + unknown).status_code == 404
+    now["t"] = 1010.0
+    assert client.get("/api/jobs/" + token).status_code == 429
+    now["t"] = 1060.0
+    assert client.get("/api/jobs/" + token).status_code == 200
+
+
+def test_a_session_route_is_not_limited(monkeypatch):
+    from app import jobs
+
+    app, _now = _limited_app(monkeypatch)
+    job_id = jobs.create_job("ab" * 16, "matrix2map", {})
+    client = app.test_client()
+    unknown = "C" * 43
+    for _ in range(3):
+        assert client.get("/api/jobs/" + unknown).status_code == 404
+    assert client.get("/").status_code == 200
+    assert client.get("/static/style.css").status_code == 200
+    assert client.get("/api/jobs/" + job_id).status_code == 404
+
+
+def test_a_forwarded_for_header_does_not_change_the_client(monkeypatch):
+    app, _now = _limited_app(monkeypatch)
+    token = _token()
+    client = app.test_client()
+    unknown = "C" * 43
+    for _ in range(3):
+        assert client.get("/api/jobs/" + unknown).status_code == 404
+    blocked = client.get("/api/jobs/" + token, headers={"X-Forwarded-For": "203.0.113.9"})
+    assert blocked.status_code == 429
+    other = app.test_client()
+    response = other.get(
+        "/api/jobs/" + token,
+        headers={"X-Forwarded-For": "127.0.0.1"},
+        environ_base={"REMOTE_ADDR": "198.51.100.7"},
+    )
+    assert response.status_code == 200
+
+
+def test_an_expired_page_does_not_count_but_its_download_does(monkeypatch):
+    from app import jobs
+
+    app, _now = _limited_app(monkeypatch)
+    job_id = jobs.create_job(
+        "ab" * 16, "matrix2map", {}, expires_at="2000-01-01T00:00:00+00:00"
+    )
+    token = jobs.get_job(job_id)["token"]
+    client = app.test_client()
+    for _ in range(5):
+        assert client.get("/result/" + token).status_code == 200
+    for _ in range(3):
+        assert client.get("/api/results/" + token + "/map.png").status_code == 404
+    assert client.get("/api/results/" + token + "/map.png").status_code == 429
