@@ -126,6 +126,36 @@ def test_placeholder_limits_keep_their_defaults(monkeypatch):
     assert config.MAX_CONTENT_LENGTH == 5 * 1024 * 1024 * 1024
 
 
+def test_lookup_limit_defaults_are_twenty_and_six_hundred(monkeypatch):
+    import importlib
+
+    from app import config
+
+    monkeypatch.delenv("TRAJMAP_LOOKUP_FAILURE_MAX", raising=False)
+    monkeypatch.delenv("TRAJMAP_LOOKUP_WINDOW_SECONDS", raising=False)
+    importlib.reload(config)
+    assert config.LOOKUP_FAILURE_MAX == 20
+    assert config.LOOKUP_WINDOW_SECONDS == 600
+
+
+def test_a_bad_lookup_limit_is_a_startup_error(monkeypatch):
+    import importlib
+
+    from app import config
+
+    try:
+        for raw in ("nope", "0"):
+            monkeypatch.setenv("TRAJMAP_LOOKUP_FAILURE_MAX", raw)
+            with pytest.raises(RuntimeError, match="TRAJMAP_LOOKUP_FAILURE_MAX") as caught:
+                importlib.reload(config)
+            message = str(caught.value)
+            assert "at least 1" in message
+            assert raw not in message
+    finally:
+        monkeypatch.delenv("TRAJMAP_LOOKUP_FAILURE_MAX", raising=False)
+        importlib.reload(config)
+
+
 def test_env_int_uses_the_default_only_when_unset(monkeypatch):
     from app.config import env_int
 
