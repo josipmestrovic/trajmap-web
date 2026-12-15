@@ -236,3 +236,66 @@ def test_an_expired_page_does_not_count_but_its_download_does(monkeypatch):
     for _ in range(3):
         assert client.get("/api/results/" + token + "/map.png").status_code == 404
     assert client.get("/api/results/" + token + "/map.png").status_code == 429
+
+
+_TOO_MANY = "Too many requests. Try again later."
+
+
+def _blocked(monkeypatch):
+    app, _now = _limited_app(monkeypatch)
+    token = _token()
+    client = app.test_client()
+    unknown = "C" * 43
+    for _ in range(3):
+        assert client.get("/api/jobs/" + unknown).status_code == 404
+    return app, token, unknown
+
+
+def test_a_blocked_api_lookup_has_one_json_body(monkeypatch):
+    app, token, unknown = _blocked(monkeypatch)
+    client = app.test_client()
+    job_unknown = client.get("/api/jobs/" + unknown)
+    job_valid = client.get("/api/jobs/" + token)
+    assert job_unknown.status_code == job_valid.status_code == 429
+    assert job_unknown.get_data() == job_valid.get_data()
+    assert job_unknown.get_json()["error"] == _TOO_MANY
+    assert job_unknown.headers["Retry-After"].isdigit()
+    assert token not in job_unknown.get_data(as_text=True)
+    down_unknown = client.get("/api/results/" + unknown + "/map.png")
+    down_valid = client.get("/api/results/" + token + "/map.png")
+    assert down_unknown.status_code == down_valid.status_code == 429
+    assert down_unknown.get_data() == down_valid.get_data()
+    assert down_unknown.get_json()["error"] == _TOO_MANY
+
+
+def test_a_blocked_result_page_has_one_html_body(monkeypatch):
+    app, token, unknown = _blocked(monkeypatch)
+    client = app.test_client()
+    pages = [
+        client.get("/result/" + token),
+        client.get("/result/" + unknown),
+        client.get("/result/abc"),
+    ]
+    assert [page.status_code for page in pages] == [429, 429, 429]
+    assert pages[0].get_data() == pages[1].get_data() == pages[2].get_data()
+    text = pages[0].get_data(as_text=True)
+    assert _TOO_MANY in text
+    assert token not in text
+    assert unknown not in text
+    assert "abc" not in text
+    assert 'name="robots"' in text
+
+
+def test_a_blocked_lookup_sets_no_cookie_and_sends_privacy_headers(monkeypatch):
+    app, _token, unknown = _blocked(monkeypatch)
+    fresh = app.test_client()
+    warmed = app.test_client()
+    assert warmed.get("/").headers.getlist("Set-Cookie")
+    for client in (fresh, warmed):
+        response = client.get("/api/jobs/" + unknown)
+        assert response.status_code == 429
+        assert response.headers.getlist("Set-Cookie") == []
+        assert response.headers["X-Robots-Tag"] == "noindex, nofollow"
+        assert response.headers["Referrer-Policy"] == "no-referrer"
+        assert response.headers["Cache-Control"] == "no-store"
+        assert response.headers["Retry-After"].isdigit()

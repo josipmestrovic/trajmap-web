@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from datetime import timedelta
 
-from flask import Flask, Response, request
+from flask import Flask, jsonify, render_template, request
 from flask import session as flask_session
 
 from . import config, db
@@ -71,14 +71,26 @@ def create_app(*, debug: bool = False) -> Flask:
         """
         if not is_token_request():
             return None
-        blocked, _retry_after = app.extensions["trajmap_lookup_limiter"].check(
+        blocked, retry_after = app.extensions["trajmap_lookup_limiter"].check(
             request.remote_addr or "unknown",
             config.LOOKUP_FAILURE_MAX,
             config.LOOKUP_WINDOW_SECONDS,
         )
         if not blocked:
             return None
-        return Response("Too many requests.", status=429)
+        if request.endpoint == "pages.result_page":
+            response = app.make_response(
+                render_template(
+                    "result.html",
+                    blocked=True,
+                    message="Too many requests. Try again later.",
+                )
+            )
+        else:
+            response = jsonify({"error": "Too many requests. Try again later."})
+        response.status_code = 429
+        response.headers["Retry-After"] = str(retry_after)
+        return response
 
     @app.after_request
     def _token_privacy(response):
