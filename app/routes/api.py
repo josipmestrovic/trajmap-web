@@ -2,6 +2,9 @@
 reusable matrices, sample data, and result download. Paths are checked with
 sessions.resolve_within_session. started_at uses jobs.format_utc_timestamp,
 the same UTC form as the results page.
+
+GET /api/jobs/<token> returns result_view.build_result and does not check
+the session. The 32-hex GET stays session-bound and is unchanged.
 """
 
 from __future__ import annotations
