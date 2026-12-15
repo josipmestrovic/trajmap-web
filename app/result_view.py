@@ -1,8 +1,9 @@
 """What a token request may show or send.
 
 build_result is the public job. It never includes a session id, a filesystem
-path, or the stored metadata dict. output_file is the one finished file a
-download may send. It does not create directories.
+path, or the stored metadata dict. A finished job may include n_residues
+and n_frames when those stored values are ints. output_file is the one
+finished file a download may send. It does not create directories.
 """
 
 from __future__ import annotations
@@ -113,7 +114,26 @@ def output_file(token: str, name: str) -> tuple[Path, str] | None:
     return None
 
 
+def _public_metadata(job: dict) -> dict:
+    """Residue and frame counts only, and only when each is a real int.
+
+    A bool is an int in Python, so it is rejected by type. Anything else
+    stored in metadata, including molecule, stays on the row.
+    """
+    stored = job.get("outputs") or {}
+    raw = stored.get("metadata") if isinstance(stored, dict) else None
+    if not isinstance(raw, dict):
+        return {}
+    kept = {}
+    for key in ("n_residues", "n_frames"):
+        value = raw.get(key)
+        if type(value) is int:
+            kept[key] = value
+    return kept
+
+
 def _expired() -> dict:
+    return {"status": jobs.STATUS_EXPIRED, "outputs": []}
     return {"status": jobs.STATUS_EXPIRED, "outputs": []}
 
 
@@ -147,6 +167,9 @@ def build_result(token) -> dict | None:
     }
     if status == jobs.STATUS_FINISHED:
         body["outputs"] = _output_files(job)
+        metadata = _public_metadata(job)
+        if metadata:
+            body["metadata"] = metadata
     if status in _FAILURE_STATUSES:
         body["error_message"] = job.get("error_message")
         body["error_code"] = job.get("error_code")

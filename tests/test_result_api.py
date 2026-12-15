@@ -125,6 +125,54 @@ def test_build_result_expired_and_tombstoned_return_only_expired():
     assert build_result(live["token"]) == {"status": "expired", "outputs": []}
 
 
+def test_a_finished_job_exposes_only_residue_and_frame_counts():
+    _ready()
+    kept = jobs.create_job(_SESSION, "preprocess", {})
+    jobs.mark_finished(
+        kept,
+        ["matrix.csv"],
+        {"n_residues": 10, "n_frames": 5, "other": "x", "molecule": "protein"},
+    )
+    body = build_result(jobs.get_job(kept)["token"])
+    assert body["metadata"] == {"n_residues": 10, "n_frames": 5}
+
+    dropped = jobs.create_job(_SESSION, "preprocess", {})
+    jobs.mark_finished(
+        dropped,
+        ["matrix.csv"],
+        {"n_residues": True, "n_frames": "5"},
+    )
+    assert "metadata" not in build_result(jobs.get_job(dropped)["token"])
+
+    empty = jobs.create_job(_SESSION, "matrix2map", {})
+    jobs.mark_finished(empty, [], {})
+    assert "metadata" not in build_result(jobs.get_job(empty)["token"])
+
+
+def test_unfinished_and_expired_jobs_have_no_metadata():
+    _ready()
+    running = jobs.create_job(_SESSION, "preprocess", {})
+    jobs.claim_next_job()
+    assert "metadata" not in build_result(jobs.get_job(running)["token"])
+
+    queued = jobs.create_job(_SESSION, "preprocess", {})
+    assert "metadata" not in build_result(jobs.get_job(queued)["token"])
+
+    failed = jobs.create_job(_SESSION, "preprocess", {})
+    jobs.mark_finished(failed, ["matrix.csv"], {"n_residues": 10, "n_frames": 5})
+    jobs.mark_ended(failed, "failed", "ended")
+    assert "metadata" not in build_result(jobs.get_job(failed)["token"])
+
+    expired = jobs.create_job(
+        _SESSION, "preprocess", {}, expires_at="2000-01-01T00:00:00+00:00"
+    )
+    jobs.mark_finished(expired, ["matrix.csv"], {"n_residues": 10, "n_frames": 5})
+    assert build_result(jobs.get_job(expired)["token"]) == {
+        "status": "expired",
+        "outputs": [],
+    }
+
+
 def test_get_by_token_returns_the_public_job():
     from app import create_app
 
