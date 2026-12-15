@@ -17,7 +17,7 @@ from flask import Blueprint, jsonify, request, send_from_directory
 
 from .. import config, jobs, sessions
 from ..limits import current_limits
-from ..result_view import build_result
+from ..result_view import build_result, output_file
 from ..core.dispatcher import FUNCTION_NAMES
 from ..core.sample_data import get_sample_csv_path
 from ..sessions import get_or_create_session_id
@@ -156,3 +156,24 @@ def download_result(session_id: str, job_id: str, filename: str):
     if plain_name != filename or plain_name in {"", ".", ".."}:
         return not_found, 404
     return send_from_directory(directory, plain_name)
+
+
+@api_bp.route("/results/<path:rest>", strict_slashes=False)
+def download_by_token(rest: str):
+    """One public file for a finished job. Every miss is the same 404.
+
+    A path converter catches a missing name, an extra segment, and a
+    trailing slash, so those are not Flask's ordinary 404. The old
+    /results/files/... route is more specific and still wins for its URLs.
+    """
+    parts = rest.split("/")
+    if len(parts) != 2 or not all(parts):
+        return _job_not_found()
+    token, name = parts
+    found = output_file(token, name)
+    if found is None:
+        return _job_not_found()
+    folder, safe_name = found
+    return send_from_directory(
+        folder, safe_name, as_attachment=True, download_name=safe_name
+    )
