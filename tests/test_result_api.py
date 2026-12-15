@@ -1,0 +1,195 @@
+"""Public job JSON. No worker and no spawned process."""
+
+import json
+
+from app import config, db, jobs
+from app.result_view import build_result
+
+_SESSION = "ab" * 16
+
+
+def _ready():
+    db.init_db()
+
+
+def _stamp(job_id: str, created_at: str) -> None:
+    conn = db.get_connection()
+    try:
+        conn.execute(
+            "UPDATE jobs SET created_at = ? WHERE id = ?",
+            (created_at, job_id),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def test_build_result_for_a_finished_job_lists_files_and_hides_the_row():
+    _ready()
+    job_id = jobs.create_job(
+        _SESSION,
+        "matrix2map",
+        {"csv_path": f"uploads/{'a' * 32}_matrix.csv", "title": "secret"},
+    )
+    jobs.mark_finished(job_id, ["map.png", "missing.csv"], {"secret": "hidden"})
+    folder = config.SESSIONS_DIR / _SESSION / "results" / job_id
+    folder.mkdir(parents=True)
+    (folder / "map.png").write_bytes(b"png")
+    token = jobs.get_job(job_id)["token"]
+    body = build_result(token)
+    assert body["status"] == "finished"
+    assert body["function"] == "matrix2map"
+    assert body["jobs_ahead"] is None
+    assert body["params"] == {"source": "matrix.csv"}
+    assert body["outputs"] == [{"id": "map.png", "label": "map.png", "size_bytes": 3}]
+    assert "error_message" not in body
+    assert "error_code" not in body
+    assert "reference_id" not in body
+    assert "session_id" not in body
+    raw = json.dumps(body)
+    assert "uploads/" not in raw
+    assert "results/" not in raw
+    assert job_id not in raw
+    assert _SESSION not in raw
+    assert "secret" not in raw
+    assert "hidden" not in raw
+
+
+def test_build_result_counts_queued_jobs_in_claim_order():
+    _ready()
+    running = jobs.create_job(_SESSION, "matrix2map", {})
+    jobs.claim_next_job()
+    finished = jobs.create_job(_SESSION, "matrix2map", {})
+    jobs.claim_next_job()
+    jobs.mark_finished(finished, ["map.png"], {})
+    earlier = jobs.create_job(_SESSION, "matrix2map", {})
+    also_earlier = jobs.create_job(_SESSION, "matrix2map", {})
+    subject = jobs.create_job(_SESSION, "matrix2map", {})
+    later = jobs.create_job(_SESSION, "matrix2map", {})
+    _stamp(running, "2026-01-01T00:00:00+00:00")
+    _stamp(finished, "2026-01-06T00:00:00+00:00")
+    _stamp(earlier, "2026-01-02T00:00:00+00:00")
+    _stamp(also_earlier, "2026-01-03T00:00:00+00:00")
+    _stamp(subject, "2026-01-04T00:00:00+00:00")
+    _stamp(later, "2026-01-05T00:00:00+00:00")
+    assert build_result(jobs.get_job(subject)["token"])["jobs_ahead"] == 2
+    assert build_result(jobs.get_job(later)["token"])["jobs_ahead"] == 3
+    assert build_result(jobs.get_job(running)["token"])["jobs_ahead"] is None
+    assert build_result(jobs.get_job(finished)["token"])["jobs_ahead"] is None
+
+
+def test_build_result_shows_the_reference_id_only_when_the_job_failed():
+    _ready()
+    cases = (
+        ("failed", None, "The job stopped unexpectedly."),
+        ("timeout", None, "The job took longer than 1 minute and was stopped."),
+        ("interrupted", "stop", "The server stopped while this job was running. Please run it again."),
+    )
+    for status, code, message in cases:
+        job_id = jobs.create_job(_SESSION, "matrix2map", {})
+        jobs.mark_ended(job_id, status, message, error_code=code)
+        body = build_result(jobs.get_job(job_id)["token"])
+        assert body["status"] == status
+        assert body["error_message"] == message
+        assert body["error_code"] == code
+        assert body["reference_id"] == job_id
+        assert body["jobs_ahead"] is None
+        assert "outputs" not in body
+    finished = jobs.create_job(_SESSION, "matrix2map", {})
+    jobs.mark_finished(finished, [], {})
+    done = build_result(jobs.get_job(finished)["token"])
+    assert done["status"] == "finished"
+    assert "error_message" not in done
+    assert "error_code" not in done
+    assert "reference_id" not in done
+
+
+def test_build_result_expired_and_tombstoned_return_only_expired():
+    _ready()
+    assert build_result("abc") is None
+    assert build_result(None) is None
+    expired_id = jobs.create_job(
+        _SESSION,
+        "matrix2map",
+        {},
+        expires_at="2000-01-01T00:00:00+00:00",
+    )
+    expired = build_result(jobs.get_job(expired_id)["token"])
+    assert expired == {"status": "expired", "outputs": []}
+    live_id = jobs.create_job(_SESSION, "matrix2map", {})
+    live = jobs.get_job(live_id)
+    jobs.add_tombstone(live["token"], live["expires_at"])
+    assert build_result(live["token"]) == {"status": "expired", "outputs": []}
+
+
+def test_get_by_token_returns_the_public_job():
+    from app import create_app
+
+    _ready()
+    job_id = jobs.create_job(_SESSION, "matrix2map", {"csv_path": "uploads/matrix.csv"})
+    jobs.mark_finished(job_id, ["map.png"], {})
+    folder = config.SESSIONS_DIR / _SESSION / "results" / job_id
+    folder.mkdir(parents=True)
+    (folder / "map.png").write_bytes(b"png")
+    token = jobs.get_job(job_id)["token"]
+    client = create_app().test_client()
+    response = client.get(f"/api/jobs/{token}")
+    assert response.status_code == 200
+    body = response.get_json()
+    assert body["status"] == "finished"
+    assert body["outputs"] == [{"id": "map.png", "label": "map.png", "size_bytes": 3}]
+    assert "session_id" not in body
+
+
+def test_unknown_malformed_and_foreign_hex_share_one_not_found_body():
+    from app import create_app
+
+    _ready()
+    app = create_app()
+    owner = app.test_client()
+    owner.get("/")
+    with owner.session_transaction() as flask_session:
+        session_id = flask_session["sid"]
+    job_id = jobs.create_job(session_id, "matrix2map", {})
+    other = app.test_client()
+    other.get("/")
+    unknown = other.get("/api/jobs/" + ("B" * 43))
+    junk = other.get("/api/jobs/abc")
+    foreign = other.get(f"/api/jobs/{job_id}")
+    assert unknown.status_code == 404
+    assert junk.status_code == 404
+    assert foreign.status_code == 404
+    assert unknown.get_data() == junk.get_data() == foreign.get_data()
+    assert unknown.get_json() == {"error": "Job not found."}
+
+
+def test_creating_a_job_returns_its_token():
+    from app import create_app
+
+    _ready()
+    client = create_app().test_client()
+    client.get("/")
+    response = client.post("/api/jobs", json={"function": "matrix2map", "params": {}})
+    assert response.status_code == 200
+    body = response.get_json()
+    assert body["status"] == "queued"
+    assert len(body["job_id"]) == 32
+    assert jobs.is_token(body["token"])
+    assert jobs.get_job_by_token(body["token"])["id"] == body["job_id"]
+
+
+def test_sample_returns_its_token():
+    from app import create_app
+
+    _ready()
+    client = create_app().test_client()
+    client.get("/")
+    response = client.post("/api/sample")
+    assert response.status_code == 200
+    body = response.get_json()
+    assert set(body) == {"job_id", "token"}
+    assert len(body["job_id"]) == 32
+    assert jobs.is_token(body["token"])
+    found = jobs.get_job_by_token(body["token"])
+    assert found["id"] == body["job_id"]
+    assert found["function"] == "matrix2map"

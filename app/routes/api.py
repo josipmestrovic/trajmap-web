@@ -2,6 +2,9 @@
 reusable matrices, sample data, and result download. Paths are checked with
 sessions.resolve_within_session. started_at uses jobs.format_utc_timestamp,
 the same UTC form as the results page.
+
+GET /api/jobs/<token> returns result_view.build_result and does not check
+the session. The 32-hex GET stays session-bound and is unchanged.
 """
 
 from __future__ import annotations
@@ -13,6 +16,7 @@ from flask import Blueprint, jsonify, request, send_from_directory
 
 from .. import config, jobs, sessions
 from ..limits import current_limits
+from ..result_view import build_result
 from ..core.dispatcher import FUNCTION_NAMES
 from ..core.sample_data import get_sample_csv_path
 from ..sessions import get_or_create_session_id
@@ -66,15 +70,33 @@ def create_job():
         return jsonify({"error": "params must be an object."}), 400
 
     job_id = jobs.create_job(session_id, function, params)
-    return jsonify({"job_id": job_id, "status": "queued"})
+    token = jobs.get_job(job_id)["token"]
+    return jsonify({"job_id": job_id, "status": "queued", "token": token})
+
+
+def _job_not_found():
+    """One body for every miss, so an unknown token and a bad id look the same."""
+    return jsonify({"error": "Job not found."}), 404
 
 
 @api_bp.route("/jobs/<job_id>", methods=["GET"])
 def job_status(job_id: str):
+    """A 32-hex id stays session-bound. A token is the public view.
+
+    The token branch does not look up a session. A cookie may still be set
+    by the request hook; skipping that is a later change.
+    """
+    if jobs.is_token(job_id):
+        body = build_result(job_id)
+        if body is None:
+            return _job_not_found()
+        return jsonify(body)
+    if not sessions.is_hex_id(job_id):
+        return _job_not_found()
     session_id = get_or_create_session_id()
     job = jobs.get_job(job_id)
     if job is None or job["session_id"] != session_id:
-        return jsonify({"error": "Job not found."}), 404
+        return _job_not_found()
     return jsonify({
         "job_id": job["id"],
         "session_id": job["session_id"],
@@ -104,7 +126,8 @@ def load_sample():
         "csv_path": f"uploads/{dest_name}",
         "title": "Sample data",
     })
-    return jsonify({"job_id": job_id})
+    token = jobs.get_job(job_id)["token"]
+    return jsonify({"job_id": job_id, "token": token})
 
 
 @api_bp.route("/results/files/<session_id>/<job_id>/<path:filename>")

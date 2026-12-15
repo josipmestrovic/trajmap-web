@@ -52,6 +52,8 @@ Frame 1 of a matrix is the empty reference frame. Real frames start at 2, and re
 
 One Linux machine, plain HTTP, no domain yet: [deploy/README.md](deploy/README.md). Gunicorn uses one process and four threads, so at most four uploads run at once. `python run.py` on a laptop stays the section above.
 
+`GET /api/jobs/<token>` needs no session. It returns the public job as JSON: status, times, a file-name summary, and, for a finished job, the output file names and sizes. An expired or tombstoned token is 200 with status `expired` and no files. An unknown or malformed token is the same 404 as a missing job. The 32-character job id route is still session-bound.
+
 `GET /api/limits` reports the current limits as JSON. `TRAJMAP_MAX_FILE_MIB`, `TRAJMAP_MAX_JOB_INPUT_MIB`, and `TRAJMAP_MAX_FILES_PER_JOB` are placeholders shown there and enforced from PR 8. `TRAJMAP_MAX_AVERAGE_MATRICES` is a placeholder shown there and enforced from PR 7. The analyze page still uses its own cap of eight until then. `MAX_CONTENT_LENGTH` stays 5 GB.
 
 ## Tests

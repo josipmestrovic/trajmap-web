@@ -11,6 +11,9 @@ list_matrices is the session's finished matrix CSVs, newest first, for the
 analyze page to reuse without a new upload. interrupt_jobs_left_running
 marks every running job interrupted when the single worker starts after a
 restart. Queued jobs stay queued.
+
+result_view.build_result is the only public view of a job. A token GET
+uses it. This module still returns the full row to the session-bound route.
 """
 
 from __future__ import annotations

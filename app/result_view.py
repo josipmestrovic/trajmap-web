@@ -1,0 +1,126 @@
+"""The only view of a job that may leave the server.
+
+build_result is what a token request is allowed to show. It never includes
+a session id, a filesystem path, or the stored metadata dict.
+"""
+
+from __future__ import annotations
+
+from . import config, db, jobs, sessions
+from .limits import _whole_minutes
+
+_FAILURE_STATUSES = {
+    jobs.STATUS_FAILED,
+    jobs.STATUS_TIMEOUT,
+    jobs.STATUS_INTERRUPTED,
+    jobs.STATUS_RESOURCE_LIMIT,
+}
+
+
+def _source_label(job: dict) -> str:
+    """A file name, never a path. Combined jobs use the names already joined."""
+    named = jobs._job_source(job)
+    if named:
+        return named
+    params = job.get("params") or {}
+    for key in ("csv_path", "trajectory_path", "topology_path"):
+        value = params.get(key)
+        if isinstance(value, str) and value:
+            return jobs._file_label(value)
+    return ""
+
+
+def _jobs_ahead(job: dict) -> int | None:
+    """How many queued jobs claim_next_job would take before this one.
+
+    The count compares created_at as text, the same ORDER BY claim_next_job
+    uses. A tie on created_at is not counted as ahead.
+    """
+    if job.get("status") != jobs.STATUS_QUEUED:
+        return None
+    conn = db.get_connection()
+    try:
+        row = conn.execute(
+            "SELECT COUNT(*) FROM jobs WHERE status = 'queued' AND created_at < ?",
+            (job["created_at"],),
+        ).fetchone()
+    finally:
+        conn.close()
+    return int(row[0])
+
+
+def _max_runtime_minutes(function: str) -> int:
+    """The limit the worker applies, in whole minutes, read at call time.
+
+    Preprocess uses the longer timeout. Everything else uses the job timeout.
+    This matches worker.timeout_for without importing the worker.
+    """
+    seconds = (
+        config.PREPROCESS_TIMEOUT_SECONDS
+        if function == "preprocess"
+        else config.JOB_TIMEOUT_SECONDS
+    )
+    return _whole_minutes(seconds)
+
+
+def _output_files(job: dict) -> list[dict]:
+    """Files that exist in the results folder. Names only, no paths."""
+    stored = job.get("outputs") or {}
+    names = stored.get("outputs") or []
+    folder = sessions.existing_job_results_dir(job.get("session_id") or "", job["id"])
+    if folder is None:
+        return []
+    items = []
+    for name in names:
+        if not isinstance(name, str) or not name or name != name.strip():
+            continue
+        if "/" in name or "\\" in name or name in (".", ".."):
+            continue
+        path = folder / name
+        if not path.is_file():
+            continue
+        if path.resolve().parent != folder.resolve():
+            continue
+        items.append({"id": name, "label": name, "size_bytes": path.stat().st_size})
+    return items
+
+
+def _expired() -> dict:
+    return {"status": jobs.STATUS_EXPIRED, "outputs": []}
+
+
+def build_result(token) -> dict | None:
+    """Public fields for this token, or None when the token is unknown.
+
+    A tombstone is checked before the job row, so a deleted token stays
+    expired even if the row is still there. An expired job is the same
+    small object: status and an empty outputs list, and nothing else.
+    """
+    if not jobs.is_token(token):
+        return None
+    if jobs.is_tombstoned(token):
+        return _expired()
+    job = jobs.get_job_by_token(token)
+    if job is None:
+        return None
+    status = jobs.effective_status(job)
+    if status == jobs.STATUS_EXPIRED:
+        return _expired()
+    body = {
+        "status": status,
+        "function": job["function"],
+        "submitted_at": jobs.format_utc_timestamp(job.get("created_at")),
+        "started_at": jobs.format_utc_timestamp(job.get("started_at")),
+        "finished_at": jobs.format_utc_timestamp(job.get("finished_at")),
+        "expires_at": jobs.format_utc_timestamp(job.get("expires_at")),
+        "jobs_ahead": _jobs_ahead(job),
+        "max_runtime_minutes": _max_runtime_minutes(job["function"]),
+        "params": {"source": _source_label(job)},
+    }
+    if status == jobs.STATUS_FINISHED:
+        body["outputs"] = _output_files(job)
+    if status in _FAILURE_STATUSES:
+        body["error_message"] = job.get("error_message")
+        body["error_code"] = job.get("error_code")
+        body["reference_id"] = job["id"]
+    return body
