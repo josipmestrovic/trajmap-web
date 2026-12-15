@@ -191,7 +191,8 @@ def test_a_slow_job_is_stopped_and_the_next_job_runs(monkeypatch, tmp_path):
     execute_job(slow_job, runner=worker_targets.sleep_past_timeout, timeout_seconds=15)
 
     failed = jobs.get_job(slow)
-    assert failed["status"] == "failed"
+    assert failed["status"] == "timeout"
+    assert failed["error_code"] is None
     assert failed["error_message"] == "The job took longer than 1 minute and was stopped."
     assert seen["partial"]
     assert not partial.exists()
@@ -298,6 +299,24 @@ def test_a_locked_folder_on_timeout_keeps_the_timeout_message(monkeypatch, tmp_p
     message = "The job took longer than 1 minute and was stopped."
     _fail_and_clean(job, message, result_file)
     assert jobs.get_job(job_id)["error_message"] == message
+
+
+def test_fail_and_clean_records_a_timeout(monkeypatch, tmp_path):
+    data = _point_data_at(monkeypatch, tmp_path)
+    from app import db, jobs
+    from app.worker import _fail_and_clean
+
+    db.init_db()
+    session_id = "session-one"
+    job_id, job = _claimed_job(session_id)
+    result_file = data / "job-results" / f"{job_id}.json"
+    message = "The job took longer than 1 minute and was stopped."
+    _fail_and_clean(job, message, result_file, status=jobs.STATUS_TIMEOUT)
+    stored = jobs.get_job(job_id)
+    assert stored["status"] == "timeout"
+    assert stored["error_code"] is None
+    assert stored["error_message"] == message
+    assert _failed_log(data, session_id)["status"] == "timeout"
 
 
 def test_a_locked_partial_folder_does_not_replace_the_message(monkeypatch, tmp_path):

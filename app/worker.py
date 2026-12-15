@@ -373,7 +373,12 @@ def execute_job(job: dict, *, runner=None, timeout_seconds: float | None = None)
     ):
         outcome = "stopped"
     if outcome == "timeout":
-        _fail_and_clean(job, timeout_message(timeout_seconds or 0), result_file)
+        _fail_and_clean(
+            job,
+            timeout_message(timeout_seconds or 0),
+            result_file,
+            status=jobs.STATUS_TIMEOUT,
+        )
         return
     if outcome == "stopped":
         abandon_current_job(proc, job, result_file)
