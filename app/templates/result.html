@@ -10,5 +10,34 @@
 <p>{{ message }}</p>
 {% else %}
 <p id="status-line">Status: <strong id="status-value">{{ view.status }}</strong></p>
+<p>Function: {{ view.function }}</p>
+{% if view.status == "queued" %}
+<p>Submitted: <time datetime="{{ view.submitted_at }}">{{ when(view.submitted_at) }}</time></p>
+{% if view.jobs_ahead == 0 %}
+<p>You are next.</p>
+{% elif view.jobs_ahead == 1 %}
+<p>1 job ahead.</p>
+{% elif view.jobs_ahead is not none %}
+<p>{{ view.jobs_ahead }} jobs ahead.</p>
+{% endif %}
+<p>Maximum run time: {{ view.max_runtime_minutes }} minutes.</p>
+<p>This page updates automatically.</p>
+{% elif view.status == "running" %}
+<p id="elapsed" data-started="{{ view.started_at or '' }}"></p>
+<p>Maximum run time: {{ view.max_runtime_minutes }} minutes.</p>
+{% elif view.status == "finished" %}
+{# 3c adds the download link and the map image. #}
+<p>Source: {{ view.params.source }}</p>
+<p>Finished: <time datetime="{{ view.finished_at }}">{{ when(view.finished_at) }}</time></p>
+<ul>
+{% for item in view.outputs %}
+<li>{{ item.label }} ({{ item.size_bytes }} bytes)</li>
+{% endfor %}
+</ul>
+{% else %}
+<p class="error">{{ view.error_message or ("The job ended with status " ~ view.status ~ ".") }}</p>
+<p>Reference ID: {{ view.reference_id }}</p>
+{% endif %}
+<p>Expires: <time datetime="{{ view.expires_at }}">{{ when(view.expires_at) }}</time></p>
 {% endif %}
 {% endblock %}

@@ -10,6 +10,15 @@ from ..sessions import get_or_create_session_id
 
 pages_bp = Blueprint("pages", __name__)
 
+def _utc_label(value: str | None) -> str | None:
+    """YYYY-MM-DD HH:MM:SS UTC from the public timestamp with a Z suffix."""
+    if not value or "T" not in value:
+        return None
+    date, _, clock = value.partition("T")
+    clock = clock.split(".", 1)[0].replace("Z", "").replace("+00:00", "")
+    return f"{date} {clock} UTC"
+
+
 _NOT_FOUND = "Result not found. Check the link you were given."
 _EXPIRED = (
     "Session expired. Your files and results are no longer available. "
@@ -65,4 +74,4 @@ def result_page(token: str):
         return page, 404
     if view.get("status") == "expired":
         return render_template("result.html", expired=True, message=_EXPIRED)
-    return render_template("result.html", view=view)
+    return render_template("result.html", view=view, when=_utc_label)
