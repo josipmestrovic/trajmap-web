@@ -301,6 +301,27 @@ def test_a_blocked_lookup_sets_no_cookie_and_sends_privacy_headers(monkeypatch):
         assert response.headers["Retry-After"].isdigit()
 
 
+def test_a_cross_site_miss_does_not_fill_the_limit(monkeypatch):
+    app, _now = _limited_app(monkeypatch)
+    client = app.test_client()
+    unknown = "C" * 43
+    headers = {"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "no-cors"}
+    for _ in range(5):
+        response = client.get("/api/jobs/" + unknown, headers=headers)
+        assert response.status_code == 404
+    assert client.get("/api/jobs/" + unknown).status_code == 404
+
+
+def test_a_typed_address_miss_still_counts(monkeypatch):
+    app, _now = _limited_app(monkeypatch)
+    client = app.test_client()
+    unknown = "C" * 43
+    headers = {"Sec-Fetch-Site": "none", "Sec-Fetch-Mode": "navigate"}
+    for _ in range(3):
+        assert client.get("/api/jobs/" + unknown, headers=headers).status_code == 404
+    assert client.get("/api/jobs/" + unknown, headers=headers).status_code == 429
+
+
 def test_gunicorn_stays_at_one_worker_while_the_lookup_limiter_is_in_memory():
     import importlib.util
     from pathlib import Path

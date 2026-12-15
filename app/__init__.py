@@ -27,6 +27,17 @@ from .sessions import (
 )
 
 
+def _another_site_sent_the_browser() -> bool:
+    """True when another site made the browser request this URL.
+
+    Browsers set Sec-Fetch-Site and a page cannot change it. That covers an
+    image, a fetch, and a navigation started by the other site, so none of
+    them can fill this address's lookup limit. A typed address, a same-site
+    request, and a client that sends no such header still count.
+    """
+    return request.headers.get("Sec-Fetch-Site", "").strip().lower() == "cross-site"
+
+
 def create_app(*, debug: bool = False) -> Flask:
     """Build the app. Only python run.py passes debug=True.
 
@@ -105,12 +116,16 @@ def create_app(*, debug: bool = False) -> Flask:
 
     @app.after_request
     def _record_lookup_miss(response):
-        """Count a token 404. A 200 and a 429 are not counted.
+        """Count a token 404. A 200, a 429, and a browser request from another site are not counted.
 
         Registered after the privacy hook, so Flask runs this first and the
         status it sees is the one the view or the block hook returned.
         """
-        if is_token_request() and response.status_code == 404:
+        if (
+            is_token_request()
+            and response.status_code == 404
+            and not _another_site_sent_the_browser()
+        ):
             app.extensions["trajmap_lookup_limiter"].record(
                 request.remote_addr or "unknown",
                 config.LOOKUP_WINDOW_SECONDS,
