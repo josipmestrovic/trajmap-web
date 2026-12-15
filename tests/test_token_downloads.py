@@ -150,16 +150,13 @@ def test_a_finished_download_returns_the_bytes_without_a_cookie():
 
 
 def test_every_download_miss_is_one_json_404():
-    from app import create_app, jobs
+    from app import config, create_app, jobs
 
     _ready()
     app = create_app()
     job_id, token = _finished_map()
     listed = jobs.create_job(_session(), "matrix2map", {})
     jobs.mark_finished(listed, ["map.png"], {})
-    (jobs.get_job(listed)["token"])
-    from app import config
-
     (config.SESSIONS_DIR / _session() / "results" / listed).mkdir(parents=True)
     missing_token = jobs.get_job(listed)["token"]
     paths = (
