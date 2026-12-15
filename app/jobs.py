@@ -8,8 +8,9 @@ expiry has passed. A running job does not expire. expired is never stored.
 A tombstone keeps the hash of a deleted token, not the token.
 
 list_matrices is the session's finished matrix CSVs, newest first, for the
-analyze page to reuse without a new upload. fail_jobs_left_running marks
-every running job failed when the single worker starts after a restart.
+analyze page to reuse without a new upload. interrupt_jobs_left_running
+marks every running job interrupted when the single worker starts after a
+restart. Queued jobs stay queued.
 """
 
 from __future__ import annotations

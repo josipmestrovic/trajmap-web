@@ -6,12 +6,12 @@ newest file time in the folder. A session with a queued or running job is
 kept, including a job that becomes queued or running while cleanup is
 looking. A job queued in the milliseconds between that second check and
 rmtree can keep its row after the files are gone; that window is accepted.
-Each run also deletes finished and failed rows whose session folder is
-already missing. A database error is logged and tried again next time.
+Each run also deletes rows whose session folder is already missing, except
+queued and running. A database error is logged and tried again next time.
 Queued and running rows are kept.
 A session that cannot be deleted is logged and skipped, and its job
-rows stay until the folder is gone. Only finished and failed rows are
-deleted. The database file is outside this walk. The sample matrix ships with the app.
+rows stay until the folder is gone. Every other status is deleted.
+The database file is outside this walk. The sample matrix ships with the app.
 """
 
 from __future__ import annotations
@@ -104,7 +104,7 @@ def session_last_activity(session_id: str, folder: Path) -> datetime | None:
 
 
 def delete_session_jobs(session_id: str) -> None:
-    """Drop finished and failed rows. A queued or running job stays."""
+    """Drop every row except queued and running. A queued or running job stays."""
     conn = db.get_connection()
     try:
         conn.execute(

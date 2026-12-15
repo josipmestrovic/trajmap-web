@@ -2,22 +2,23 @@
 through the dispatcher. Start it separately from the web process:
 `python -m app.worker`.
 
-On start, every job still marked running is failed and its partial results
-are removed. A locked folder or result file is logged and skipped, so it
-cannot stop the worker before the loop. A restart means that job was
-interrupted. Keep one worker.
+On start, every job still marked running is marked interrupted and its
+partial results are removed. A locked folder or result file is logged and
+skipped, so it cannot stop the worker before the loop. Queued jobs stay
+queued. Keep one worker.
 Each job runs in a spawned child. This process is the only writer of job
 status. The child writes data/job-results/<job_id>.json. A job that runs
-longer than its timeout is stopped and its partial results are deleted.
-Preprocess uses the longer timeout. A child that exits with no result is
-failed with the memory message. An ordinary exception stays the generic
-message, and its traceback is logged here. Both of those failures, and an expected TrajMapError, delete the job's
-partial results and are written to the session log. The TrajMapError text
-is what the user sees. If the partial folder cannot be deleted, that message
-stays. A failed session log still deletes the folder. A failed status
-write still deletes the folder.
+longer than its timeout is stored as timeout and its partial results are
+deleted. Preprocess uses the longer timeout. A child that exits with no
+result stays failed, with the memory message and error code crash. An
+ordinary exception stays the generic message, and its traceback is logged
+here. Both of those failures, and an expected TrajMapError, stay failed,
+delete the job's partial results, and are written to the session log. The
+TrajMapError text is what the user sees. If the partial folder cannot be
+deleted, that message stays. A failed session log still deletes the folder.
+A failed status write still deletes the folder.
 On Ctrl+C or SIGTERM the current job's process is stopped, then the
-job is failed and is not put back on the queue. The child ignores Ctrl+C,
+job is marked interrupted and is not put back on the queue. The child ignores Ctrl+C,
 so the worker has to stop it. A SIGTERM that kills the child first, as a
 process-group stop does, is the same shutdown, not the memory failure.
 A stop that arrives after the child has written its result keeps that result.
@@ -57,7 +58,7 @@ _stop_requested = False
 
 
 def request_stop() -> None:
-    """Ask the loop to stop after the current child has been failed."""
+    """Ask the loop to stop after the current child has been interrupted."""
     global _stop_requested
     _stop_requested = True
 
@@ -275,9 +276,10 @@ def _finish_failed(
     status: str = jobs.STATUS_FAILED,
     error_code: str | None = None,
 ) -> None:
-    """Record the failure, then drop partial files.
+    """Record a failed outcome, then drop partial files.
 
-    A log error or a delete error does not replace the message already stored.
+    A child with no result passes error code crash. An analysis error passes
+    none. A log error or a delete error does not replace the stored message.
     """
     _record_failure(job, message, status=status, error_code=error_code)
 
@@ -331,8 +333,9 @@ def _fail_and_clean(
     status: str = jobs.STATUS_FAILED,
     error_code: str | None = None,
 ) -> None:
-    """Save the timeout or stop message, then drop partial files and the result file.
+    """Save the timeout or stop, then drop partial files and the result file.
 
+    Callers pass status timeout or interrupted. The default is failed.
     The child writes <job_id>.json.tmp before renaming it. A stop can leave
     that temporary file behind. A delete error does not replace the message.
     """
