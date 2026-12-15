@@ -1,11 +1,16 @@
 """JSON API used by the frontend: limits, upload, job create/status, the session's
-reusable matrices, sample data, and result download. Paths are checked with
-sessions.resolve_within_session. started_at uses jobs.format_utc_timestamp,
-the same UTC form as the results page.
+reusable matrices, sample data, and result download. started_at uses
+jobs.format_utc_timestamp, the same UTC form as the results page.
 
 GET /api/jobs/<token> returns result_view.build_result and does not check
 the session. That response sets no cookie and sends the privacy headers.
 The 32-hex GET stays session-bound and is unchanged.
+
+GET /api/results/<token>/<name> sends one file of a finished job. Every
+miss is the same JSON 404, including an expired job. The response sets no
+cookie, sends the privacy headers, and sets X-Content-Type-Options to
+nosniff. The type comes from the extension, not from the operating system.
+The older /api/results/files/... route stays session-bound.
 """
 
 from __future__ import annotations
@@ -17,12 +22,18 @@ from flask import Blueprint, jsonify, request, send_from_directory
 
 from .. import config, jobs, sessions
 from ..limits import current_limits
-from ..result_view import build_result
+from ..result_view import build_result, output_file
 from ..core.dispatcher import FUNCTION_NAMES
 from ..core.sample_data import get_sample_csv_path
 from ..sessions import get_or_create_session_id
 
 api_bp = Blueprint("api", __name__)
+
+_DOWNLOAD_TYPES = {
+    ".png": "image/png",
+    ".csv": "text/csv",
+    ".pdb": "chemical/x-pdb",
+}
 
 
 @api_bp.route("/limits", methods=["GET"])
@@ -156,3 +167,33 @@ def download_result(session_id: str, job_id: str, filename: str):
     if plain_name != filename or plain_name in {"", ".", ".."}:
         return not_found, 404
     return send_from_directory(directory, plain_name)
+
+
+@api_bp.route("/results/<path:rest>", strict_slashes=False)
+def download_by_token(rest: str):
+    """One public file for a finished job. Every miss is the same 404.
+
+    A path converter catches a missing name, an extra segment, and a
+    trailing slash, so those are not Flask's ordinary 404. The old
+    /results/files/... route is more specific and still wins for its URLs.
+    """
+    parts = rest.split("/")
+    if len(parts) != 2 or not all(parts):
+        return _job_not_found()
+    token, name = parts
+    found = output_file(token, name)
+    if found is None:
+        return _job_not_found()
+    folder, safe_name = found
+    mimetype = _DOWNLOAD_TYPES.get(Path(safe_name).suffix.lower())
+    if mimetype is None:
+        return _job_not_found()
+    response = send_from_directory(
+        folder,
+        safe_name,
+        as_attachment=True,
+        download_name=safe_name,
+        mimetype=mimetype,
+    )
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    return response

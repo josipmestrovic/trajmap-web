@@ -229,7 +229,7 @@ def test_each_result_state_shows_only_public_fields(tmp_path):
     assert f"Reference ID: {blank}" in blank_text
 
 
-def test_a_finished_result_lists_files_without_links_or_an_image(tmp_path):
+def test_a_finished_map_links_the_file_and_shows_the_image(tmp_path):
     from app import config, create_app, jobs
 
     _ready()
@@ -244,15 +244,21 @@ def test_a_finished_result_lists_files_without_links_or_an_image(tmp_path):
     folder = config.SESSIONS_DIR / session_id / "results" / job_id
     folder.mkdir(parents=True)
     (folder / "map.png").write_bytes(b"png")
+    token = jobs.get_job(job_id)["token"]
+    link = "/api/results/" + token + "/map.png"
     for client in _clients(app):
-        response = client.get("/result/" + jobs.get_job(job_id)["token"])
+        response = client.get("/result/" + token)
         assert response.status_code == 200
         _private(response)
         text = response.get_data(as_text=True)
-        assert "map.png (3 bytes)" in text
+        assert "map.png" in text
+        assert "(3 bytes)" in text
         assert "matrix.csv" in text
-        assert "<img" not in text
-        assert 'href="/api/results' not in text
+        assert f'href="{link}"' in text
+        assert f'src="{link}"' in text
+        assert 'class="result-image"' in text
+        assert 'alt="Trajectory map"' in text
+        assert 'href="/api/results/files' not in text
         assert job_id not in text
         assert session_id not in text
         assert "sessions/" not in text
@@ -260,6 +266,66 @@ def test_a_finished_result_lists_files_without_links_or_an_image(tmp_path):
         assert "https://" not in text
         assert "hidden" not in text
         assert str(tmp_path) not in text
+
+
+def test_a_finished_graph_shows_the_shift_image():
+    from app import config, create_app, jobs
+
+    _ready()
+    app = create_app()
+    session_id = "ef" * 16
+    job_id = jobs.create_job(session_id, "shift2graph", {})
+    jobs.mark_finished(job_id, ["graph.png"], {})
+    folder = config.SESSIONS_DIR / session_id / "results" / job_id
+    folder.mkdir(parents=True)
+    (folder / "graph.png").write_bytes(b"png")
+    token = jobs.get_job(job_id)["token"]
+    link = "/api/results/" + token + "/graph.png"
+    text = app.test_client().get("/result/" + token).get_data(as_text=True)
+    assert f'href="{link}"' in text
+    assert f'src="{link}"' in text
+    assert 'alt="Shift graph"' in text
+    assert job_id not in text
+    assert session_id not in text
+
+
+def test_a_finished_difference_has_a_link_and_no_image():
+    from app import config, create_app, jobs
+
+    _ready()
+    app = create_app()
+    session_id = "ef" * 16
+    job_id = jobs.create_job(session_id, "matrix_subtract", {})
+    jobs.mark_finished(job_id, ["difference.csv"], {})
+    folder = config.SESSIONS_DIR / session_id / "results" / job_id
+    folder.mkdir(parents=True)
+    (folder / "difference.csv").write_bytes(b"a,b\n")
+    token = jobs.get_job(job_id)["token"]
+    text = app.test_client().get("/result/" + token).get_data(as_text=True)
+    assert "/api/results/" + token + "/difference.csv" in text
+    assert "<img" not in text
+    assert job_id not in text
+    assert session_id not in text
+
+
+def test_an_aligned_trajectory_uses_the_pdb_wording():
+    from app import config, create_app, jobs
+
+    _ready()
+    app = create_app()
+    session_id = "ef" * 16
+    job_id = jobs.create_job(session_id, "preprocess", {})
+    jobs.mark_finished(job_id, ["traj2pdb_output.pdb"], {})
+    folder = config.SESSIONS_DIR / session_id / "results" / job_id
+    folder.mkdir(parents=True)
+    (folder / "traj2pdb_output.pdb").write_bytes(b"ATOM\n")
+    token = jobs.get_job(job_id)["token"]
+    text = app.test_client().get("/result/" + token).get_data(as_text=True)
+    assert "Aligned trajectory (PDB)" in text
+    assert "/api/results/" + token + "/traj2pdb_output.pdb" in text
+    assert "<img" not in text
+    assert job_id not in text
+    assert session_id not in text
 
 
 def test_a_queued_result_page_polls_the_token_status():

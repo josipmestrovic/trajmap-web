@@ -2,7 +2,8 @@
 
 /result/<token> is the public result page. It does not look up a session.
 A miss and an extra path segment share one HTML 404. An expired job shows
-only the expiry sentence. Download links wait for a later change.
+only the expiry sentence. A finished page links each output and shows the
+map and the shift graph.
 """
 
 from __future__ import annotations

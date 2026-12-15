@@ -1,10 +1,13 @@
-"""The only view of a job that may leave the server.
+"""What a token request may show or send.
 
-build_result is what a token request is allowed to show. It never includes
-a session id, a filesystem path, or the stored metadata dict.
+build_result is the public job. It never includes a session id, a filesystem
+path, or the stored metadata dict. output_file is the one finished file a
+download may send. It does not create directories.
 """
 
 from __future__ import annotations
+
+from pathlib import Path
 
 from . import config, db, jobs, sessions
 from .limits import _whole_minutes
@@ -83,6 +86,31 @@ def _output_files(job: dict) -> list[dict]:
             continue
         items.append({"id": name, "label": name, "size_bytes": path.stat().st_size})
     return items
+
+
+def output_file(token: str, name: str) -> tuple[Path, str] | None:
+    """The results folder and file name for one finished job, or None.
+
+    The checks follow build_result: a real token, no tombstone, a live row,
+    and effective status finished. The name must be one file _output_files
+    already accepted. This does not create directories.
+    """
+    if not jobs.is_token(token):
+        return None
+    if jobs.is_tombstoned(token):
+        return None
+    job = jobs.get_job_by_token(token)
+    if job is None:
+        return None
+    if jobs.effective_status(job) != jobs.STATUS_FINISHED:
+        return None
+    for item in _output_files(job):
+        if item["id"] == name:
+            folder = sessions.existing_job_results_dir(job["session_id"], job["id"])
+            if folder is None:
+                return None
+            return folder, name
+    return None
 
 
 def _expired() -> dict:
