@@ -15,6 +15,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from flask import session as flask_session
+from flask.sessions import SecureCookieSessionInterface
 
 from . import config
 
@@ -96,6 +97,21 @@ def is_token_request() -> bool:
     if not view_args or "job_id" not in view_args:
         return False
     return not is_hex_id(view_args["job_id"])
+
+
+class TokenBypassSessionInterface(SecureCookieSessionInterface):
+    """Skip saving the cookie on a token request.
+
+    Sessions are permanent, and Flask refreshes that cookie on every
+    response. Returning here leaves the response untouched, so a browser
+    that already has a cookie does not get Set-Cookie again. Other
+    requests still slide the cookie.
+    """
+
+    def save_session(self, app, session, response):
+        if is_token_request():
+            return
+        super().save_session(app, session, response)
 
 
 def existing_job_results_dir(session_id: str, job_id: str) -> Path | None:

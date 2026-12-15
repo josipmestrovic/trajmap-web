@@ -15,7 +15,12 @@ from flask import Flask, request
 from flask import session as flask_session
 
 from . import config, db
-from .sessions import get_or_create_session_id, touch_last_seen
+from .sessions import (
+    TokenBypassSessionInterface,
+    get_or_create_session_id,
+    is_token_request,
+    touch_last_seen,
+)
 
 
 def create_app(*, debug: bool = False) -> Flask:
@@ -43,10 +48,11 @@ def create_app(*, debug: bool = False) -> Flask:
 
     app.register_blueprint(pages_bp)
     app.register_blueprint(api_bp, url_prefix="/api")
+    app.session_interface = TokenBypassSessionInterface()
 
     @app.before_request
     def _ensure_session():
-        if request.endpoint == "static":
+        if request.endpoint == "static" or is_token_request():
             return
         session_id = get_or_create_session_id()
         flask_session.modified = True
