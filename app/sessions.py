@@ -102,16 +102,18 @@ def is_token_request() -> bool:
 
 
 class TokenBypassSessionInterface(SecureCookieSessionInterface):
-    """Skip saving the cookie on a token request.
+    """Skip saving the cookie on a token request or a static file.
 
     Sessions are permanent, and Flask refreshes that cookie on every
     response. Returning here leaves the response untouched, so a browser
-    that already has a cookie does not get Set-Cookie again. Other
-    requests still slide the cookie.
+    that already has a cookie does not get Set-Cookie again. Pages and
+    the 32-hex job route still slide the cookie.
     """
 
     def save_session(self, app, session, response):
-        if is_token_request():
+        from flask import request
+
+        if request.endpoint == "static" or is_token_request():
             return
         super().save_session(app, session, response)
 
