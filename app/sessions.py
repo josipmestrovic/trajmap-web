@@ -1,7 +1,9 @@
 """Session handling: a UUID cookie with no login, a directory on disk,
 and a JSON log of calls so a run can be repeated.
 
-The cookie lifetime matches the retention period and slides on each request.
+The cookie lifetime matches the retention period and slides on each ordinary
+request. A token request is skipped in the request hook and when the cookie
+is saved, so an existing cookie is not sent again.
 .last_seen is refreshed only when the session directory already exists, so a
 visit that never uploaded does not create folders. It is rewritten about
 every 10 minutes, and static files do not refresh it. Cleanup treats that
@@ -15,6 +17,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from flask import session as flask_session
+from flask.sessions import SecureCookieSessionInterface
 
 from . import config
 
@@ -76,6 +79,41 @@ _HEX_ID = re.compile(r"^[0-9a-fA-F]{32}$")
 def is_hex_id(value: str) -> bool:
     """True for the 32-character ids this app creates with uuid4().hex."""
     return isinstance(value, str) and _HEX_ID.fullmatch(value) is not None
+
+
+def is_token_request() -> bool:
+    """True for the public job route when the id is not a 32-hex session job.
+
+    A 43-character token, an unknown token, and junk such as "abc" are all
+    token requests. A 32-hex id stays the session-bound branch. An unmatched
+    URL has no view args, and that is not a token request.
+
+    Later token pages and downloads add their endpoints here. This function
+    is the only check, and it reads the route, not a flag set by the view.
+    """
+    from flask import request
+
+    if request.endpoint != "api.job_status":
+        return False
+    view_args = request.view_args
+    if not view_args or "job_id" not in view_args:
+        return False
+    return not is_hex_id(view_args["job_id"])
+
+
+class TokenBypassSessionInterface(SecureCookieSessionInterface):
+    """Skip saving the cookie on a token request.
+
+    Sessions are permanent, and Flask refreshes that cookie on every
+    response. Returning here leaves the response untouched, so a browser
+    that already has a cookie does not get Set-Cookie again. Other
+    requests still slide the cookie.
+    """
+
+    def save_session(self, app, session, response):
+        if is_token_request():
+            return
+        super().save_session(app, session, response)
 
 
 def existing_job_results_dir(session_id: str, job_id: str) -> Path | None:

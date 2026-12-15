@@ -2,7 +2,10 @@
 
 import json
 
-from app import config, db, jobs
+from flask import request
+from werkzeug.routing import Rule
+
+from app import config, db, jobs, sessions
 from app.result_view import build_result
 
 _SESSION = "ab" * 16
@@ -193,3 +196,180 @@ def test_sample_returns_its_token():
     found = jobs.get_job_by_token(body["token"])
     assert found["id"] == body["job_id"]
     assert found["function"] == "matrix2map"
+
+
+def test_is_token_request_treats_junk_like_a_token_and_hex_as_a_session():
+    from app import create_app
+
+    _ready()
+    app = create_app()
+    seen = {}
+
+    @app.before_request
+    def record():
+        seen[request.path] = sessions.is_token_request()
+
+    client = app.test_client()
+    client.get("/api/jobs/" + ("A" * 43))
+    client.get("/api/jobs/abc")
+    client.get("/api/jobs/" + ("ab" * 16))
+    client.get("/")
+    assert seen["/api/jobs/" + ("A" * 43)] is True
+    assert seen["/api/jobs/abc"] is True
+    assert seen["/api/jobs/" + ("ab" * 16)] is False
+    assert seen["/"] is False
+
+    with app.test_request_context("/"):
+        request.url_rule = Rule("/api/jobs/<job_id>", endpoint="api.job_status")
+        request.view_args = None
+        assert sessions.is_token_request() is False
+        request.view_args = {}
+        assert sessions.is_token_request() is False
+
+
+def _token_paths():
+    finished = jobs.create_job(_SESSION, "matrix2map", {})
+    jobs.mark_finished(finished, [], {})
+    expired = jobs.create_job(
+        _SESSION, "matrix2map", {}, expires_at="2000-01-01T00:00:00+00:00"
+    )
+    return (
+        ("/api/jobs/" + jobs.get_job(finished)["token"], 200),
+        ("/api/jobs/" + jobs.get_job(expired)["token"], 200),
+        ("/api/jobs/" + ("C" * 43), 404),
+        ("/api/jobs/abc", 404),
+    )
+
+
+def test_token_requests_set_no_cookie_even_when_one_is_already_stored():
+    from app import create_app
+
+    _ready()
+    app = create_app()
+    paths = _token_paths()
+    fresh = app.test_client()
+    warmed = app.test_client()
+    assert warmed.get("/").headers.getlist("Set-Cookie")
+    for path, status in paths:
+        for client in (fresh, warmed):
+            response = client.get(path)
+            assert response.status_code == status
+            assert response.headers.getlist("Set-Cookie") == []
+
+
+def test_pages_and_the_hex_route_still_refresh_the_cookie():
+    from app import create_app
+
+    _ready()
+    app = create_app()
+    client = app.test_client()
+    assert client.get("/").headers.getlist("Set-Cookie")
+    assert client.get("/").headers.getlist("Set-Cookie")
+    owner = app.test_client()
+    owner.get("/")
+    with owner.session_transaction() as flask_session:
+        session_id = flask_session["sid"]
+    job_id = jobs.create_job(session_id, "matrix2map", {})
+    other = app.test_client()
+    other.get("/")
+    foreign = other.get(f"/api/jobs/{job_id}")
+    assert foreign.status_code == 404
+    assert foreign.headers.getlist("Set-Cookie")
+    assert foreign.headers.get("X-Robots-Tag") is None
+
+
+def test_a_token_request_does_not_create_or_touch_last_seen():
+    import os
+
+    from app import create_app
+
+    _ready()
+    app = create_app()
+    token = jobs.get_job(jobs.create_job(_SESSION, "matrix2map", {}))["token"]
+    app.test_client().get("/api/jobs/" + token)
+    assert list(config.SESSIONS_DIR.iterdir()) == []
+    client = app.test_client()
+    client.get("/")
+    with client.session_transaction() as flask_session:
+        session_id = flask_session["sid"]
+    folder = config.SESSIONS_DIR / session_id
+    folder.mkdir()
+    marker = folder / ".last_seen"
+    marker.write_text("old", encoding="utf-8")
+    previous = marker.stat().st_mtime - 3600
+    os.utime(marker, (previous, previous))
+    stamped = marker.stat().st_mtime
+    client.get("/api/jobs/" + token)
+    assert marker.stat().st_mtime == stamped
+
+
+def test_token_responses_carry_the_privacy_headers():
+    from app import create_app
+
+    _ready()
+    app = create_app()
+    client = app.test_client()
+    misses = []
+    for path, status in _token_paths():
+        response = client.get(path)
+        assert response.status_code == status
+        assert response.headers["X-Robots-Tag"] == "noindex, nofollow"
+        assert response.headers["Referrer-Policy"] == "no-referrer"
+        assert response.headers["Cache-Control"] == "no-store"
+        assert response.headers.getlist("Set-Cookie") == []
+        if status == 404:
+            misses.append(response.get_data())
+    assert misses[0] == misses[1]
+    assert client.get("/").headers.get("X-Robots-Tag") is None
+    owner = app.test_client()
+    owner.get("/")
+    with owner.session_transaction() as flask_session:
+        session_id = flask_session["sid"]
+    job_id = jobs.create_job(session_id, "matrix2map", {})
+    foreign = app.test_client()
+    foreign.get("/")
+    denied = foreign.get(f"/api/jobs/{job_id}")
+    assert denied.status_code == 404
+    assert denied.headers.get("X-Robots-Tag") is None
+
+
+def test_a_trailing_slash_on_a_token_url_sets_no_cookie():
+    import os
+
+    from app import create_app
+
+    _ready()
+    app = create_app()
+    job_id = jobs.create_job(_SESSION, "matrix2map", {})
+    token = jobs.get_job(job_id)["token"]
+    warmed = app.test_client()
+    warmed.get("/")
+    with warmed.session_transaction() as flask_session:
+        session_id = flask_session["sid"]
+    folder = config.SESSIONS_DIR / session_id
+    folder.mkdir()
+    marker = folder / ".last_seen"
+    marker.write_text("old", encoding="utf-8")
+    previous = marker.stat().st_mtime - 3600
+    os.utime(marker, (previous, previous))
+    stamped = marker.stat().st_mtime
+    fresh = app.test_client()
+    cases = (
+        (f"/api/jobs/{token}/", 200),
+        ("/api/jobs/" + ("A" * 43) + "/", 404),
+        ("/api/jobs/abc/", 404),
+    )
+    for client in (fresh, warmed):
+        for path, status in cases:
+            response = client.get(path, follow_redirects=False)
+            assert response.status_code == status
+            assert response.headers.getlist("Set-Cookie") == []
+            assert response.headers["X-Robots-Tag"] == "noindex, nofollow"
+            assert response.headers["Referrer-Policy"] == "no-referrer"
+            assert response.headers["Cache-Control"] == "no-store"
+            assert marker.stat().st_mtime == stamped
+    hex_response = warmed.get("/api/jobs/" + ("ab" * 16) + "/", follow_redirects=False)
+    assert hex_response.status_code == 404
+    assert hex_response.get_json() == {"error": "Job not found."}
+    assert hex_response.headers.getlist("Set-Cookie")
+    assert hex_response.headers.get("X-Robots-Tag") is None

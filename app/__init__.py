@@ -1,7 +1,8 @@
 """Flask app factory. No ORM and no frontend build step, so the project stays small.
 
 The permanent cookie lasts as long as session retention. A page request
-slides it. Static files do not. SESSION_COOKIE_SECURE follows
+slides it. A token request does not set one, even when the browser already
+has one. Static files do not. SESSION_COOKIE_SECURE follows
 TRAJMAP_COOKIE_SECURE (default true) so plain HTTP can turn the flag off.
 An existing session directory gets a fresh .last_seen about every 10 minutes.
 The help page reads the retention setting from the app config.
@@ -15,7 +16,12 @@ from flask import Flask, request
 from flask import session as flask_session
 
 from . import config, db
-from .sessions import get_or_create_session_id, touch_last_seen
+from .sessions import (
+    TokenBypassSessionInterface,
+    get_or_create_session_id,
+    is_token_request,
+    touch_last_seen,
+)
 
 
 def create_app(*, debug: bool = False) -> Flask:
@@ -43,13 +49,24 @@ def create_app(*, debug: bool = False) -> Flask:
 
     app.register_blueprint(pages_bp)
     app.register_blueprint(api_bp, url_prefix="/api")
+    app.session_interface = TokenBypassSessionInterface()
 
     @app.before_request
     def _ensure_session():
-        if request.endpoint == "static":
+        """Slide the cookie on an ordinary request. A token request is left alone."""
+        if request.endpoint == "static" or is_token_request():
             return
         session_id = get_or_create_session_id()
         flask_session.modified = True
         touch_last_seen(session_id)
+
+    @app.after_request
+    def _token_privacy(response):
+        if not is_token_request():
+            return response
+        response.headers["X-Robots-Tag"] = "noindex, nofollow"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["Cache-Control"] = "no-store"
+        return response
 
     return app
