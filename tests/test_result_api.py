@@ -120,3 +120,44 @@ def test_build_result_expired_and_tombstoned_return_only_expired():
     live = jobs.get_job(live_id)
     jobs.add_tombstone(live["token"], live["expires_at"])
     assert build_result(live["token"]) == {"status": "expired", "outputs": []}
+
+
+def test_get_by_token_returns_the_public_job():
+    from app import create_app
+
+    _ready()
+    job_id = jobs.create_job(_SESSION, "matrix2map", {"csv_path": "uploads/matrix.csv"})
+    jobs.mark_finished(job_id, ["map.png"], {})
+    folder = config.SESSIONS_DIR / _SESSION / "results" / job_id
+    folder.mkdir(parents=True)
+    (folder / "map.png").write_bytes(b"png")
+    token = jobs.get_job(job_id)["token"]
+    client = create_app().test_client()
+    response = client.get(f"/api/jobs/{token}")
+    assert response.status_code == 200
+    body = response.get_json()
+    assert body["status"] == "finished"
+    assert body["outputs"] == [{"id": "map.png", "label": "map.png", "size_bytes": 3}]
+    assert "session_id" not in body
+
+
+def test_unknown_malformed_and_foreign_hex_share_one_not_found_body():
+    from app import create_app
+
+    _ready()
+    app = create_app()
+    owner = app.test_client()
+    owner.get("/")
+    with owner.session_transaction() as flask_session:
+        session_id = flask_session["sid"]
+    job_id = jobs.create_job(session_id, "matrix2map", {})
+    other = app.test_client()
+    other.get("/")
+    unknown = other.get("/api/jobs/" + ("B" * 43))
+    junk = other.get("/api/jobs/abc")
+    foreign = other.get(f"/api/jobs/{job_id}")
+    assert unknown.status_code == 404
+    assert junk.status_code == 404
+    assert foreign.status_code == 404
+    assert unknown.get_data() == junk.get_data() == foreign.get_data()
+    assert unknown.get_json() == {"error": "Job not found."}
