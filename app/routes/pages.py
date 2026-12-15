@@ -1,13 +1,34 @@
-"""Server-rendered pages (Jinja). No frontend build step."""
+"""Server-rendered pages (Jinja). No frontend build step.
+
+/result/<token> is the public result page. It does not look up a session.
+A miss and an extra path segment share one HTML 404. An expired job shows
+only the expiry sentence. Download links wait for a later change.
+"""
 
 from __future__ import annotations
 
 from flask import Blueprint, render_template
 
 from .. import jobs
+from ..result_view import build_result
 from ..sessions import get_or_create_session_id
 
 pages_bp = Blueprint("pages", __name__)
+
+def _utc_label(value: str | None) -> str | None:
+    """YYYY-MM-DD HH:MM:SS UTC from the public timestamp with a Z suffix."""
+    if not value or "T" not in value:
+        return None
+    date, _, clock = value.partition("T")
+    clock = clock.split(".", 1)[0].replace("Z", "").replace("+00:00", "")
+    return f"{date} {clock} UTC"
+
+
+_NOT_FOUND = "Result not found. Check the link you were given."
+_EXPIRED = (
+    "Session expired. Your files and results are no longer available. "
+    "Please upload your files again to start a new analysis."
+)
 
 
 @pages_bp.route("/")
@@ -40,3 +61,22 @@ def results(job_id: str):
 @pages_bp.route("/help")
 def help_page():
     return render_template("help.html")
+
+
+@pages_bp.route("/result/<path:token>", strict_slashes=False)
+def result_page(token: str):
+    """Public result for one token. There is no session lookup.
+
+    A path converter catches an extra segment, which is not a token, so it
+    uses the same page as any other miss. One trailing slash is ignored, so
+    /result/<token>/ is this same view.
+    """
+    if token.endswith("/"):
+        token = token[:-1]
+    view = build_result(token) if token else None
+    if view is None:
+        page = render_template("result.html", not_found=True, message=_NOT_FOUND)
+        return page, 404
+    if view.get("status") == "expired":
+        return render_template("result.html", expired=True, message=_EXPIRED)
+    return render_template("result.html", view=view, when=_utc_label, token=token)
