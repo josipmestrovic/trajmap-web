@@ -223,20 +223,26 @@ def _session_root(session_id: str) -> Path | None:
 def _canonical_relative(session_id: str, raw: str) -> str | None:
     """Session-relative forward-slash path, or None when it leaves the session.
 
-    This is the same check as sessions.resolve_within_session: join the path
-    onto the session directory and resolve it. `uploads/x/../a.csv` stays
-    inside and becomes `uploads/a.csv`. A path that resolves outside is rejected.
+    Backslashes become slashes first, so a path stored on Windows names the
+    same file when this runs on Linux. The rest matches
+    sessions.resolve_within_session: join onto the session directory and
+    resolve. `uploads/x/../a.csv` stays inside and becomes `uploads/a.csv`.
+    A path that resolves outside, or that cannot be resolved, is rejected.
     """
     root = _session_root(session_id)
     if root is None or not isinstance(raw, str) or not raw.strip():
         return None
+    text = raw.strip().replace("\\", "/")
     try:
-        candidate = (root / raw.strip()).resolve()
-    except OSError:
+        candidate = (root / text).resolve()
+    except (OSError, ValueError):
         return None
     if root != candidate and root not in candidate.parents:
         return None
-    relative = candidate.relative_to(root).as_posix()
+    try:
+        relative = candidate.relative_to(root).as_posix()
+    except ValueError:
+        return None
     return relative or None
 
 

@@ -401,6 +401,29 @@ def test_an_expired_job_with_an_escaping_path_is_still_deleted(monkeypatch, tmp_
     assert row["token_hash"] == jobs.token_hash(token)
 
 
+def test_a_nul_in_one_path_does_not_drop_the_other(monkeypatch, tmp_path):
+    data = _ready(monkeypatch, tmp_path)
+    from app import jobs
+    from app.retention import expire_jobs
+
+    folder = _session(data, _SESSION_A)
+    (folder / "uploads" / "a.csv").write_text("a\n", encoding="utf-8")
+    expired = jobs.create_job(
+        _SESSION_A,
+        "matrix2map",
+        {"csv_path": "uploads/a.csv"},
+        expires_at=_PAST,
+    )
+    jobs.create_job(
+        _SESSION_A,
+        "matrix_average",
+        {"csv_paths": ["uploads/a.csv\x00extra", "uploads/a.csv"]},
+        expires_at=_FUTURE,
+    )
+    assert expire_jobs(_NOW) == [expired]
+    assert (folder / "uploads" / "a.csv").is_file()
+
+
 def test_an_odd_result_path_is_left_alone(monkeypatch, tmp_path):
     data = _ready(monkeypatch, tmp_path)
     from app import jobs
