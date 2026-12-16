@@ -12,6 +12,9 @@ async function uploadFile(inputElement) {
     return data.path;
 }
 
+// createJob returns {job_id, status, token}. The browser opens /result/<token>.
+// job_id is only for an input path results/<job id>/<file>.
+
 async function createJob(functionName, params) {
     const res = await fetch("/api/jobs", {
         method: "POST",
@@ -20,9 +23,9 @@ async function createJob(functionName, params) {
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || "Could not create the job.");
-    return data.job_id;
+    return data;
 }
 
-function goToResults(jobId) {
-    window.location.href = `/results/${jobId}`;
+function goToResults(token) {
+    window.location.href = `/result/${encodeURIComponent(token)}`;
 }

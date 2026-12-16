@@ -1,5 +1,7 @@
 // /analyze page: upload a file or pick a finished matrix from the result menus,
-// create a job, wait, then chain the next step. Average is its own section
+// create a job, wait, then chain the next step. The browser polls
+// /api/jobs/<token> and opens /result/<token>. An input path
+// results/<job id>/<file> still uses the job id. Average is its own section
 // and can take up to eight matrices. Difference is a later section and always
 // uses exactly two, A minus B. While a job runs, the status line shows the
 // elapsed time. Any status other than finished shows error_message, or a
@@ -18,9 +20,9 @@ function failureMessage(result) {
     return result.error_message || `The job ended with status ${result.status}.`;
 }
 
-async function pollJob(jobId, statusEl) {
+async function pollJob(token, statusEl) {
     while (true) {
-        const res = await fetch(`/api/jobs/${jobId}`);
+        const res = await fetch(`/api/jobs/${encodeURIComponent(token)}`);
         let data;
         try {
             data = await res.json();
@@ -96,11 +98,10 @@ function selectResult(selectId, path) {
     }
 }
 
-function resultFileLink(sessionId, jobId, name, label) {
+function resultFileLink(token, name, label) {
     const link = document.createElement("a");
-    link.href = "/api/results/files/"
-        + encodeURIComponent(sessionId) + "/"
-        + encodeURIComponent(jobId) + "/"
+    link.href = "/api/results/"
+        + encodeURIComponent(token) + "/"
         + encodeURIComponent(name);
     link.download = name;
     link.textContent = label;
@@ -139,31 +140,33 @@ document.getElementById("preproc-run").addEventListener("click", () => {
             const molecule = document.getElementById("molecule-type").value;
 
             status.textContent = "Running preprocessing...";
-            const jobId = await createJob("preprocess", {
+            const job = await createJob("preprocess", {
                 topology_path: topologyPath,
                 trajectory_path: trajectoryPath,
                 stride,
                 molecule,
             });
-            const result = await pollJob(jobId, status);
+            const result = await pollJob(job.token, status);
             if (result.status !== "finished") { status.textContent = failureMessage(result); return; }
 
-            const meta = result.outputs.metadata || {};
-            const names = result.outputs.outputs || [];
-            status.replaceChildren(
-                document.createTextNode(
-                    `Done. ${meta.n_residues} residues, ${meta.n_frames} frames. `,
-                ),
-            );
-            names.forEach((name, index) => {
+            const meta = result.metadata || {};
+            const summary = Number.isInteger(meta.n_residues) && Number.isInteger(meta.n_frames)
+                ? `Done. ${meta.n_residues} residues, ${meta.n_frames} frames. `
+                : "Done. ";
+            const files = result.outputs || [];
+            status.replaceChildren(document.createTextNode(summary));
+            files.forEach((item, index) => {
                 if (index > 0) status.appendChild(document.createTextNode(", "));
-                const label = name === "traj2pdb_output.pdb" ? "Aligned trajectory (PDB)" : name;
-                status.appendChild(resultFileLink(result.session_id, jobId, name, label));
+                const label = item.id === "traj2pdb_output.pdb" ? "Aligned trajectory (PDB)" : item.id;
+                status.appendChild(resultFileLink(job.token, item.id, label));
             });
+            const matrix = files.find((item) => item.id === "matrix.csv");
             try {
                 await refreshMatrices();
-                selectResult("map-matrix", `results/${jobId}/${names[0]}`);
-                selectResult("shift-matrix", `results/${jobId}/${names[0]}`);
+                if (matrix) {
+                    selectResult("map-matrix", `results/${job.job_id}/${matrix.id}`);
+                    selectResult("shift-matrix", `results/${job.job_id}/${matrix.id}`);
+                }
             } catch (error) {
                 showRefreshError(status, error);
             }
@@ -248,14 +251,14 @@ document.getElementById("map-run").addEventListener("click", () => {
                 document.getElementById("map-csv-file"),
                 document.getElementById("map-matrix"),
             );
-            const jobId = await createJob("matrix2map", {
+            const job = await createJob("matrix2map", {
                 csv_path: csvPath,
                 title: document.getElementById("map-title").value,
                 vmin,
                 vmax,
                 cmap,
             });
-            goToResults(jobId);
+            goToResults(job.token);
         } catch (e) {
             status.textContent = e.message;
         }
@@ -273,7 +276,7 @@ document.getElementById("shift-run").addEventListener("click", () => {
                 document.getElementById("shift-csv-file"),
                 document.getElementById("shift-matrix"),
             );
-            const shiftJobId = await createJob("matrix2shift", {
+            const shiftJob = await createJob("matrix2shift", {
                 csv_path: csvPath,
                 res1: parseInt(document.getElementById("res1").value, 10),
                 res2: parseInt(document.getElementById("res2").value, 10),
@@ -281,10 +284,12 @@ document.getElementById("shift-run").addEventListener("click", () => {
                 time2: parseInt(document.getElementById("time2").value, 10),
             });
             status.textContent = "Computing shift data...";
-            const shiftResult = await pollJob(shiftJobId, status);
+            const shiftResult = await pollJob(shiftJob.token, status);
             if (shiftResult.status !== "finished") { status.textContent = failureMessage(shiftResult); return; }
 
-            const shiftCsvPath = `results/${shiftJobId}/${shiftResult.outputs.outputs[0]}`;
+            const shiftFile = (shiftResult.outputs || []).find((item) => item.id === "shift.csv");
+            if (!shiftFile) { status.textContent = "The shift file is missing."; return; }
+            const shiftCsvPath = `results/${shiftJob.job_id}/${shiftFile.id}`;
             const graphParams = {
                 shift_csv_path: shiftCsvPath,
                 title: "Shift graph",
@@ -298,8 +303,8 @@ document.getElementById("shift-run").addEventListener("click", () => {
             const yMax = document.getElementById("y-max").value;
             if (yMin !== "") graphParams.y_min = parseFloat(yMin);
             if (yMax !== "") graphParams.y_max = parseFloat(yMax);
-            const graphJobId = await createJob("shift2graph", graphParams);
-            goToResults(graphJobId);
+            const graphJob = await createJob("shift2graph", graphParams);
+            goToResults(graphJob.token);
         } catch (e) {
             status.textContent = e.message;
         }
@@ -377,9 +382,9 @@ document.getElementById("average-add").addEventListener("click", async () => {
     }
 });
 
-async function finishMatrixJob(status, jobId, outputName, difference) {
+async function finishMatrixJob(status, job, outputName, difference) {
     const files = document.createElement("a");
-    files.href = `/results/${encodeURIComponent(jobId)}`;
+    files.href = `/result/${encodeURIComponent(job.token)}`;
     files.textContent = "Open the files";
     status.replaceChildren(
         document.createTextNode("Done. "),
@@ -388,7 +393,7 @@ async function finishMatrixJob(status, jobId, outputName, difference) {
     );
     try {
         await refreshMatrices();
-        selectResult("map-matrix", `results/${jobId}/${outputName}`);
+        selectResult("map-matrix", `results/${job.job_id}/${outputName}`);
         if (difference) {
             writeMapLimits(-7, 7);
             seismicRangeUntouched = true;
@@ -410,11 +415,13 @@ document.getElementById("average-run").addEventListener("click", () => {
             for (const entry of averageEntries()) {
                 paths.push(await chosenMatrixPath(entry.file, entry.select));
             }
-            const jobId = await createJob("matrix_average", { csv_paths: paths });
+            const job = await createJob("matrix_average", { csv_paths: paths });
             status.textContent = "Running...";
-            const result = await pollJob(jobId, status);
+            const result = await pollJob(job.token, status);
             if (result.status !== "finished") { status.textContent = failureMessage(result); return; }
-            await finishMatrixJob(status, jobId, result.outputs.outputs[0], false);
+            const matrix = (result.outputs || []).find((item) => item.id === "average.csv");
+            if (!matrix) { status.textContent = "The average file is missing."; return; }
+            await finishMatrixJob(status, job, matrix.id, false);
         } catch (e) {
             status.textContent = e.message;
         }
@@ -428,7 +435,7 @@ document.getElementById("subtract-run").addEventListener("click", () => {
     whileRunning(button, async () => {
         try {
             status.textContent = "Reading matrices...";
-            const jobId = await createJob("matrix_subtract", {
+            const job = await createJob("matrix_subtract", {
                 csv_path_a: await chosenMatrixPath(
                     document.getElementById("diff-a-file"),
                     document.getElementById("diff-a-select"),
@@ -439,9 +446,11 @@ document.getElementById("subtract-run").addEventListener("click", () => {
                 ),
             });
             status.textContent = "Running...";
-            const result = await pollJob(jobId, status);
+            const result = await pollJob(job.token, status);
             if (result.status !== "finished") { status.textContent = failureMessage(result); return; }
-            await finishMatrixJob(status, jobId, result.outputs.outputs[0], true);
+            const matrix = (result.outputs || []).find((item) => item.id === "difference.csv");
+            if (!matrix) { status.textContent = "The difference file is missing."; return; }
+            await finishMatrixJob(status, job, matrix.id, true);
         } catch (e) {
             status.textContent = e.message;
         }

@@ -28,7 +28,7 @@ document.getElementById("sample-btn").addEventListener("click", async () => {
         const res = await fetch("/api/sample", { method: "POST" });
         const data = await res.json();
         if (!res.ok) { status.textContent = data.error || "Error loading sample data."; return; }
-        window.location.href = `/results/${data.job_id}`;
+        window.location.href = `/result/${encodeURIComponent(data.token)}`;
     } catch (e) {
         status.textContent = "Network error.";
     }
