@@ -134,7 +134,6 @@ def _public_metadata(job: dict) -> dict:
 
 def _expired() -> dict:
     return {"status": jobs.STATUS_EXPIRED, "outputs": []}
-    return {"status": jobs.STATUS_EXPIRED, "outputs": []}
 
 
 def build_result(token) -> dict | None:
