@@ -108,7 +108,7 @@ sudo systemctl status trajmap-worker.service
 sudo journalctl -u trajmap-web.service -u trajmap-worker.service -f
 ```
 
-The page is `http://<this-machine>:8000` when you keep the bind address in `gunicorn.conf.py`. Port 8000 is the example. It is not 80 and not 443. Gunicorn stays at one process because failed token lookups are counted in that process's memory. Do not raise `workers` in `gunicorn.conf.py` until that counter moves to SQLite or nginx. There is no proxy, so the client address is the connecting address. When nginx is added, set `ProxyFix(x_for=1)` before trusting `X-Forwarded-For`. `TRAJMAP_LOOKUP_FAILURE_MAX` (default 20) and `TRAJMAP_LOOKUP_WINDOW_SECONDS` (default 600) are placeholders in the env file.
+The page is `http://<this-machine>:8000` when you keep the bind address in `gunicorn.conf.py`. Port 8000 is the example. It is not 80 and not 443. Gunicorn stays at one process because failed token lookups are counted in that process's memory. Do not raise `workers` in `gunicorn.conf.py` until that counter moves to SQLite or nginx. There is no proxy, so the client address is the connecting address. When nginx is added, set `ProxyFix(x_for=1)` before trusting `X-Forwarded-For`, and give its access log the same omission as gunicorn: no path, query, request line, or referer, because a token is in the path and in the referer of a download. Gunicorn's own access log already leaves those four out and records the client, time, method, protocol, status, size, duration, and user agent. `TRAJMAP_LOOKUP_FAILURE_MAX` (default 20) and `TRAJMAP_LOOKUP_WINDOW_SECONDS` (default 600) are placeholders in the env file.
 
 Press Ctrl+C to leave the log. The services keep running.
 
@@ -187,7 +187,7 @@ curl -I http://localhost:8000/
 
 The first line is `HTTP/1.1 200 OK`.
 
-From an address you allowed through the firewall, open `http://<this-machine>:8000/` in a browser. Click `Try sample data`. The line under the button says `Loading sample data...`. The browser then opens the results page. You should see `Status: finished`, a map picture, and a link `Download map.png`. If you open the page a moment earlier, `Status:` is `running` and the page says `Job is queued or running — this page will update automatically.` It reloads by itself and then shows `finished`.
+From an address you allowed through the firewall, open `http://<this-machine>:8000/` in a browser. Click `Try sample data`. The line under the button says `Loading sample data...`. The browser then opens `/result/<token>`. You should see `Status: finished`, a map picture, and a link `map.png`. If you open the page a moment earlier, `Status:` is `running` and the page shows a running clock. It reloads by itself when the status changes and then shows `finished`.
 
 ### 2. Normal job
 
@@ -195,9 +195,9 @@ On the home page, click `Start an analysis`. Choose a small trajectory of your o
 
 You should see `Uploading files...`, then `Running preprocessing...`, then `Running for` and a clock such as `0:12`. When it finishes, the line starts with `Done.` and names the residue count and the frame count, for example `Done. 100 residues, 50 frames.` The numbers come from your file. The line also has links `matrix.csv` and `Aligned trajectory (PDB)`. Click each link. The file downloads.
 
-The result menu under Trajectory map already has that matrix. Click `Generate map`. The results page shows `Status: finished`, a map picture, and `Download map.png`. Click the link. The file downloads.
+The result menu under Trajectory map already has that matrix. Click `Generate map`. The result page at `/result/<token>` shows `Status: finished`, a map picture, and a link `map.png`. Click the link. The file downloads.
 
-Go back to Analyze. The shift result menu has the same matrix. The trajectory needs at least 10 frames. Set `Residue 1` to 1, `Residue 2` to 1, `Frame 1` to 2, and `Frame 2` to 10. If the `Done.` line shows fewer than 10 frames, set `Frame 2` to that last frame number. Click `Generate shift graph`. You should see `Reading the matrix...`, then `Computing shift data...`. The results page then shows `Status: finished` and `Download graph.png`. Click the link. The file downloads.
+Go back to Analyze. The shift result menu has the same matrix. The trajectory needs at least 10 frames. Set `Residue 1` to 1, `Residue 2` to 1, `Frame 1` to 2, and `Frame 2` to 10. If the `Done.` line shows fewer than 10 frames, set `Frame 2` to that last frame number. Click `Generate shift graph`. You should see `Reading the matrix...`, then `Computing shift data...`. The result page then shows `Status: finished` and a link `graph.png`. Click the link. The file downloads.
 
 ### 3. Timeout
 
@@ -249,7 +249,7 @@ The line under `Run preprocessing` becomes exactly:
 The server stopped while this job was running. Please run it again.
 ```
 
-The results page for that job, if you have it open, reloads once. `Status:` becomes `interrupted`. The same sentence is on the page. The sentence `Job is queued or running — this page will update automatically.` is gone, and the page does not keep asking for an update.
+The result page for that job, if you have it open, reloads once. `Status:` becomes `interrupted`. The same sentence is on the page, and the page does not keep asking for an update.
 
 ```bash
 sudo systemctl start trajmap-worker
@@ -280,7 +280,7 @@ The line under `Run preprocessing` becomes exactly:
 The server restarted while this job was running. Please run it again.
 ```
 
-The results page for that job, if you have it open, reloads once. `Status:` is `interrupted`, the same sentence is on the page, and the page does not keep asking for an update.
+The result page for that job, if you have it open, reloads once. `Status:` is `interrupted`, the same sentence is on the page, and the page does not keep asking for an update.
 
 ### 6. Reboot
 

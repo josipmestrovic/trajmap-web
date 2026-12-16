@@ -109,8 +109,9 @@ class TokenBypassSessionInterface(SecureCookieSessionInterface):
 
     Sessions are permanent, and Flask refreshes that cookie on every
     response. Returning here leaves the response untouched, so a browser
-    that already has a cookie does not get Set-Cookie again. Pages and
-    the 32-hex job route still slide the cookie.
+    that already has a cookie does not get Set-Cookie again. Ordinary
+    pages still slide the cookie. A job-status URL does not, including
+    one that uses a 32-hex id.
     """
 
     def save_session(self, app, session, response):

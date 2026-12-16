@@ -12,8 +12,8 @@ analyze page to reuse without a new upload. interrupt_jobs_left_running
 marks every running job interrupted when the single worker starts after a
 restart. Queued jobs stay queued.
 
-result_view.build_result is the only public view of a job. A token GET
-uses it. This module still returns the full row to the session-bound route.
+result_view.build_result is the only public view of a job. Callers inside
+the app still receive the full row.
 """
 
 from __future__ import annotations
@@ -75,7 +75,7 @@ def _now() -> str:
 def format_utc_timestamp(value: str | None) -> str | None:
     """UTC with milliseconds and a Z suffix, so browsers can parse it.
 
-    The job status API and the results page both use this. A value stored
+    The job status API and the result page both use this. A value stored
     with microseconds and a numeric offset is rewritten to the same shape.
     """
     if not value:
