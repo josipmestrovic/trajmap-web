@@ -39,13 +39,22 @@ def test_is_token_request_includes_every_result_page():
     client.get("/api/jobs/" + ("ab" * 16))
     assert seen["/"] is False
     assert seen["/results/" + ("ab" * 16)] is False
-    assert seen["/api/jobs/" + ("ab" * 16)] is False
+    assert seen["/api/jobs/" + ("ab" * 16)] is True
 
     with app.test_request_context("/result/abc"):
         request.url_rule = Rule("/result/<path:token>", endpoint="pages.result_page")
         for args in ({"token": "abc"}, {"token": "A" * 43}, {"token": "ab" * 16}, None, {}):
             request.view_args = args
             assert sessions.is_token_request() is True
+
+
+def test_an_old_results_url_is_not_found():
+    from app import create_app
+
+    _ready()
+    response = create_app().test_client().get("/results/" + ("ab" * 16))
+    assert response.status_code == 404
+    assert b"Result not found" not in response.data
 
 
 _PRIVATE = {

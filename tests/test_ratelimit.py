@@ -201,7 +201,7 @@ def test_a_session_route_is_not_limited(monkeypatch):
         assert client.get("/api/jobs/" + unknown).status_code == 404
     assert client.get("/").status_code == 200
     assert client.get("/static/style.css").status_code == 200
-    assert client.get("/api/jobs/" + job_id).status_code == 404
+    assert client.get("/api/jobs/" + job_id).status_code == 429
 
 
 def test_a_forwarded_for_header_does_not_change_the_client(monkeypatch):
@@ -323,3 +323,16 @@ def test_gunicorn_stays_at_one_worker_while_the_lookup_limiter_is_in_memory():
         "The lookup limiter is in process memory. "
         "Move it to SQLite or nginx before raising workers."
     )
+
+
+def test_the_gunicorn_access_log_omits_the_path_and_referer():
+    import importlib.util
+    from pathlib import Path
+
+    path = Path(__file__).resolve().parents[1] / "gunicorn.conf.py"
+    spec = importlib.util.spec_from_file_location("gunicorn_conf_access", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    text = module.access_log_format
+    for field in ("%(r)s", "%(U)s", "%(q)s", "%(f)s"):
+        assert field not in text

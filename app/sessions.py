@@ -84,10 +84,9 @@ def is_hex_id(value: str) -> bool:
 def is_token_request() -> bool:
     """True for a public token URL.
 
-    The result page and the token download are always token requests,
-    including a 32-hex string, junk, and a request whose view args are
-    missing. The job API is a token request only when the id is not a
-    32-hex session job. An unmatched URL has no view args, and that is
+    The result page, the token download, and every job-status request are
+    token requests, including a 32-hex string, junk, and a request whose
+    view args are missing. An unmatched URL has no view args, and that is
     not a token request.
 
     The lookup limit counts a request exactly when this function is true.
@@ -96,14 +95,13 @@ def is_token_request() -> bool:
     """
     from flask import request
 
-    if request.endpoint in {"pages.result_page", "api.download_by_token"}:
+    if request.endpoint in {
+        "pages.result_page",
+        "api.download_by_token",
+        "api.job_status",
+    }:
         return True
-    if request.endpoint != "api.job_status":
-        return False
-    view_args = request.view_args
-    if not view_args or "job_id" not in view_args:
-        return False
-    return not is_hex_id(view_args["job_id"])
+    return False
 
 
 class TokenBypassSessionInterface(SecureCookieSessionInterface):
@@ -111,8 +109,9 @@ class TokenBypassSessionInterface(SecureCookieSessionInterface):
 
     Sessions are permanent, and Flask refreshes that cookie on every
     response. Returning here leaves the response untouched, so a browser
-    that already has a cookie does not get Set-Cookie again. Pages and
-    the 32-hex job route still slide the cookie.
+    that already has a cookie does not get Set-Cookie again. Ordinary
+    pages still slide the cookie. A job-status URL does not, including
+    one that uses a 32-hex id.
     """
 
     def save_session(self, app, session, response):

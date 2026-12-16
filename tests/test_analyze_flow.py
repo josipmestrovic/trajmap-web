@@ -71,7 +71,7 @@ def test_preprocess_lists_the_pdb_only_when_the_core_wrote_it(monkeypatch, tmp_p
     assert missing["outputs"] == ["matrix.csv"]
 
 
-def test_pdb_download_is_limited_to_the_owning_session(monkeypatch, tmp_path):
+def test_the_old_pdb_url_returns_no_bytes_even_to_the_owner(monkeypatch, tmp_path):
     data = _point_data_at(monkeypatch, tmp_path)
     from app import create_app
 
@@ -88,14 +88,10 @@ def test_pdb_download_is_limited_to_the_owning_session(monkeypatch, tmp_path):
     (job_dir / "traj2pdb_output.pdb").write_bytes(b"ATOM")
 
     url = f"/api/results/files/{session_id}/{job_id}/traj2pdb_output.pdb"
-    assert owner.get(url).data == b"ATOM"
-
-    other = app.test_client()
-    other.get("/")
-    denied = other.get(url)
-    assert denied.status_code == 404
-    assert denied.get_json()["error"] == "Job not found."
-    assert b"ATOM" not in denied.data
+    response = owner.get(url)
+    assert response.status_code == 404
+    assert b"ATOM" not in response.data
+    assert response.get_json()["error"] == "Job not found."
 
 
 @pytest.mark.parametrize(
@@ -149,8 +145,9 @@ def test_matrices_are_the_callers_finished_csvs_newest_first(monkeypatch, tmp_pa
     assert matrices[1]["n_frames"] == 4
     assert matrices[1]["path"] == f"results/{older}/matrix.csv"
 
-    status = owner.get(f"/api/jobs/{older}").get_json()
-    assert status["session_id"] == session_id
+    token = jobs.get_job(older)["token"]
+    status = owner.get(f"/api/jobs/{token}").get_json()
+    assert "session_id" not in status
 
     other = app.test_client()
     other.get("/")

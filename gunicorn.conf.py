@@ -20,3 +20,5 @@ timeout = 3600
 graceful_timeout = 30
 accesslog = "-"
 errorlog = "-"
+# No path, query, request line, or referer: a token sits in all of them.
+access_log_format = '%(h)s %(t)s "%(m)s %(H)s" %(s)s %(b)s %(M)s "%(a)s"'

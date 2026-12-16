@@ -1,16 +1,16 @@
 """JSON API used by the frontend: limits, upload, job create/status, the session's
 reusable matrices, sample data, and result download. started_at uses
-jobs.format_utc_timestamp, the same UTC form as the results page.
+jobs.format_utc_timestamp, the same UTC form as the result page.
 
-GET /api/jobs/<token> returns result_view.build_result and does not check
-the session. That response sets no cookie and sends the privacy headers.
-The 32-hex GET stays session-bound and is unchanged.
+GET /api/jobs/<id> returns result_view.build_result for a token and the
+same JSON 404 for anything else, including a 32-hex id. That response sets
+no cookie and sends the privacy headers.
 
 GET /api/results/<token>/<name> sends one file of a finished job. Every
-miss is the same JSON 404, including an expired job. The response sets no
-cookie, sends the privacy headers, and sets X-Content-Type-Options to
-nosniff. The type comes from the extension, not from the operating system.
-The older /api/results/files/... route stays session-bound.
+miss is the same JSON 404, including an expired job and the old files URL.
+The response sets no cookie, sends the privacy headers, and sets
+X-Content-Type-Options to nosniff. The type comes from the extension, not
+from the operating system.
 """
 
 from __future__ import annotations
@@ -93,33 +93,17 @@ def _job_not_found():
 
 @api_bp.route("/jobs/<job_id>", methods=["GET"], strict_slashes=False)
 def job_status(job_id: str):
-    """A 32-hex id stays session-bound. A token is the public view.
+    """Public status for a token. Anything else is the same 404.
 
-    The token response sets no session cookie. It sends X-Robots-Tag,
-    Referrer-Policy, and Cache-Control. The 32-hex response does not.
-    A trailing slash is this same view. It is not a separate response,
-    so it cannot set a cookie on its own.
+    The response sets no session cookie. It sends X-Robots-Tag,
+    Referrer-Policy, and Cache-Control. A trailing slash is this same view.
     """
-    if jobs.is_token(job_id):
-        body = build_result(job_id)
-        if body is None:
-            return _job_not_found()
-        return jsonify(body)
-    if not sessions.is_hex_id(job_id):
+    if not jobs.is_token(job_id):
         return _job_not_found()
-    session_id = get_or_create_session_id()
-    job = jobs.get_job(job_id)
-    if job is None or job["session_id"] != session_id:
+    body = build_result(job_id)
+    if body is None:
         return _job_not_found()
-    return jsonify({
-        "job_id": job["id"],
-        "session_id": job["session_id"],
-        "function": job["function"],
-        "status": job["status"],
-        "outputs": job["outputs"],
-        "error_message": job["error_message"],
-        "started_at": jobs.format_utc_timestamp(job["started_at"]),
-    })
+    return jsonify(body)
 
 
 @api_bp.route("/matrices", methods=["GET"])
@@ -144,38 +128,13 @@ def load_sample():
     return jsonify({"job_id": job_id, "token": token})
 
 
-@api_bp.route("/results/files/<session_id>/<job_id>/<path:filename>")
-def download_result(session_id: str, job_id: str, filename: str):
-    """Send one result file. A bad id, another session, or a missing folder is 404.
-
-    The folder is not created. A name that is not a single file in that folder
-    is also 404, including .. and encoded dots.
-    """
-    current_session = get_or_create_session_id()
-    not_found = jsonify({"error": "Job not found."})
-    if session_id != current_session or not sessions.is_hex_id(session_id):
-        return not_found, 404
-    if not sessions.is_hex_id(job_id):
-        return not_found, 404
-    job = jobs.get_job(job_id)
-    if job is None or job["session_id"] != session_id:
-        return not_found, 404
-    directory = sessions.existing_job_results_dir(session_id, job_id)
-    if directory is None:
-        return not_found, 404
-    plain_name = Path(filename).name
-    if plain_name != filename or plain_name in {"", ".", ".."}:
-        return not_found, 404
-    return send_from_directory(directory, plain_name)
-
-
 @api_bp.route("/results/<path:rest>", strict_slashes=False)
 def download_by_token(rest: str):
     """One public file for a finished job. Every miss is the same 404.
 
     A path converter catches a missing name, an extra segment, and a
     trailing slash, so those are not Flask's ordinary 404. The old
-    /results/files/... route is more specific and still wins for its URLs.
+    /results/files/... URL is extra segments of this same view.
     """
     parts = rest.split("/")
     if len(parts) != 2 or not all(parts):
