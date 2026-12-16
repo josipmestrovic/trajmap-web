@@ -5,7 +5,12 @@ through the dispatcher. Start it separately from the web process:
 On start, every job still marked running is marked interrupted and its
 partial results are removed. A locked folder or result file is logged and
 skipped, so it cannot stop the worker before the loop. Queued jobs stay
-queued. Keep one worker.
+queued. A queued job whose expiry has passed is left queued and is not
+started. There is no abort in the middle of a run: the run time limit is
+far below the retention time. A running job that passes its expiry is stored
+normally, and the result page shows expired. Cleanup never touches a running
+job. That rule is enforced when cleanup deletes expired jobs. This process
+does not delete an expired job's files. Keep one worker.
 Each job runs in a spawned child. This process is the only writer of job
 status. The child writes data/job-results/<job_id>.json. A job that runs
 longer than its timeout is stored as timeout and its partial results are

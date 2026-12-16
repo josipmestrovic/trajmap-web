@@ -10,7 +10,8 @@ A tombstone keeps the hash of a deleted token, not the token.
 list_matrices is the session's finished matrix CSVs, newest first, for the
 analyze page to reuse without a new upload. interrupt_jobs_left_running
 marks every running job interrupted when the single worker starts after a
-restart. Queued jobs stay queued.
+restart. Queued jobs stay queued. claim_next_job skips a queued job whose
+expiry has passed and leaves that row queued.
 
 result_view.build_result is the only public view of a job. Callers inside
 the app still receive the full row.
@@ -194,25 +195,40 @@ def effective_status(job: dict, now=None) -> str:
     return stored
 
 
-def claim_next_job() -> Optional[dict]:
-    """Atomically take the oldest queued job and mark it running."""
+def claim_next_job(now=None) -> Optional[dict]:
+    """Atomically take the oldest queued job that has not expired and mark it running.
+
+    Expiry is effective_status, so the boundary and a missing expires_at
+    match the result page. The check is in Python: the stored ISO strings
+    do not all share one text form. An expired queued row stays queued.
+    now is a datetime or an ISO string for tests. None uses the clock.
+    """
     conn = db_module.get_connection()
     try:
         conn.execute("BEGIN IMMEDIATE")
-        row = conn.execute(
-            "SELECT * FROM jobs WHERE status = 'queued' ORDER BY created_at LIMIT 1"
-        ).fetchone()
-        if row is None:
+        rows = conn.execute(
+            "SELECT * FROM jobs WHERE status = 'queued' ORDER BY created_at"
+        ).fetchall()
+        chosen = None
+        for row in rows:
+            if effective_status(_row_to_dict(row), now=now) == STATUS_EXPIRED:
+                continue
+            chosen = row
+            break
+        if chosen is None:
             conn.commit()
             return None
-        conn.execute(
-            "UPDATE jobs SET status = 'running', started_at = ? WHERE id = ?",
-            (_now(), row["id"]),
+        updated = conn.execute(
+            "UPDATE jobs SET status = 'running', started_at = ? "
+            "WHERE id = ? AND status = 'queued'",
+            (_now(), chosen["id"]),
         )
         conn.commit()
+        if updated.rowcount != 1:
+            return None
     finally:
         conn.close()
-    return _row_to_dict(row)
+    return _row_to_dict(chosen)
 
 
 def mark_finished(job_id: str, outputs: list[str], metadata: dict) -> None:

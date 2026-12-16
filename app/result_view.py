@@ -35,10 +35,12 @@ def _source_label(job: dict) -> str:
 
 
 def _jobs_ahead(job: dict) -> int | None:
-    """How many queued jobs claim_next_job would take before this one.
+    """How many earlier queued jobs are still in the table.
 
     The count compares created_at as text, the same ORDER BY claim_next_job
-    uses. A tie on created_at is not counted as ahead.
+    uses. A tie on created_at is not counted as ahead. A queued job whose
+    expiry has passed is included. claim_next_job skips that job, so the
+    count can be higher than the number of jobs the worker will start.
     """
     if job.get("status") != jobs.STATUS_QUEUED:
         return None
