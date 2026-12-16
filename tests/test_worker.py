@@ -386,64 +386,6 @@ def test_an_unexpected_exception_keeps_the_generic_message(monkeypatch, tmp_path
     assert _failed_log(data, session_id)["status"] == "failed"
 
 
-def test_results_page_started_at_matches_the_api_clock(monkeypatch, tmp_path):
-    _point_data_at(monkeypatch, tmp_path)
-    import re
-
-    from app import create_app, db, jobs
-
-    db.init_db()
-    client = create_app().test_client()
-    client.get("/")
-    with client.session_transaction() as sess:
-        session_id = sess["sid"]
-    job_id = jobs.create_job(session_id, "validate_csv", {"csv_path": "uploads/a.csv"})
-    jobs.claim_next_job()
-    page = client.get(f"/results/{job_id}").get_data(as_text=True)
-    match = re.search(r'data-started="([^"]*)"', page)
-    assert match is not None
-    assert re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z", match.group(1))
-
-
-def _results_page_for_status(monkeypatch, tmp_path, status, error_message):
-    _point_data_at(monkeypatch, tmp_path)
-    from app import create_app, db, jobs
-
-    db.init_db()
-    client = create_app().test_client()
-    client.get("/")
-    with client.session_transaction() as sess:
-        session_id = sess["sid"]
-    job_id = jobs.create_job(session_id, "matrix2map", {})
-    conn = db.get_connection()
-    try:
-        conn.execute(
-            "UPDATE jobs SET status = ?, error_message = ? WHERE id = ?",
-            (status, error_message, job_id),
-        )
-        conn.commit()
-    finally:
-        conn.close()
-    return client.get(f"/results/{job_id}").get_data(as_text=True)
-
-
-def test_a_timeout_result_shows_its_message(monkeypatch, tmp_path):
-    page = _results_page_for_status(
-        monkeypatch,
-        tmp_path,
-        "timeout",
-        "The job took longer than 1 minute and was stopped.",
-    )
-    assert "The job took longer than 1 minute and was stopped." in page
-    assert "Job is queued or running" not in page
-
-
-def test_a_terminal_status_without_a_message_names_the_status(monkeypatch, tmp_path):
-    page = _results_page_for_status(monkeypatch, tmp_path, "interrupted", None)
-    assert "The job ended with status interrupted." in page
-    assert "Job is queued or running" not in page
-
-
 def test_job_status_started_at_is_utc_with_milliseconds(monkeypatch, tmp_path):
     _point_data_at(monkeypatch, tmp_path)
     import re

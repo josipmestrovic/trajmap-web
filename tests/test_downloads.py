@@ -71,9 +71,8 @@ def test_another_session_cannot_download_or_read_the_job(monkeypatch, tmp_path):
     assert "secret failure text" not in status.get_data(as_text=True)
 
     page = other.get(f"/results/{job_id}")
-    assert page.status_code == 200
+    assert page.status_code == 404
     assert "secret failure text" not in page.get_data(as_text=True)
-    assert "does not belong" in page.get_data(as_text=True)
     assert (data / "sessions" / session_id / "results" / job_id).is_dir()
 
 

@@ -1,6 +1,5 @@
 """Browser pages must not keep the old result URLs.
 
-results.html is the old session page. It stays until PR 3f and is not scanned.
 A path results/<job id>/<file> with no leading slash is a server input, not a
 URL the browser opens. /api/results/<token>/... is the token download, so a
 bare check for /results/ would reject it. The old page is /results/ only when
@@ -27,10 +26,6 @@ def test_the_checker_allows_a_token_download_and_rejects_the_old_page():
 
 def test_the_front_end_has_no_old_result_links():
     paths = list((ROOT / "app" / "static").glob("*.js"))
-    paths += [
-        path
-        for path in (ROOT / "app" / "templates").glob("*.html")
-        if path.name != "results.html"
-    ]
+    paths += list((ROOT / "app" / "templates").glob("*.html"))
     offenders = [path.name for path in paths if _old_result_link(path.read_text(encoding="utf-8"))]
     assert offenders == []

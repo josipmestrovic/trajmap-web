@@ -48,6 +48,15 @@ def test_is_token_request_includes_every_result_page():
             assert sessions.is_token_request() is True
 
 
+def test_an_old_results_url_is_not_found():
+    from app import create_app
+
+    _ready()
+    response = create_app().test_client().get("/results/" + ("ab" * 16))
+    assert response.status_code == 404
+    assert b"Result not found" not in response.data
+
+
 _PRIVATE = {
     "X-Robots-Tag": "noindex, nofollow",
     "Referrer-Policy": "no-referrer",
