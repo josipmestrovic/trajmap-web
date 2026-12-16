@@ -1,13 +1,13 @@
 """Delete idle sessions, and expired jobs with their files.
 
-The worker calls cleanup_expired_sessions at start and on an interval.
-run_cleanup deletes expired jobs first and then calls that same session
-cleanup. The worker does not call run_cleanup yet.
+The worker calls run_cleanup at start and on an interval. That deletes
+expired jobs first and then calls cleanup_expired_sessions.
 Last activity is the newest of .last_seen, the session's job times, and the
-newest file time in the folder. A session with a queued or running job is
-kept, including a job that becomes queued or running while cleanup is
-looking. A job queued in the milliseconds between that second check and
-rmtree can keep its row after the files are gone; that window is accepted.
+newest file time in the folder. Deleting a job's files puts those directory
+times back, so the deletion itself is not activity. A session with a queued
+or running job is kept, including a job that becomes queued or running
+while cleanup is looking. A job queued in the milliseconds between that
+second check and rmtree can keep its row after the files are gone; that window is accepted.
 Each run also deletes rows whose session folder is already missing, except
 queued and running. A database error is logged and tried again next time.
 Queued and running rows are kept.
@@ -19,6 +19,7 @@ The database file is outside this walk. The sample matrix ships with the app.
 from __future__ import annotations
 
 import logging
+import os
 import shutil
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -38,6 +39,38 @@ def _parse_time(value: str | None) -> datetime | None:
     if parsed.tzinfo is None:
         return parsed.replace(tzinfo=timezone.utc)
     return parsed
+
+
+def _directory_times(root: Path) -> list[tuple[Path, float, float]]:
+    """Times of this session's directories, taken before any file is deleted."""
+    recorded = []
+    if not root.is_dir() or root.is_symlink():
+        return recorded
+    paths = [root]
+    try:
+        paths.extend(path for path in root.rglob("*"))
+    except OSError:
+        logger.exception("Could not list %s before deleting job files.", root)
+    for path in paths:
+        if path.is_symlink() or not path.is_dir():
+            continue
+        try:
+            stat = path.stat()
+        except OSError:
+            continue
+        recorded.append((path, stat.st_atime, stat.st_mtime))
+    return recorded
+
+
+def _restore_directory_times(recorded: list[tuple[Path, float, float]]) -> None:
+    """Put directory times back. Unlinking a file would otherwise look like activity."""
+    for path, atime, mtime in recorded:
+        if path.is_symlink() or not path.is_dir():
+            continue
+        try:
+            os.utime(path, (atime, mtime))
+        except OSError:
+            logger.exception("Could not restore the time on %s.", path)
 
 
 def _mtime(path: Path) -> datetime | None:
@@ -562,7 +595,8 @@ def expire_jobs(now=None, dry_run: bool = False) -> list[str]:
     The decision is made in Python. A missing expiry is not expired, and a
     running job is never expired. dry_run deletes nothing and returns the
     same ids a real run would try. A path outside the session does not keep
-    the row. A file that cannot be deleted does.
+    the row. A file that cannot be deleted does. Directory times are put
+    back after the deletes, so this pass is not session activity.
     """
     loaded = _load_jobs()
     live: set[tuple[str, str]] = set()
@@ -580,15 +614,26 @@ def expire_jobs(now=None, dry_run: bool = False) -> list[str]:
             live.add((job["session_id"], relative))
     if dry_run:
         return [job["id"] for job in expired]
-    deleted: list[str] = []
+    recorded: list[tuple[Path, float, float]] = []
+    seen: set[Path] = set()
     for job in expired:
-        if not _delete_job_files(job, live, remaining):
-            logger.error("Job %s was left in place because a file could not be deleted.", job["id"])
+        root = _session_root(job["session_id"])
+        if root is None or root in seen:
             continue
-        if not _drop_row(job):
-            continue
-        remaining.discard(job["id"])
-        deleted.append(job["id"])
+        seen.add(root)
+        recorded.extend(_directory_times(root))
+    deleted: list[str] = []
+    try:
+        for job in expired:
+            if not _delete_job_files(job, live, remaining):
+                logger.error("Job %s was left in place because a file could not be deleted.", job["id"])
+                continue
+            if not _drop_row(job):
+                continue
+            remaining.discard(job["id"])
+            deleted.append(job["id"])
+    finally:
+        _restore_directory_times(recorded)
     return deleted
 
 

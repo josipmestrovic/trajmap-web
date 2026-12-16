@@ -9,8 +9,8 @@ queued. A queued job whose expiry has passed is left queued and is not
 started. There is no abort in the middle of a run: the run time limit is
 far below the retention time. A running job that passes its expiry is stored
 normally, and the result page shows expired. Cleanup never touches a running
-job. That rule is enforced when cleanup deletes expired jobs. This process
-does not delete an expired job's files. Keep one worker.
+job. The worker's cleanup deletes an expired job and its files. A running
+job is not expired, so its files stay. Keep one worker.
 Each job runs in a spawned child. This process is the only writer of job
 status. The child writes data/job-results/<job_id>.json. A job that runs
 longer than its timeout is stored as timeout and its partial results are
@@ -453,19 +453,20 @@ def _error_backoff_seconds() -> float:
 
 
 def cleanup_if_due(force: bool = False) -> None:
-    """Delete idle sessions now, or when the cleanup interval has passed.
+    """Delete expired jobs and idle sessions when the interval has passed.
 
-    A failure here is logged and does not stop the worker, including the
-    forced cleanup at startup.
+    run_cleanup deletes the jobs and then the idle sessions, so this does
+    not call the session cleanup again. A failure is logged and does not
+    stop the worker, including the forced cleanup at startup.
     """
     global _next_cleanup
     now = time.monotonic()
     if not force and now < _next_cleanup:
         return
     try:
-        retention.cleanup_expired_sessions()
+        retention.run_cleanup()
     except Exception:
-        logger.exception("Session cleanup failed.")
+        logger.exception("Cleanup failed.")
     _next_cleanup = time.monotonic() + config.CLEANUP_INTERVAL_MINUTES * 60
 
 
