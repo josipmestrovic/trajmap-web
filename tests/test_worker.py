@@ -1063,3 +1063,60 @@ def test_a_session_that_cannot_be_deleted_is_skipped(monkeypatch, tmp_path):
 
     monkeypatch.setattr(retention, "cleanup_expired_sessions", explode)
     cleanup_if_due(force=True)
+
+
+def test_cleanup_if_due_skips_until_it_is_time(monkeypatch):
+    import time
+
+    from app import retention, worker
+
+    calls = {"run": 0}
+
+    def wrapped_run(*args, **kwargs):
+        calls["run"] += 1
+        return []
+
+    monkeypatch.setattr(retention, "run_cleanup", wrapped_run)
+    worker._next_cleanup = time.monotonic() + 3600
+    worker.cleanup_if_due()
+    assert calls["run"] == 0
+
+
+def test_cleanup_if_due_runs_the_job_cleanup_once(monkeypatch):
+    from app import retention, worker
+
+    calls = {"run": 0, "sessions": 0}
+    real_run = retention.run_cleanup
+    real_sessions = retention.cleanup_expired_sessions
+
+    def wrapped_run(*args, **kwargs):
+        calls["run"] += 1
+        return real_run(*args, **kwargs)
+
+    def wrapped_sessions(*args, **kwargs):
+        calls["sessions"] += 1
+        return real_sessions(*args, **kwargs)
+
+    monkeypatch.setattr(retention, "run_cleanup", wrapped_run)
+    monkeypatch.setattr(retention, "cleanup_expired_sessions", wrapped_sessions)
+    worker._next_cleanup = 0.0
+    worker.cleanup_if_due()
+    assert calls == {"run": 1, "sessions": 1}
+
+
+def test_a_cleanup_failure_is_logged_and_the_worker_continues(monkeypatch, caplog):
+    import logging
+
+    from app import db, retention, worker
+
+    db.init_db()
+
+    def explode(*_args, **_kwargs):
+        raise RuntimeError("cleanup exploded")
+
+    monkeypatch.setattr(retention, "run_cleanup", explode)
+    worker._next_cleanup = 0.0
+    caplog.set_level(logging.ERROR, logger="trajmap.worker")
+    worker.cleanup_if_due(force=True)
+    assert "Cleanup failed." in caplog.text
+    assert worker.run_once() is False

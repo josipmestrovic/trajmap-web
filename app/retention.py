@@ -1,8 +1,7 @@
 """Delete idle sessions, and expired jobs with their files.
 
-The worker calls cleanup_expired_sessions at start and on an interval.
-run_cleanup deletes expired jobs first and then calls that same session
-cleanup. The worker does not call run_cleanup yet.
+The worker calls run_cleanup at start and on an interval. That deletes
+expired jobs first and then calls cleanup_expired_sessions.
 Last activity is the newest of .last_seen, the session's job times, and the
 newest file time in the folder. A session with a queued or running job is
 kept, including a job that becomes queued or running while cleanup is
