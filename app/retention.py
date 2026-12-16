@@ -185,15 +185,17 @@ def cleanup_expired_sessions(now: datetime | None = None) -> list[str]:
 
 # The upload route, the sample button, and analyze.js store session-relative
 # paths with forward slashes, such as uploads/<file> and results/<job id>/<file>.
-# A job request can still send backslashes or an absolute path.
-_FILE_KEYS = (
-    "topology_path",
-    "trajectory_path",
-    "csv_path",
-    "shift_csv_path",
-    "csv_path_a",
-    "csv_path_b",
-)
+# A job request can still send backslashes, an absolute path, or `..`.
+# Only the keys that function's dispatcher handler reads are file paths.
+_PATHS_BY_FUNCTION = {
+    "preprocess": ("topology_path", "trajectory_path"),
+    "validate_csv": ("csv_path",),
+    "matrix2map": ("csv_path",),
+    "matrix2shift": ("csv_path",),
+    "shift2graph": ("shift_csv_path",),
+    "matrix_average": ("csv_paths",),
+    "matrix_subtract": ("csv_path_a", "csv_path_b"),
+}
 
 
 def _session_root(session_id: str) -> Path | None:
@@ -221,52 +223,60 @@ def _session_root(session_id: str) -> Path | None:
 def _canonical_relative(session_id: str, raw: str) -> str | None:
     """Session-relative forward-slash path, or None when it leaves the session.
 
-    Backslashes are slashes. An absolute path counts only when it resolves
-    inside this session. `..` is rejected.
+    This is the same check as sessions.resolve_within_session: join the path
+    onto the session directory and resolve it. `uploads/x/../a.csv` stays
+    inside and becomes `uploads/a.csv`. A path that resolves outside is rejected.
     """
     root = _session_root(session_id)
-    if root is None or not isinstance(raw, str):
+    if root is None or not isinstance(raw, str) or not raw.strip():
         return None
-    text = raw.strip().replace("\\", "/")
-    if not text:
+    try:
+        candidate = (root / raw.strip()).resolve()
+    except OSError:
         return None
-    candidate = Path(raw.strip())
-    looks_absolute = candidate.is_absolute() or text.startswith("/")
-    if looks_absolute:
-        try:
-            resolved = candidate.resolve()
-        except OSError:
-            return None
-        if root != resolved and root not in resolved.parents:
-            return None
-        return resolved.relative_to(root).as_posix()
-    parts = [part for part in text.split("/") if part not in ("", ".")]
-    if not parts or any(part == ".." for part in parts):
+    if root != candidate and root not in candidate.parents:
         return None
-    return "/".join(parts)
+    relative = candidate.relative_to(root).as_posix()
+    return relative or None
 
 
-def _input_paths(job: dict) -> list[str] | None:
-    """Normalized file paths from the dispatcher keys, or None if one escapes."""
+def _input_paths(job: dict) -> list[str]:
+    """Paths this function reads, normalized. A bad path is logged and skipped.
+
+    One bad path does not drop the valid ones. A key the dispatcher does not
+    read for this function is ignored.
+    """
     params = job.get("params") or {}
     raws: list[str] = []
-    for key in _FILE_KEYS:
+    for key in _PATHS_BY_FUNCTION.get(job.get("function") or "", ()):
         value = params.get(key)
+        if key == "csv_paths":
+            if isinstance(value, list):
+                for item in value:
+                    if isinstance(item, str):
+                        raws.append(item)
+                    else:
+                        logger.warning(
+                            "Job %s has a csv_paths entry that is not a path.",
+                            job.get("id"),
+                        )
+            elif value is not None:
+                logger.warning("Job %s has a csv_paths value that is not a list.", job.get("id"))
+            continue
         if isinstance(value, str):
             raws.append(value)
-    listed = params.get("csv_paths", [])
-    if listed is None:
-        listed = []
-    if not isinstance(listed, list):
-        return None
-    raws.extend(value for value in listed if isinstance(value, str))
-    if any(not isinstance(value, str) for value in listed):
-        return None
+        elif value is not None:
+            logger.warning("Job %s has a %s value that is not a path.", job.get("id"), key)
     relative: list[str] = []
     for raw in raws:
         canonical = _canonical_relative(job["session_id"], raw)
         if canonical is None:
-            return None
+            logger.warning(
+                "Job %s path %s is outside its session and was skipped.",
+                job.get("id"),
+                raw,
+            )
+            continue
         relative.append(canonical)
     return relative
 
@@ -414,8 +424,12 @@ def _delete_orphan_results(
             continue
         owner, separator, _name = relative[len("results/"):].partition("/")
         if not separator or not sessions.is_hex_id(owner):
-            logger.error("Job %s references a result path that is not a job id.", job["id"])
-            return False
+            logger.warning(
+                "Job %s references %s, which is not one job's result, and it was left alone.",
+                job["id"],
+                relative,
+            )
+            continue
         if owner == job["id"] or owner in remaining_ids:
             continue
         if _protected(job["session_id"], relative, live):
@@ -462,12 +476,16 @@ def _delete_handoff(job_id: str) -> bool:
 def _delete_job_files(
     job: dict, live: set[tuple[str, str]], remaining_ids: set[str]
 ) -> bool:
-    """Delete this job's files. False leaves the row for the next run."""
+    """Delete this job's files. False leaves the row for the next run.
+
+    A path that does not resolve inside the session is skipped. Only an
+    OSError while deleting a real file keeps the row.
+    """
     root = _session_root(job["session_id"])
-    paths = _input_paths(job)
-    if root is None or paths is None:
-        logger.error("Job %s was left in place because a path is outside its session.", job["id"])
+    if root is None:
+        logger.error("Job %s was left in place because its session could not be resolved.", job["id"])
         return False
+    paths = _input_paths(job)
     if not _delete_owned_results(job, root, live):
         return False
     if not _delete_uploads(job, root, paths, live):
@@ -536,8 +554,9 @@ def expire_jobs(now=None, dry_run: bool = False) -> list[str]:
     """Delete every job whose effective_status is expired, and return those ids.
 
     The decision is made in Python. A missing expiry is not expired, and a
-    running job is never expired. dry_run deletes nothing and still returns
-    the ids. A job whose files cannot be deleted keeps its row.
+    running job is never expired. dry_run deletes nothing and returns the
+    same ids a real run would try. A path outside the session does not keep
+    the row. A file that cannot be deleted does.
     """
     loaded = _load_jobs()
     live: set[tuple[str, str]] = set()
@@ -551,18 +570,12 @@ def expire_jobs(now=None, dry_run: bool = False) -> list[str]:
         if jobs.effective_status(job, now=now) == jobs.STATUS_EXPIRED:
             expired.append(job)
             continue
-        paths = _input_paths(job)
-        if paths is None:
-            continue
-        for relative in paths:
+        for relative in _input_paths(job):
             live.add((job["session_id"], relative))
-    chosen = [job["id"] for job in expired if _input_paths(job) is not None]
     if dry_run:
-        return chosen
+        return [job["id"] for job in expired]
     deleted: list[str] = []
     for job in expired:
-        if job["id"] not in chosen:
-            continue
         if not _delete_job_files(job, live, remaining):
             logger.error("Job %s was left in place because a file could not be deleted.", job["id"])
             continue

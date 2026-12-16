@@ -320,9 +320,102 @@ def test_a_job_with_no_token_is_deleted_without_a_tombstone(monkeypatch, tmp_pat
     finally:
         conn.close()
     assert count == 0
+
+
+def test_a_live_job_keeps_a_valid_upload_beside_an_escaping_path(monkeypatch, tmp_path):
+    data = _ready(monkeypatch, tmp_path)
+    from app import jobs
+    from app.retention import expire_jobs
+
+    folder = _session(data, _SESSION_A)
+    (folder / "uploads" / "a.csv").write_text("a\n", encoding="utf-8")
+    expired = jobs.create_job(
+        _SESSION_A,
+        "matrix2map",
+        {"csv_path": "uploads/a.csv"},
+        expires_at=_PAST,
+    )
+    jobs.create_job(
+        _SESSION_A,
+        "matrix_average",
+        {
+            "csv_paths": ["../../outside.csv", "uploads/a.csv"],
+            "topology_path": "../../ignored.csv",
+        },
+        expires_at=_FUTURE,
+    )
+    assert expire_jobs(_NOW) == [expired]
+    assert (folder / "uploads" / "a.csv").is_file()
+
+
+def test_a_parent_segment_inside_the_session_still_protects_the_file(monkeypatch, tmp_path):
+    data = _ready(monkeypatch, tmp_path)
+    from app import jobs
+    from app.retention import expire_jobs
+
+    folder = _session(data, _SESSION_A)
+    (folder / "uploads" / "a.csv").write_text("a\n", encoding="utf-8")
+    expired = jobs.create_job(
+        _SESSION_A,
+        "matrix2map",
+        {"csv_path": "uploads/a.csv"},
+        expires_at=_PAST,
+    )
+    jobs.create_job(
+        _SESSION_A,
+        "matrix2map",
+        {"csv_path": "uploads/x/../a.csv"},
+        expires_at=_FUTURE,
+    )
+    assert expire_jobs(_NOW) == [expired]
+    assert (folder / "uploads" / "a.csv").is_file()
+
+
+def test_an_expired_job_with_an_escaping_path_is_still_deleted(monkeypatch, tmp_path):
+    data = _ready(monkeypatch, tmp_path)
+    from app import db, jobs
+    from app.retention import expire_jobs, session_has_active_job
+
+    folder = _session(data, _SESSION_A)
+    job_id = jobs.create_job(
+        _SESSION_A,
+        "matrix2map",
+        {"csv_path": "../../outside.csv"},
+        expires_at=_PAST,
+    )
+    result = folder / "results" / job_id
+    result.mkdir()
+    (result / "matrix.csv").write_text("m\n", encoding="utf-8")
+    token = jobs.get_job(job_id)["token"]
+    assert session_has_active_job(_SESSION_A)
+    assert expire_jobs(_NOW, dry_run=True) == [job_id]
+    assert expire_jobs(_NOW) == [job_id]
+    assert jobs.get_job(job_id) is None
+    assert not result.exists()
+    assert not session_has_active_job(_SESSION_A)
     conn = db.get_connection()
     try:
-        count = conn.execute("SELECT COUNT(*) FROM tombstones").fetchone()[0]
+        row = conn.execute("SELECT token_hash FROM tombstones").fetchone()
     finally:
         conn.close()
-    assert count == 0
+    assert row["token_hash"] == jobs.token_hash(token)
+
+
+def test_an_odd_result_path_is_left_alone(monkeypatch, tmp_path):
+    data = _ready(monkeypatch, tmp_path)
+    from app import jobs
+    from app.retention import expire_jobs
+
+    folder = _session(data, _SESSION_A)
+    odd = folder / "results" / "not-a-job"
+    odd.mkdir()
+    (odd / "file").write_text("keep\n", encoding="utf-8")
+    job_id = jobs.create_job(
+        _SESSION_A,
+        "matrix2map",
+        {"csv_path": "results/not-a-job/file"},
+        expires_at=_PAST,
+    )
+    assert expire_jobs(_NOW) == [job_id]
+    assert jobs.get_job(job_id) is None
+    assert (odd / "file").is_file()
