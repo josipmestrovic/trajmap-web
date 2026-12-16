@@ -478,16 +478,48 @@ def _delete_job_files(
 
 
 def _drop_row(job: dict) -> bool:
-    """Delete the job row. A tokenless row is still deleted; nothing is hashed yet."""
+    """Delete the job row. A token is hashed in the same transaction.
+
+    A row with no token is still deleted. There is nothing to hash, so no
+    tombstone is written. Migration backfills a token, and create_job always
+    writes one. The column is nullable, so a row inserted past create_job can
+    still have none.
+    """
+    token = job.get("token")
     conn = db.get_connection()
+    previous = conn.isolation_level
+    conn.isolation_level = None
     try:
-        deleted = conn.execute("DELETE FROM jobs WHERE id = ?", (job["id"],))
-        conn.commit()
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            if isinstance(token, str) and token:
+                conn.execute(
+                    "INSERT OR IGNORE INTO tombstones "
+                    "(token_hash, expired_at, deleted_at) VALUES (?, ?, ?)",
+                    (
+                        jobs.token_hash(token),
+                        job.get("expires_at") or "",
+                        datetime.now(timezone.utc).isoformat(),
+                    ),
+                )
+            else:
+                logger.warning(
+                    "Job %s has no token. Its row is deleted and no tombstone is written.",
+                    job["id"],
+                )
+            deleted = conn.execute("DELETE FROM jobs WHERE id = ?", (job["id"],))
+            if deleted.rowcount != 1:
+                conn.execute("ROLLBACK")
+                logger.error("Job %s was not deleted.", job["id"])
+                return False
+            conn.execute("COMMIT")
+        except Exception:
+            conn.execute("ROLLBACK")
+            logger.exception("Could not delete job %s.", job.get("id"))
+            return False
     finally:
+        conn.isolation_level = previous
         conn.close()
-    if deleted.rowcount != 1:
-        logger.error("Job %s was not deleted.", job["id"])
-        return False
     return True
 
 

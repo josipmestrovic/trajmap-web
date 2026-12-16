@@ -226,6 +226,14 @@ def test_a_second_run_changes_nothing(monkeypatch, tmp_path):
     assert expire_jobs(_NOW) == [job_id]
     assert expire_jobs(_NOW) == []
     assert jobs.get_job(job_id) is None
+    from app import db
+
+    conn = db.get_connection()
+    try:
+        count = conn.execute("SELECT COUNT(*) FROM tombstones").fetchone()[0]
+    finally:
+        conn.close()
+    assert count == 1
 
 
 def test_a_file_that_cannot_be_deleted_leaves_the_row(monkeypatch, tmp_path):
@@ -249,6 +257,69 @@ def test_a_file_that_cannot_be_deleted_leaves_the_row(monkeypatch, tmp_path):
     assert expire_jobs(_NOW) == []
     assert jobs.get_job(job_id) is not None
     assert matrix.is_file()
+
+
+def test_deleting_a_job_records_only_the_hash_of_its_token(monkeypatch, tmp_path):
+    _ready(monkeypatch, tmp_path)
+    from app import db, jobs
+    from app.result_view import build_result
+    from app.retention import expire_jobs
+
+    job_id = jobs.create_job(_SESSION_A, "matrix2map", {}, expires_at=_PAST)
+    token = jobs.get_job(job_id)["token"]
+    assert expire_jobs(_NOW) == [job_id]
+    conn = db.get_connection()
+    try:
+        row = conn.execute(
+            "SELECT token_hash, expired_at, deleted_at FROM tombstones"
+        ).fetchone()
+    finally:
+        conn.close()
+    assert row["token_hash"] == jobs.token_hash(token)
+    assert token not in row["token_hash"]
+    assert token not in row["expired_at"]
+    assert token not in row["deleted_at"]
+    assert build_result(token) == {"status": "expired", "outputs": []}
+
+
+def test_a_job_with_no_token_is_deleted_without_a_tombstone(monkeypatch, tmp_path, caplog):
+    import logging
+
+    data = _ready(monkeypatch, tmp_path)
+    from app import db, jobs
+    from app.retention import expire_jobs
+
+    folder = _session(data, _SESSION_A)
+    job_id = "ef" * 16
+    (folder / "uploads" / "a.csv").write_text("a\n", encoding="utf-8")
+    conn = db.get_connection()
+    try:
+        conn.execute(
+            "INSERT INTO jobs ("
+            "id, session_id, function, params_json, status, created_at, token, expires_at"
+            ") VALUES (?, ?, 'matrix2map', ?, 'queued', ?, NULL, ?)",
+            (
+                job_id,
+                _SESSION_A,
+                '{"csv_path": "uploads/a.csv"}',
+                "2026-01-01T00:00:00+00:00",
+                _PAST,
+            ),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    caplog.set_level(logging.WARNING, logger="trajmap.retention")
+    assert expire_jobs(_NOW) == [job_id]
+    assert jobs.get_job(job_id) is None
+    assert not (folder / "uploads" / "a.csv").exists()
+    assert "no token" in caplog.text
+    conn = db.get_connection()
+    try:
+        count = conn.execute("SELECT COUNT(*) FROM tombstones").fetchone()[0]
+    finally:
+        conn.close()
+    assert count == 0
     conn = db.get_connection()
     try:
         count = conn.execute("SELECT COUNT(*) FROM tombstones").fetchone()[0]
