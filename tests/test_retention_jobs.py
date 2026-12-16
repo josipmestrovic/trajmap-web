@@ -1,4 +1,4 @@
-"""Expired jobs are deleted with their files. The worker does not call this yet."""
+"""Expired jobs are deleted with their files. That deletion is not session activity."""
 
 import os
 from datetime import datetime, timedelta, timezone
@@ -56,10 +56,12 @@ def test_an_expired_queued_job_is_deleted_and_does_not_keep_the_session(monkeypa
     result = folder / "results" / job_id
     result.mkdir()
     (result / "matrix.csv").write_text("m\n", encoding="utf-8")
+    (result / "traj2pdb_output.pdb").write_text("pdb\n", encoding="utf-8")
+    (folder / "session.json").write_text("{}\n", encoding="utf-8")
     handoff = data / "job-results"
     handoff.mkdir()
     (handoff / f"{job_id}.json").write_text("{}", encoding="utf-8")
-    _age(folder, datetime.now(timezone.utc) - timedelta(days=8))
+    _age(folder, _NOW - timedelta(days=8))
     assert session_has_active_job(_SESSION_A)
 
     assert run_cleanup(_NOW) == [job_id]
@@ -68,13 +70,31 @@ def test_an_expired_queued_job_is_deleted_and_does_not_keep_the_session(monkeypa
     assert not (folder / "uploads" / "a.csv").exists()
     assert not (folder / "results" / job_id).exists()
     assert not (handoff / f"{job_id}.json").exists()
-    # Deleting the files refreshes the directory time, so the idle pass in
-    # the same run leaves the folder. The job no longer keeps it.
-    _age(folder, datetime.now(timezone.utc) - timedelta(days=8))
-    from app.retention import cleanup_expired_sessions
-
-    assert cleanup_expired_sessions(datetime.now(timezone.utc)) == [_SESSION_A]
     assert not folder.exists()
+
+
+def test_a_recent_last_seen_keeps_the_session_after_its_job_is_deleted(monkeypatch, tmp_path):
+    data = _ready(monkeypatch, tmp_path)
+    from app import jobs
+    from app.retention import run_cleanup
+
+    folder = _session(data, _SESSION_A)
+    job_id = jobs.create_job(
+        _SESSION_A, "matrix2map", {"csv_path": "uploads/a.csv"}, expires_at=_PAST
+    )
+    (folder / "uploads" / "a.csv").write_text("a\n", encoding="utf-8")
+    (folder / "session.json").write_text("{}\n", encoding="utf-8")
+    _age(folder, _NOW - timedelta(days=8))
+    seen = folder / ".last_seen"
+    seen.write_text("x", encoding="utf-8")
+    os.utime(seen, (_NOW.timestamp(), _NOW.timestamp()))
+
+    assert run_cleanup(_NOW) == [job_id]
+    assert jobs.get_job(job_id) is None
+    assert not (folder / "uploads" / "a.csv").exists()
+    assert folder.is_dir()
+    assert seen.is_file()
+    assert (folder / "session.json").is_file()
 
 
 def test_a_fractional_second_expiry_is_deleted(monkeypatch, tmp_path):
