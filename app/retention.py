@@ -1,6 +1,8 @@
-"""Delete session directories that have been idle past the retention period.
+"""Delete idle sessions, and expired jobs with their files.
 
 The worker calls cleanup_expired_sessions at start and on an interval.
+run_cleanup deletes expired jobs first and then calls that same session
+cleanup. The worker does not call run_cleanup yet.
 Last activity is the newest of .last_seen, the session's job times, and the
 newest file time in the folder. A session with a queued or running job is
 kept, including a job that becomes queued or running while cleanup is
@@ -21,7 +23,7 @@ import shutil
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from . import config, db
+from . import config, db, jobs, sessions
 
 logger = logging.getLogger("trajmap.retention")
 
@@ -179,3 +181,431 @@ def cleanup_expired_sessions(now: datetime | None = None) -> list[str]:
         delete_session_jobs(session_id)
         removed.append(session_id)
     return removed
+
+
+# The upload route, the sample button, and analyze.js store session-relative
+# paths with forward slashes, such as uploads/<file> and results/<job id>/<file>.
+# A job request can still send backslashes, an absolute path, or `..`.
+# Only the keys that function's dispatcher handler reads are file paths.
+_PATHS_BY_FUNCTION = {
+    "preprocess": ("topology_path", "trajectory_path"),
+    "validate_csv": ("csv_path",),
+    "matrix2map": ("csv_path",),
+    "matrix2shift": ("csv_path",),
+    "shift2graph": ("shift_csv_path",),
+    "matrix_average": ("csv_paths",),
+    "matrix_subtract": ("csv_path_a", "csv_path_b"),
+}
+
+
+def _session_root(session_id: str) -> Path | None:
+    """The real session directory, or None when the id is not one this app creates."""
+    if not sessions.is_hex_id(session_id):
+        return None
+    base = config.SESSIONS_DIR.resolve()
+    folder = base / session_id
+    if folder.is_symlink():
+        logger.error("Session %s is a symlink and was skipped.", session_id)
+        return None
+    if not folder.exists():
+        return folder
+    try:
+        resolved = folder.resolve()
+    except OSError:
+        logger.exception("Could not resolve session %s.", session_id)
+        return None
+    if resolved.parent != base:
+        logger.error("Session %s is outside the sessions directory.", session_id)
+        return None
+    return resolved
+
+
+def _canonical_relative(session_id: str, raw: str) -> str | None:
+    """Session-relative forward-slash path, or None when it leaves the session.
+
+    Backslashes become slashes first, so a path stored on Windows names the
+    same file when this runs on Linux. The rest matches
+    sessions.resolve_within_session: join onto the session directory and
+    resolve. `uploads/x/../a.csv` stays inside and becomes `uploads/a.csv`.
+    A path that resolves outside, or that cannot be resolved, is rejected.
+    """
+    root = _session_root(session_id)
+    if root is None or not isinstance(raw, str) or not raw.strip():
+        return None
+    text = raw.strip().replace("\\", "/")
+    try:
+        candidate = (root / text).resolve()
+    except (OSError, ValueError):
+        return None
+    if root != candidate and root not in candidate.parents:
+        return None
+    try:
+        relative = candidate.relative_to(root).as_posix()
+    except ValueError:
+        return None
+    return relative or None
+
+
+def _input_paths(job: dict) -> list[str]:
+    """Paths this function reads, normalized. A bad path is logged and skipped.
+
+    One bad path does not drop the valid ones. A key the dispatcher does not
+    read for this function is ignored.
+    """
+    params = job.get("params") or {}
+    raws: list[str] = []
+    for key in _PATHS_BY_FUNCTION.get(job.get("function") or "", ()):
+        value = params.get(key)
+        if key == "csv_paths":
+            if isinstance(value, list):
+                for item in value:
+                    if isinstance(item, str):
+                        raws.append(item)
+                    else:
+                        logger.warning(
+                            "Job %s has a csv_paths entry that is not a path.",
+                            job.get("id"),
+                        )
+            elif value is not None:
+                logger.warning("Job %s has a csv_paths value that is not a list.", job.get("id"))
+            continue
+        if isinstance(value, str):
+            raws.append(value)
+        elif value is not None:
+            logger.warning("Job %s has a %s value that is not a path.", job.get("id"), key)
+    relative: list[str] = []
+    for raw in raws:
+        canonical = _canonical_relative(job["session_id"], raw)
+        if canonical is None:
+            logger.warning(
+                "Job %s path %s is outside its session and was skipped.",
+                job.get("id"),
+                raw,
+            )
+            continue
+        relative.append(canonical)
+    return relative
+
+
+def _protected(session_id: str, relative: str, live: set[tuple[str, str]]) -> bool:
+    """True when a live job in this session names this path or a file inside it."""
+    prefix = relative.rstrip("/") + "/"
+    for owner, path in live:
+        if owner == session_id and (path == relative or path.startswith(prefix)):
+            return True
+    return False
+
+
+def _remove_file(path: Path, root: Path) -> bool:
+    """Unlink a file or a symlink. A missing path is already done.
+
+    A symlink is removed as a link and is not followed. A directory is refused.
+    """
+    if path.is_symlink():
+        try:
+            path.unlink()
+        except OSError:
+            logger.exception("Could not delete symlink %s.", path)
+            return False
+        return True
+    if not path.exists():
+        return True
+    if not path.is_file():
+        logger.error("Could not delete %s because it is not a file.", path)
+        return False
+    try:
+        resolved = path.resolve()
+    except OSError:
+        logger.exception("Could not resolve %s.", path)
+        return False
+    if root != resolved and root not in resolved.parents:
+        logger.error("Refusing to delete %s because it is outside the session.", path)
+        return False
+    try:
+        path.unlink()
+    except OSError:
+        logger.exception("Could not delete %s.", path)
+        return False
+    return True
+
+
+def _remove_empty_dir(folder: Path, root: Path) -> bool:
+    """Remove a real empty directory under root. A missing directory is done."""
+    if folder.is_symlink():
+        logger.error("Refusing to remove symlink directory %s.", folder)
+        return False
+    if not folder.exists():
+        return True
+    if not folder.is_dir() or any(folder.iterdir()):
+        return True
+    try:
+        resolved = folder.resolve()
+    except OSError:
+        logger.exception("Could not resolve %s.", folder)
+        return False
+    if root != resolved and root not in resolved.parents:
+        logger.error("Refusing to remove %s because it is outside the session.", folder)
+        return False
+    try:
+        folder.rmdir()
+    except OSError:
+        logger.exception("Could not remove %s.", folder)
+        return False
+    return True
+
+
+def _delete_unprotected(
+    path: Path,
+    root: Path,
+    session_id: str,
+    relative: str,
+    live: set[tuple[str, str]],
+) -> tuple[bool, bool]:
+    """Delete path when no live job needs it. Returns (ok, kept something)."""
+    if path.is_symlink():
+        if _protected(session_id, relative, live):
+            return True, True
+        return _remove_file(path, root), False
+    if not path.exists():
+        return True, False
+    if path.is_file():
+        if _protected(session_id, relative, live):
+            return True, True
+        return _remove_file(path, root), False
+    if not path.is_dir():
+        logger.error("Could not delete %s.", path)
+        return False, False
+    ok = True
+    kept = False
+    for child in list(path.iterdir()):
+        child_ok, child_kept = _delete_unprotected(
+            child, root, session_id, f"{relative}/{child.name}", live
+        )
+        ok = ok and child_ok
+        kept = kept or child_kept
+    if not ok or kept or any(path.iterdir()):
+        return ok, True if kept or any(path.iterdir()) else False
+    return _remove_empty_dir(path, root), False
+
+
+def _delete_owned_results(
+    job: dict, root: Path, live: set[tuple[str, str]]
+) -> bool:
+    folder = root / "results" / job["id"]
+    if folder.is_symlink():
+        logger.error("Job %s results folder is a symlink and was left in place.", job["id"])
+        return False
+    if not folder.exists():
+        return True
+    ok, _kept = _delete_unprotected(
+        folder, root, job["session_id"], f"results/{job['id']}", live
+    )
+    return ok
+
+
+def _delete_uploads(
+    job: dict, root: Path, paths: list[str], live: set[tuple[str, str]]
+) -> bool:
+    for relative in paths:
+        if not relative.startswith("uploads/"):
+            continue
+        if _protected(job["session_id"], relative, live):
+            continue
+        path = root.joinpath(*relative.split("/"))
+        if not _remove_file(path, root):
+            return False
+    return True
+
+
+def _delete_orphan_results(
+    job: dict,
+    root: Path,
+    paths: list[str],
+    live: set[tuple[str, str]],
+    remaining_ids: set[str],
+) -> bool:
+    """Delete a result file whose owner row is already gone and nobody live needs it."""
+    for relative in paths:
+        if not relative.startswith("results/"):
+            continue
+        owner, separator, _name = relative[len("results/"):].partition("/")
+        if not separator or not sessions.is_hex_id(owner):
+            logger.warning(
+                "Job %s references %s, which is not one job's result, and it was left alone.",
+                job["id"],
+                relative,
+            )
+            continue
+        if owner == job["id"] or owner in remaining_ids:
+            continue
+        if _protected(job["session_id"], relative, live):
+            continue
+        path = root.joinpath(*relative.split("/"))
+        if not _remove_file(path, root):
+            return False
+        if not _remove_empty_dir(root / "results" / owner, root):
+            return False
+    return True
+
+
+def _delete_handoff(job_id: str) -> bool:
+    """Delete data/job-results/<job_id>.json. This is not under the sessions directory."""
+    if not sessions.is_hex_id(job_id):
+        return False
+    directory = (config.DATA_DIR / "job-results").resolve()
+    path = directory / f"{job_id}.json"
+    if path.is_symlink():
+        try:
+            path.unlink()
+        except OSError:
+            logger.exception("Could not delete result symlink %s.", path)
+            return False
+        return True
+    if not path.exists():
+        return True
+    try:
+        resolved = path.resolve()
+    except OSError:
+        logger.exception("Could not resolve %s.", path)
+        return False
+    if resolved.parent != directory or not resolved.is_file():
+        logger.error("Refusing to delete %s.", path)
+        return False
+    try:
+        path.unlink()
+    except OSError:
+        logger.exception("Could not delete %s.", path)
+        return False
+    return True
+
+
+def _delete_job_files(
+    job: dict, live: set[tuple[str, str]], remaining_ids: set[str]
+) -> bool:
+    """Delete this job's files. False leaves the row for the next run.
+
+    A path that does not resolve inside the session is skipped. Only an
+    OSError while deleting a real file keeps the row.
+    """
+    root = _session_root(job["session_id"])
+    if root is None:
+        logger.error("Job %s was left in place because its session could not be resolved.", job["id"])
+        return False
+    paths = _input_paths(job)
+    if not _delete_owned_results(job, root, live):
+        return False
+    if not _delete_uploads(job, root, paths, live):
+        return False
+    if not _delete_orphan_results(job, root, paths, live, remaining_ids):
+        return False
+    return _delete_handoff(job["id"])
+
+
+def _drop_row(job: dict) -> bool:
+    """Delete the job row. A token is hashed in the same transaction.
+
+    A row with no token is still deleted. There is nothing to hash, so no
+    tombstone is written. Migration backfills a token, and create_job always
+    writes one. The column is nullable, so a row inserted past create_job can
+    still have none.
+    """
+    token = job.get("token")
+    conn = db.get_connection()
+    previous = conn.isolation_level
+    conn.isolation_level = None
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            if isinstance(token, str) and token:
+                conn.execute(
+                    "INSERT OR IGNORE INTO tombstones "
+                    "(token_hash, expired_at, deleted_at) VALUES (?, ?, ?)",
+                    (
+                        jobs.token_hash(token),
+                        job.get("expires_at") or "",
+                        datetime.now(timezone.utc).isoformat(),
+                    ),
+                )
+            else:
+                logger.warning(
+                    "Job %s has no token. Its row is deleted and no tombstone is written.",
+                    job["id"],
+                )
+            deleted = conn.execute("DELETE FROM jobs WHERE id = ?", (job["id"],))
+            if deleted.rowcount != 1:
+                conn.execute("ROLLBACK")
+                logger.error("Job %s was not deleted.", job["id"])
+                return False
+            conn.execute("COMMIT")
+        except Exception:
+            conn.execute("ROLLBACK")
+            logger.exception("Could not delete job %s.", job.get("id"))
+            return False
+    finally:
+        conn.isolation_level = previous
+        conn.close()
+    return True
+
+
+def _load_jobs() -> list[dict]:
+    conn = db.get_connection()
+    try:
+        rows = conn.execute("SELECT * FROM jobs").fetchall()
+    finally:
+        conn.close()
+    return [jobs._row_to_dict(row) for row in rows]
+
+
+def expire_jobs(now=None, dry_run: bool = False) -> list[str]:
+    """Delete every job whose effective_status is expired, and return those ids.
+
+    The decision is made in Python. A missing expiry is not expired, and a
+    running job is never expired. dry_run deletes nothing and returns the
+    same ids a real run would try. A path outside the session does not keep
+    the row. A file that cannot be deleted does.
+    """
+    loaded = _load_jobs()
+    live: set[tuple[str, str]] = set()
+    expired: list[dict] = []
+    remaining: set[str] = set()
+    for job in loaded:
+        if not sessions.is_hex_id(job["id"]) or not sessions.is_hex_id(job["session_id"]):
+            logger.error("Job %s has an id that is not 32 hex characters.", job.get("id"))
+            continue
+        remaining.add(job["id"])
+        if jobs.effective_status(job, now=now) == jobs.STATUS_EXPIRED:
+            expired.append(job)
+            continue
+        for relative in _input_paths(job):
+            live.add((job["session_id"], relative))
+    if dry_run:
+        return [job["id"] for job in expired]
+    deleted: list[str] = []
+    for job in expired:
+        if not _delete_job_files(job, live, remaining):
+            logger.error("Job %s was left in place because a file could not be deleted.", job["id"])
+            continue
+        if not _drop_row(job):
+            continue
+        remaining.discard(job["id"])
+        deleted.append(job["id"])
+    return deleted
+
+
+def run_cleanup(now=None, dry_run: bool = False) -> list[str]:
+    """Delete expired jobs, then idle sessions. A failed step does not stop the next.
+
+    dry_run lists the expired job ids and does not call the session cleanup,
+    because that cleanup has no dry run and would delete.
+    """
+    deleted: list[str] = []
+    try:
+        deleted = expire_jobs(now, dry_run=dry_run)
+    except Exception:
+        logger.exception("Could not delete expired jobs.")
+    if not dry_run:
+        try:
+            cleanup_expired_sessions(now if isinstance(now, datetime) else None)
+        except Exception:
+            logger.exception("Session cleanup failed.")
+    return deleted
