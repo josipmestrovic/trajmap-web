@@ -288,7 +288,7 @@ def test_a_failed_job_file_is_not_served():
         _private(response)
 
 
-def test_the_old_files_route_still_sets_a_cookie():
+def test_the_old_files_url_is_not_a_session_download():
     from flask import request
 
     from app import create_app, jobs
@@ -309,10 +309,12 @@ def test_the_old_files_route_still_sets_a_cookie():
     _place(session_id, job_id, "map.png", b"png")
     path = f"/api/results/files/{session_id}/{job_id}/map.png"
     response = client.get(path)
-    assert response.status_code == 200
-    assert response.data == b"png"
-    assert response.headers.getlist("Set-Cookie")
-    assert seen[path] == "api.download_result"
+    reference = client.get("/api/jobs/" + ("B" * 43))
+    assert response.status_code == 404
+    assert response.get_data() == reference.get_data()
+    assert b"png" not in response.data
+    assert response.headers.getlist("Set-Cookie") == []
+    assert seen[path] == "api.download_by_token"
 
 
 def test_is_token_request_includes_every_token_download():
@@ -333,7 +335,7 @@ def test_is_token_request_includes_every_token_download():
     client.get("/")
     client.get("/api/jobs/" + ("ab" * 16))
     assert seen["/"] is False
-    assert seen["/api/jobs/" + ("ab" * 16)] is False
+    assert seen["/api/jobs/" + ("ab" * 16)] is True
 
     with app.test_request_context("/api/results/abc/map.png"):
         request.url_rule = Rule("/api/results/<path:rest>", endpoint="api.download_by_token")

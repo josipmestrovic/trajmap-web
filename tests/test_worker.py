@@ -399,7 +399,8 @@ def test_job_status_started_at_is_utc_with_milliseconds(monkeypatch, tmp_path):
         session_id = sess["sid"]
     job_id = jobs.create_job(session_id, "validate_csv", {"csv_path": "uploads/a.csv"})
     jobs.claim_next_job()
-    body = client.get(f"/api/jobs/{job_id}").get_json()
+    token = jobs.get_job(job_id)["token"]
+    body = client.get(f"/api/jobs/{token}").get_json()
     assert re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z", body["started_at"])
 
 

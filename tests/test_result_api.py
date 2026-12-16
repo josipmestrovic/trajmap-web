@@ -246,7 +246,7 @@ def test_sample_returns_its_token():
     assert found["function"] == "matrix2map"
 
 
-def test_is_token_request_treats_junk_like_a_token_and_hex_as_a_session():
+def test_is_token_request_treats_every_job_status_as_a_token():
     from app import create_app
 
     _ready()
@@ -264,15 +264,15 @@ def test_is_token_request_treats_junk_like_a_token_and_hex_as_a_session():
     client.get("/")
     assert seen["/api/jobs/" + ("A" * 43)] is True
     assert seen["/api/jobs/abc"] is True
-    assert seen["/api/jobs/" + ("ab" * 16)] is False
+    assert seen["/api/jobs/" + ("ab" * 16)] is True
     assert seen["/"] is False
 
     with app.test_request_context("/"):
         request.url_rule = Rule("/api/jobs/<job_id>", endpoint="api.job_status")
         request.view_args = None
-        assert sessions.is_token_request() is False
+        assert sessions.is_token_request() is True
         request.view_args = {}
-        assert sessions.is_token_request() is False
+        assert sessions.is_token_request() is True
 
 
 def _token_paths():
@@ -305,7 +305,7 @@ def test_token_requests_set_no_cookie_even_when_one_is_already_stored():
             assert response.headers.getlist("Set-Cookie") == []
 
 
-def test_pages_and_the_hex_route_still_refresh_the_cookie():
+def test_pages_still_refresh_the_cookie_and_a_hex_job_url_does_not():
     from app import create_app
 
     _ready()
@@ -322,8 +322,8 @@ def test_pages_and_the_hex_route_still_refresh_the_cookie():
     other.get("/")
     foreign = other.get(f"/api/jobs/{job_id}")
     assert foreign.status_code == 404
-    assert foreign.headers.getlist("Set-Cookie")
-    assert foreign.headers.get("X-Robots-Tag") is None
+    assert foreign.headers.getlist("Set-Cookie") == []
+    assert foreign.headers["X-Robots-Tag"] == "noindex, nofollow"
 
 
 def test_a_token_request_does_not_create_or_touch_last_seen():
@@ -378,7 +378,8 @@ def test_token_responses_carry_the_privacy_headers():
     foreign.get("/")
     denied = foreign.get(f"/api/jobs/{job_id}")
     assert denied.status_code == 404
-    assert denied.headers.get("X-Robots-Tag") is None
+    assert denied.headers["X-Robots-Tag"] == "noindex, nofollow"
+    assert denied.headers.getlist("Set-Cookie") == []
 
 
 def test_a_trailing_slash_on_a_token_url_sets_no_cookie():
@@ -419,5 +420,5 @@ def test_a_trailing_slash_on_a_token_url_sets_no_cookie():
     hex_response = warmed.get("/api/jobs/" + ("ab" * 16) + "/", follow_redirects=False)
     assert hex_response.status_code == 404
     assert hex_response.get_json() == {"error": "Job not found."}
-    assert hex_response.headers.getlist("Set-Cookie")
-    assert hex_response.headers.get("X-Robots-Tag") is None
+    assert hex_response.headers.getlist("Set-Cookie") == []
+    assert hex_response.headers["X-Robots-Tag"] == "noindex, nofollow"

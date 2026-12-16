@@ -201,7 +201,7 @@ def test_a_session_route_is_not_limited(monkeypatch):
         assert client.get("/api/jobs/" + unknown).status_code == 404
     assert client.get("/").status_code == 200
     assert client.get("/static/style.css").status_code == 200
-    assert client.get("/api/jobs/" + job_id).status_code == 404
+    assert client.get("/api/jobs/" + job_id).status_code == 429
 
 
 def test_a_forwarded_for_header_does_not_change_the_client(monkeypatch):

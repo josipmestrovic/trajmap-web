@@ -39,7 +39,7 @@ def test_is_token_request_includes_every_result_page():
     client.get("/api/jobs/" + ("ab" * 16))
     assert seen["/"] is False
     assert seen["/results/" + ("ab" * 16)] is False
-    assert seen["/api/jobs/" + ("ab" * 16)] is False
+    assert seen["/api/jobs/" + ("ab" * 16)] is True
 
     with app.test_request_context("/result/abc"):
         request.url_rule = Rule("/result/<path:token>", endpoint="pages.result_page")
