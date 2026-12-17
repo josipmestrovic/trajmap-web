@@ -9,8 +9,9 @@ The dispatcher keeps the old private names as aliases and calls them from the
 same places. validate_params collects the same messages without running a job.
 A later rule runs only after the values it depends on have passed.
 check_input_files then requires each named file to be a regular file inside
-the session. comparable_confirmed is optional. On an average or a difference,
-a value that is present must be a boolean. The worker does not read it.
+the session. On an average or a difference, comparable_confirmed is required
+and must be true. A non-boolean keeps its own message. The worker does not
+read the flag, so a job queued earlier still runs.
 """
 
 from __future__ import annotations
@@ -416,14 +417,22 @@ def capped_tick_errors(params: dict, *, x_span: int, y_span: int) -> dict[str, s
 
 
 def _comparable(params: dict, errors: dict[str, str]) -> None:
-    """Optional flag. A present value has to be a JSON boolean."""
-    if "comparable_confirmed" not in params:
-        return
-    if type(params["comparable_confirmed"]) is not bool:
+    """Average and difference must confirm the matrices are comparable.
+
+    Checked only at submit. The worker does not call this.
+    """
+    if "comparable_confirmed" in params and type(params["comparable_confirmed"]) is not bool:
         _keep(
             errors,
             "comparable_confirmed",
             "comparable_confirmed must be true or false.",
+        )
+        return
+    if params.get("comparable_confirmed") is not True:
+        _keep(
+            errors,
+            "comparable_confirmed",
+            "Confirm that the matrices are comparable.",
         )
 
 

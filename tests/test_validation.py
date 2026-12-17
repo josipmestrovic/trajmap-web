@@ -373,7 +373,7 @@ def test_the_worker_rejects_a_dense_explicit_map_step(monkeypatch):
         )
 
 
-def test_comparable_confirmed_is_stored_and_must_be_a_boolean():
+def test_comparable_confirmed_is_required_for_average_and_difference():
     from app import jobs
     from app.core import dispatcher
 
@@ -382,38 +382,47 @@ def test_comparable_confirmed_is_stored_and_must_be_a_boolean():
     for name in ("a", "b"):
         (root / "uploads" / f"{name}.csv").write_text("a,b\n1,2\n3,4\n", encoding="utf-8")
         paths.append(f"uploads/{name}.csv")
+    confirm = "Confirm that the matrices are comparable."
+    bodies = {
+        "matrix_average": {"csv_paths": paths},
+        "matrix_subtract": {"csv_path_a": paths[0], "csv_path_b": paths[1]},
+    }
 
-    def post(function, params):
+    def post(function, extra):
+        params = dict(bodies[function])
+        params.update(extra)
         return client.post("/api/jobs", json={"function": function, "params": params})
 
-    plain = post("matrix_average", {"csv_paths": paths})
-    assert plain.status_code == 200
-    assert "comparable_confirmed" not in jobs.get_job(plain.get_json()["job_id"])["params"]
-
-    flagged = post("matrix_average", {"csv_paths": paths, "comparable_confirmed": True})
-    assert flagged.status_code == 200
-    assert jobs.get_job(flagged.get_json()["job_id"])["params"]["comparable_confirmed"] is True
-
-    denied = post("matrix_subtract", {
-        "csv_path_a": paths[0],
-        "csv_path_b": paths[1],
-        "comparable_confirmed": False,
-    })
-    assert denied.status_code == 200
-    assert jobs.get_job(denied.get_json()["job_id"])["params"]["comparable_confirmed"] is False
-
-    for value in ("yes", 1, 0, None):
-        rejected = post("matrix_average", {"csv_paths": paths, "comparable_confirmed": value})
-        assert rejected.status_code == 422
-        assert rejected.get_json()["error"] == "comparable_confirmed must be true or false."
+    for function in ("matrix_average", "matrix_subtract"):
+        missing = post(function, {})
+        assert missing.status_code == 422
+        assert missing.get_json()["fields"]["comparable_confirmed"] == confirm
+        denied = post(function, {"comparable_confirmed": False})
+        assert denied.status_code == 422
+        assert denied.get_json()["error"] == confirm
+        accepted = post(function, {"comparable_confirmed": True})
+        assert accepted.status_code == 200
+        stored = jobs.get_job(accepted.get_json()["job_id"])["params"]
+        assert stored["comparable_confirmed"] is True
+        for value in ("yes", 1, 0, None):
+            rejected = post(function, {"comparable_confirmed": value})
+            assert rejected.status_code == 422
+            assert rejected.get_json()["error"] == "comparable_confirmed must be true or false."
 
     finished = dispatcher.run_job(
         "matrix_average",
-        {"csv_paths": paths, "comparable_confirmed": True},
+        {"csv_paths": paths},
         session_id,
         "ab" * 16,
     )
     assert finished["outputs"] == ["average.csv"]
+    difference = dispatcher.run_job(
+        "matrix_subtract",
+        {"csv_path_a": paths[0], "csv_path_b": paths[1]},
+        session_id,
+        "cd" * 16,
+    )
+    assert difference["outputs"] == ["difference.csv"]
 
 
 def test_map_tick_counts_follow_the_drawn_axes():
