@@ -134,6 +134,15 @@ def test_one_average_matrix_matches_the_core_message():
     assert errors["csv_paths"] == _message(lambda: average([pd.DataFrame([[1]])]))
 
 
+def test_a_job_body_that_is_not_an_object_is_rejected():
+    from app import create_app
+
+    client = create_app().test_client()
+    response = client.post("/api/jobs", json=[1])
+    assert response.status_code == 400
+    assert response.get_json() == {"error": "Request body must be a JSON object."}
+
+
 def test_a_non_string_path_names_the_field():
     errors = validate_params("matrix2map", {"csv_path": 12})
     assert errors == {"csv_path": "csv_path must be a file path."}

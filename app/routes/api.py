@@ -95,7 +95,9 @@ def _usable_parent(parent: dict | None) -> bool:
 @api_bp.route("/jobs", methods=["POST"])
 def create_job():
     session_id = get_or_create_session_id()
-    payload = request.get_json(silent=True) or {}
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        return jsonify({"error": "Request body must be a JSON object."}), 400
     function = payload.get("function")
     params = payload.get("params", {})
 
