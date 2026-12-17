@@ -215,8 +215,9 @@ def _reject_dense_map_ticks(params: dict, n_residues: int, n_frames: int) -> Non
     """Fail a map job whose tick step would draw too many marks.
 
     The x count includes the reference column and the core's pad column,
-    because those are in the row matplotlib labels. A minor step derived
-    from an explicit major step is counted too.
+    because those are in the row matplotlib labels. A minor mark that sits
+    on a major mark is not counted. A minor step derived from an explicit
+    major step is counted too.
     """
     found = capped_tick_errors(
         params, x_span=n_frames + 2, y_span=n_residues,

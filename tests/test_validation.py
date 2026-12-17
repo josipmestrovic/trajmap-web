@@ -434,6 +434,35 @@ def test_map_tick_counts_follow_the_drawn_axes():
     assert "x_major" not in coarse
 
 
+def test_minor_marks_that_sit_on_major_marks_are_not_counted(monkeypatch):
+    from app import config
+
+    monkeypatch.setattr(config, "MAX_TICKS", 2)
+    base = {"csv_path": "uploads/a.csv"}
+    # Width 10. The label formula counts 3 minor marks; one is outside the
+    # view and one sits on a major mark, so one mark is drawn.
+    kept = validate_params(
+        "matrix2map",
+        {**base, "x_major": 6, "x_minor": 5},
+        dims=(2, 8),
+    )
+    assert "x_major" not in kept
+    assert "x_minor" not in kept
+    dense = validate_params(
+        "matrix2map",
+        {**base, "x_major": 10, "x_minor": 1},
+        dims=(2, 8),
+    )
+    assert dense["x_minor"] == "Too many tick marks (max 2). Use a larger step."
+    monkeypatch.setattr(config, "MAX_TICKS", 16)
+    quiet = validate_params(
+        "matrix2map",
+        {**base, "y_major": 5, "y_minor": 1},
+        dims=(20, 2),
+    )
+    assert "y_minor" not in quiet
+
+
 def test_the_worker_rejects_a_minor_step_implied_by_the_major(monkeypatch):
     from app import config
     from app.core import dispatcher

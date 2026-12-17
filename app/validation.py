@@ -313,15 +313,62 @@ def _shift(params: dict, errors: dict[str, str], *, matrix_from_parent: bool) ->
 
 
 def too_many_ticks(span: int, step: int) -> str | None:
-    """Message when a step would draw more marks than the setting.
+    """Message when major labels would pass the setting.
 
-    The count is span // step + 1. For x, span is the width matplotlib
-    labels: the data frames, the restored reference column, and the core's
-    pad column. For y, span is the residue count. A step of 0 or below is
-    left to the existing positive-step check. The limit is read on each call.
+    The count is span // step + 1, matching plt.xticks / plt.yticks.
+    For x, span is the labelled width: data frames, the restored reference
+    column, and the core's pad column. For y, span is the residue count.
+    A step of 0 or below is left to the positive-step check. The limit is
+    read on each call.
     """
     limit = config.MAX_TICKS
     if step > 0 and (int(span) // step) + 1 > limit:
+        return f"Too many tick marks (max {limit}). Use a larger step."
+    return None
+
+
+def _visible_minor_count(last: int, minor: int, major: int) -> int:
+    """Minor marks from 0 through last that do not sit on a major mark.
+
+    MultipleLocator does not draw a minor mark on top of a major one.
+    """
+    if minor <= 0 or last < 0:
+        return 0
+    total = last // minor + 1
+    if major <= 0:
+        return total
+    shared = math.gcd(minor, major)
+    both = last // (minor // shared * major) + 1
+    return total - both
+
+
+def _x_minor_last(width: int, major: int) -> int:
+    """Last x position matplotlib can label.
+
+    The image view stops half a pixel before the padded edge. Major labels
+    reach that edge only when their step divides the width, and the view
+    grows to include them.
+    """
+    if major > 0 and width % major == 0:
+        return width
+    return max(width - 1, 0)
+
+
+def _used_major(params: dict, major_key: str, data_span: int) -> int:
+    """Major step the worker will draw, or the automatic step if this one is unusable."""
+    if major_key in params:
+        try:
+            major = whole_number(params[major_key], major_key)
+        except TrajMapError:
+            major = 0
+        if major > 0:
+            return major
+    return major_step(data_span)
+
+
+def _minor_cap_message(last: int, minor: int, major: int) -> str | None:
+    limit = config.MAX_TICKS
+    if minor > 0 and _visible_minor_count(last, minor, major) > limit:
         return f"Too many tick marks (max {limit}). Use a larger step."
     return None
 
@@ -335,10 +382,12 @@ def capped_tick_errors(params: dict, *, x_span: int, y_span: int) -> dict[str, s
     """
     errors: dict[str, str] = {}
     axes = (
-        ("x_major", "x_minor", x_span),
-        ("y_major", "y_minor", y_span),
+        ("x_major", "x_minor", x_span, x_span - 2),
+        ("y_major", "y_minor", y_span, y_span),
     )
-    for major_key, minor_key, span in axes:
+    for major_key, minor_key, span, data_span in axes:
+        major = _used_major(params, major_key, data_span)
+        last = _x_minor_last(span, major) if major_key == "x_major" else span
         for key in (major_key, minor_key):
             if key not in params:
                 continue
@@ -346,18 +395,21 @@ def capped_tick_errors(params: dict, *, x_span: int, y_span: int) -> dict[str, s
                 step = whole_number(params[key], key)
             except TrajMapError:
                 continue
-            message = too_many_ticks(span, step)
+            if key == minor_key:
+                message = _minor_cap_message(last, step, major)
+            else:
+                message = too_many_ticks(span, step)
             if message:
                 _keep(errors, key, message)
         if major_key not in params or minor_key in params or major_key in errors:
             continue
         try:
-            major = whole_number(params[major_key], major_key)
+            explicit = whole_number(params[major_key], major_key)
         except TrajMapError:
             continue
-        if major <= 0:
+        if explicit <= 0:
             continue
-        message = too_many_ticks(span, minor_step(major))
+        message = _minor_cap_message(last, minor_step(explicit), explicit)
         if message:
             _keep(errors, major_key, message)
     return errors
