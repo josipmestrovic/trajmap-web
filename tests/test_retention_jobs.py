@@ -4,6 +4,8 @@ import os
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+import pytest
+
 
 def _point_data_at(monkeypatch, tmp_path):
     from app import config
@@ -46,7 +48,7 @@ _SESSION_B = "cd" * 16
 def test_an_expired_queued_job_is_deleted_and_does_not_keep_the_session(monkeypatch, tmp_path):
     data = _ready(monkeypatch, tmp_path)
     from app import jobs
-    from app.retention import run_cleanup, session_has_active_job
+    from app.retention import run_cleanup
 
     folder = _session(data, _SESSION_A)
     job_id = jobs.create_job(
@@ -62,39 +64,14 @@ def test_an_expired_queued_job_is_deleted_and_does_not_keep_the_session(monkeypa
     handoff.mkdir()
     (handoff / f"{job_id}.json").write_text("{}", encoding="utf-8")
     _age(folder, _NOW - timedelta(days=8))
-    assert session_has_active_job(_SESSION_A)
+    assert jobs.get_job(job_id) is not None
 
     assert run_cleanup(_NOW) == [job_id]
     assert jobs.get_job(job_id) is None
-    assert not session_has_active_job(_SESSION_A)
     assert not (folder / "uploads" / "a.csv").exists()
     assert not (folder / "results" / job_id).exists()
     assert not (handoff / f"{job_id}.json").exists()
     assert not folder.exists()
-
-
-def test_a_recent_last_seen_keeps_the_session_after_its_job_is_deleted(monkeypatch, tmp_path):
-    data = _ready(monkeypatch, tmp_path)
-    from app import jobs
-    from app.retention import run_cleanup
-
-    folder = _session(data, _SESSION_A)
-    job_id = jobs.create_job(
-        _SESSION_A, "matrix2map", {"csv_path": "uploads/a.csv"}, expires_at=_PAST
-    )
-    (folder / "uploads" / "a.csv").write_text("a\n", encoding="utf-8")
-    (folder / "session.json").write_text("{}\n", encoding="utf-8")
-    _age(folder, _NOW - timedelta(days=8))
-    seen = folder / ".last_seen"
-    seen.write_text("x", encoding="utf-8")
-    os.utime(seen, (_NOW.timestamp(), _NOW.timestamp()))
-
-    assert run_cleanup(_NOW) == [job_id]
-    assert jobs.get_job(job_id) is None
-    assert not (folder / "uploads" / "a.csv").exists()
-    assert folder.is_dir()
-    assert seen.is_file()
-    assert (folder / "session.json").is_file()
 
 
 def test_a_fractional_second_expiry_is_deleted(monkeypatch, tmp_path):
@@ -230,7 +207,9 @@ def test_dry_run_lists_the_job_and_deletes_nothing(monkeypatch, tmp_path):
     )
     upload = folder / "uploads" / "a.csv"
     upload.write_text("a\n", encoding="utf-8")
-    assert run_cleanup(_NOW, dry_run=True) == [job_id]
+    report = run_cleanup(_NOW, dry_run=True)
+    assert report["jobs"] == [job_id]
+    assert "uploads/a.csv" in report["uploads"]
     assert upload.is_file()
     assert jobs.get_job(job_id) is not None
     assert run_cleanup(_NOW) == [job_id]
@@ -394,7 +373,7 @@ def test_a_parent_segment_inside_the_session_still_protects_the_file(monkeypatch
 def test_an_expired_job_with_an_escaping_path_is_still_deleted(monkeypatch, tmp_path):
     data = _ready(monkeypatch, tmp_path)
     from app import db, jobs
-    from app.retention import expire_jobs, session_has_active_job
+    from app.retention import expire_jobs
 
     folder = _session(data, _SESSION_A)
     job_id = jobs.create_job(
@@ -407,12 +386,11 @@ def test_an_expired_job_with_an_escaping_path_is_still_deleted(monkeypatch, tmp_
     result.mkdir()
     (result / "matrix.csv").write_text("m\n", encoding="utf-8")
     token = jobs.get_job(job_id)["token"]
-    assert session_has_active_job(_SESSION_A)
+    assert jobs.get_job(job_id) is not None
     assert expire_jobs(_NOW, dry_run=True) == [job_id]
     assert expire_jobs(_NOW) == [job_id]
     assert jobs.get_job(job_id) is None
     assert not result.exists()
-    assert not session_has_active_job(_SESSION_A)
     conn = db.get_connection()
     try:
         row = conn.execute("SELECT token_hash FROM tombstones").fetchone()
@@ -462,3 +440,418 @@ def test_an_odd_result_path_is_left_alone(monkeypatch, tmp_path):
     assert expire_jobs(_NOW) == [job_id]
     assert jobs.get_job(job_id) is None
     assert (odd / "file").is_file()
+
+
+def _stamp(path: Path, when: datetime) -> None:
+    """Set this path's own time. A symlink is not followed, so its target stays put."""
+    stamp = when.timestamp()
+    if path.is_symlink():
+        os.utime(path, (stamp, stamp), follow_symlinks=False)
+    else:
+        os.utime(path, (stamp, stamp))
+
+
+def test_an_old_unreferenced_upload_is_deleted(monkeypatch, tmp_path):
+    data = _ready(monkeypatch, tmp_path)
+    from app import jobs
+    from app.retention import run_cleanup
+
+    folder = _session(data, _SESSION_A)
+    jobs.create_job(
+        _SESSION_A, "matrix2map", {"csv_path": "uploads/kept.csv"}, expires_at=_FUTURE
+    )
+    (folder / "uploads" / "kept.csv").write_text("k\n", encoding="utf-8")
+    old = folder / "uploads" / "old.csv"
+    old.write_text("o\n", encoding="utf-8")
+    _stamp(old, _NOW - timedelta(hours=48))
+    assert run_cleanup(_NOW) == []
+    assert not old.exists()
+    assert (folder / "uploads" / "kept.csv").is_file()
+
+
+def test_a_young_unreferenced_upload_is_kept(monkeypatch, tmp_path):
+    data = _ready(monkeypatch, tmp_path)
+    from app import jobs
+    from app.retention import run_cleanup
+
+    folder = _session(data, _SESSION_A)
+    jobs.create_job(_SESSION_A, "matrix2map", {}, expires_at=_FUTURE)
+    young = folder / "uploads" / "new.csv"
+    young.write_text("n\n", encoding="utf-8")
+    _stamp(young, _NOW)
+    assert run_cleanup(_NOW) == []
+    assert young.is_file()
+
+
+def test_a_referenced_upload_is_kept(monkeypatch, tmp_path):
+    data = _ready(monkeypatch, tmp_path)
+    from app import jobs
+    from app.retention import run_cleanup
+
+    folder = _session(data, _SESSION_A)
+    used = folder / "uploads" / "a.csv"
+    used.write_text("a\n", encoding="utf-8")
+    _stamp(used, _NOW - timedelta(hours=48))
+    jobs.create_job(
+        _SESSION_A, "matrix2map", {"csv_path": "uploads/a.csv"}, expires_at=_FUTURE
+    )
+    assert run_cleanup(_NOW) == []
+    assert used.is_file()
+
+
+def test_a_session_with_only_old_files_is_removed(monkeypatch, tmp_path):
+    data = _ready(monkeypatch, tmp_path)
+    from app.retention import run_cleanup
+
+    session_id = "ef" * 16
+    folder = data / "sessions" / session_id
+    (folder / "empty").mkdir(parents=True)
+    log = folder / "session.json"
+    log.write_text("{}\n", encoding="utf-8")
+    pdb = folder / "traj2pdb_output.pdb"
+    pdb.write_text("pdb\n", encoding="utf-8")
+    old = _NOW - timedelta(hours=48)
+    _stamp(log, old)
+    _stamp(pdb, old)
+    assert run_cleanup(_NOW) == []
+    assert not folder.exists()
+
+
+def test_a_session_with_a_fresh_upload_and_no_job_is_kept(monkeypatch, tmp_path):
+    data = _ready(monkeypatch, tmp_path)
+    from app.retention import run_cleanup
+
+    folder = _session(data, "12" * 16)
+    fresh = folder / "uploads" / "fresh.csv"
+    fresh.write_text("f\n", encoding="utf-8")
+    _stamp(fresh, _NOW)
+    assert run_cleanup(_NOW) == []
+    assert folder.is_dir()
+    assert fresh.is_file()
+
+
+def _drop_job_keep_tombstone(job_id: str, deleted_at: str) -> str:
+    from app import db, jobs
+
+    token = jobs.get_job(job_id)["token"]
+    jobs.add_tombstone(token, _PAST)
+    conn = db.get_connection()
+    try:
+        conn.execute(
+            "UPDATE tombstones SET deleted_at = ? WHERE token_hash = ?",
+            (deleted_at, jobs.token_hash(token)),
+        )
+        conn.execute("DELETE FROM jobs WHERE id = ?", (job_id,))
+        conn.commit()
+    finally:
+        conn.close()
+    return token
+
+
+def test_a_young_tombstone_still_answers_expired(monkeypatch, tmp_path):
+    _ready(monkeypatch, tmp_path)
+    from app import create_app, jobs
+    from app.retention import run_cleanup
+
+    job_id = jobs.create_job(_SESSION_A, "matrix2map", {}, expires_at=_FUTURE)
+    deleted_at = (_NOW - timedelta(days=1)).isoformat()
+    token = _drop_job_keep_tombstone(job_id, deleted_at)
+    assert run_cleanup(_NOW) == []
+    app = create_app()
+    api = app.test_client().get("/api/jobs/" + token)
+    assert api.status_code == 200
+    assert api.get_json() == {"status": "expired", "outputs": []}
+    page = app.test_client().get("/result/" + token)
+    assert page.status_code == 200
+    assert "Session expired" in page.get_data(as_text=True)
+
+
+def test_an_old_tombstone_is_purged_and_the_token_is_a_404(monkeypatch, tmp_path):
+    _ready(monkeypatch, tmp_path)
+    from app import create_app, jobs
+    from app.retention import run_cleanup
+
+    job_id = jobs.create_job(_SESSION_A, "matrix2map", {}, expires_at=_FUTURE)
+    token = _drop_job_keep_tombstone(job_id, "1999-01-01T00:00:00+00:00")
+    app = create_app()
+    client = app.test_client()
+    unknown_api = client.get("/api/jobs/" + ("A" * 43))
+    unknown_page = client.get("/result/" + ("B" * 43))
+    assert run_cleanup(_NOW) == []
+    assert jobs.is_tombstoned(token) is False
+    api = client.get("/api/jobs/" + token)
+    assert api.status_code == 404
+    assert api.get_json() == unknown_api.get_json()
+    assert api.headers.getlist("Set-Cookie") == []
+    for name in ("X-Robots-Tag", "Referrer-Policy", "Cache-Control"):
+        assert api.headers[name] == unknown_api.headers[name]
+    page = client.get("/result/" + token)
+    assert page.status_code == 404
+    assert page.get_data() == unknown_page.get_data()
+    assert page.headers.getlist("Set-Cookie") == []
+
+
+def test_a_failed_step_does_not_stop_the_next(monkeypatch, tmp_path):
+    _ready(monkeypatch, tmp_path)
+    from app import jobs
+    from app import retention
+
+    job_id = jobs.create_job(_SESSION_A, "matrix2map", {}, expires_at=_FUTURE)
+    token = _drop_job_keep_tombstone(job_id, "1999-01-01T00:00:00+00:00")
+
+    def explode(*_args, **_kwargs):
+        raise RuntimeError("sweep exploded")
+
+    monkeypatch.setattr(retention, "sweep_orphan_uploads", explode)
+    assert retention.run_cleanup(_NOW) == []
+    assert jobs.is_tombstoned(token) is False
+
+
+def test_a_second_cleanup_changes_nothing(monkeypatch, tmp_path):
+    data = _ready(monkeypatch, tmp_path)
+    from app.retention import run_cleanup
+
+    folder = _session(data, _SESSION_A)
+    old = folder / "uploads" / "old.csv"
+    old.write_text("o\n", encoding="utf-8")
+    _stamp(old, _NOW - timedelta(hours=48))
+    assert run_cleanup(_NOW) == []
+    assert not old.exists()
+    assert run_cleanup(_NOW) == []
+    assert not old.exists()
+
+
+def test_dry_run_reports_every_step_and_deletes_nothing(monkeypatch, tmp_path):
+    data = _ready(monkeypatch, tmp_path)
+    from app import jobs
+    from app.retention import run_cleanup
+
+    folder = _session(data, _SESSION_A)
+    job_id = jobs.create_job(
+        _SESSION_A, "matrix2map", {"csv_path": "uploads/a.csv"}, expires_at=_PAST
+    )
+    upload = folder / "uploads" / "a.csv"
+    upload.write_text("a\n", encoding="utf-8")
+    extra = folder / "uploads" / "old.csv"
+    extra.write_text("o\n", encoding="utf-8")
+    _stamp(extra, _NOW - timedelta(hours=48))
+    abandoned_id = "ef" * 16
+    abandoned = data / "sessions" / abandoned_id / "uploads"
+    abandoned.mkdir(parents=True)
+    leftover = abandoned / "abandoned.csv"
+    leftover.write_text("x\n", encoding="utf-8")
+    _stamp(leftover, _NOW - timedelta(hours=48))
+    other = jobs.create_job("cd" * 16, "matrix2map", {}, expires_at=_FUTURE)
+    token = _drop_job_keep_tombstone(other, "1999-01-01T00:00:00+00:00")
+
+    report = run_cleanup(_NOW, dry_run=True)
+    assert report["jobs"] == [job_id]
+    assert "uploads/a.csv" in report["uploads"]
+    assert "uploads/old.csv" in report["uploads"]
+    assert "uploads/abandoned.csv" in report["uploads"]
+    assert abandoned_id in report["sessions"]
+    assert jobs.token_hash(token) in report["tombstones"]
+    assert upload.is_file()
+    assert extra.is_file()
+    assert leftover.is_file()
+    assert abandoned.parent.is_dir()
+    assert jobs.get_job(job_id) is not None
+    assert jobs.is_tombstoned(token) is True
+
+
+def _symlink(link: Path, target: Path) -> None:
+    try:
+        link.symlink_to(target)
+    except OSError:
+        pytest.skip("this account cannot create a symlink")
+
+
+def test_an_old_symlink_named_by_a_live_job_is_kept(monkeypatch, tmp_path):
+    data = _ready(monkeypatch, tmp_path)
+    from app import jobs
+    from app.retention import run_cleanup
+
+    folder = _session(data, _SESSION_A)
+    real = folder / "uploads" / "real.csv"
+    real.write_text("r\n", encoding="utf-8")
+    named = folder / "uploads" / "link.csv"
+    _symlink(named, real)
+    _stamp(named, _NOW - timedelta(hours=48))
+    jobs.create_job(
+        _SESSION_A, "matrix2map", {"csv_path": "uploads/link.csv"}, expires_at=_FUTURE
+    )
+
+    target = folder / "uploads" / "named.csv"
+    target.write_text("n\n", encoding="utf-8")
+    alias = folder / "uploads" / "alias.csv"
+    _symlink(alias, target)
+    _stamp(alias, _NOW - timedelta(hours=48))
+    jobs.create_job(
+        _SESSION_A, "matrix2map", {"csv_path": "uploads/named.csv"}, expires_at=_FUTURE
+    )
+
+    orphan_target = folder / "uploads" / "kept-target.csv"
+    orphan_target.write_text("t\n", encoding="utf-8")
+    _stamp(orphan_target, _NOW)
+    orphan_link = folder / "uploads" / "orphan-link.csv"
+    _symlink(orphan_link, orphan_target)
+    _stamp(orphan_link, _NOW - timedelta(hours=48))
+
+    assert run_cleanup(_NOW) == []
+    assert named.is_symlink()
+    assert real.is_file()
+    assert alias.is_symlink()
+    assert target.is_file()
+    assert not orphan_link.exists()
+    assert orphan_target.is_file()
+
+
+def test_a_symlink_loop_does_not_stop_later_upload_cleanup(monkeypatch, tmp_path):
+    data = _ready(monkeypatch, tmp_path)
+    from app import jobs
+    from app.retention import run_cleanup
+
+    first_id = "00" * 16
+    later_id = "ff" * 16
+    first = _session(data, first_id)
+    loop = first / "uploads" / "loop.csv"
+    _symlink(loop, Path("loop.csv"))
+    _stamp(loop, _NOW - timedelta(hours=48))
+    live = first / "uploads" / "live.csv"
+    live.write_text("l\n", encoding="utf-8")
+    jobs.create_job(
+        first_id, "matrix2map", {"csv_path": "uploads/live.csv"}, expires_at=_FUTURE
+    )
+
+    later = _session(data, later_id)
+    old = later / "uploads" / "old.csv"
+    old.write_text("o\n", encoding="utf-8")
+    _stamp(old, _NOW - timedelta(hours=48))
+    kept = later / "uploads" / "kept.csv"
+    kept.write_text("k\n", encoding="utf-8")
+    jobs.create_job(
+        later_id, "matrix2map", {"csv_path": "uploads/kept.csv"}, expires_at=_FUTURE
+    )
+
+    report = run_cleanup(_NOW, dry_run=True)
+    assert "uploads/loop.csv" in report["uploads"]
+    assert "uploads/old.csv" in report["uploads"]
+    assert loop.is_symlink()
+    assert old.is_file()
+    assert run_cleanup(_NOW) == []
+    assert not loop.exists()
+    assert live.is_file()
+    assert not old.exists()
+    assert kept.is_file()
+
+
+def test_dry_run_lists_a_session_only_expired_jobs_would_empty(monkeypatch, tmp_path):
+    data = _ready(monkeypatch, tmp_path)
+    from app import db, jobs
+    from app.retention import run_cleanup
+
+    expired_session = "ab" * 16
+    folder = _session(data, expired_session)
+    expired_id = jobs.create_job(
+        expired_session, "matrix2map", {"csv_path": "uploads/a.csv"}, expires_at=_PAST
+    )
+    (folder / "uploads" / "a.csv").write_text("a\n", encoding="utf-8")
+    log = folder / "session.json"
+    log.write_text("{}\n", encoding="utf-8")
+    _stamp(log, _NOW - timedelta(hours=48))
+
+    running_session = "cd" * 16
+    running_folder = _session(data, running_session)
+    (running_folder / "uploads" / "a.csv").write_text("a\n", encoding="utf-8")
+    running_id = jobs.create_job(
+        running_session, "matrix2map", {"csv_path": "uploads/a.csv"}, expires_at=_FUTURE
+    )
+    assert jobs.claim_next_job(now=_NOW)["id"] == running_id
+    conn = db.get_connection()
+    try:
+        conn.execute(
+            "UPDATE jobs SET expires_at = ? WHERE id = ?",
+            (_PAST, running_id),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    young_session = "12" * 16
+    young_folder = _session(data, young_session)
+    jobs.create_job(
+        young_session, "matrix2map", {"csv_path": "uploads/old.csv"}, expires_at=_PAST
+    )
+    (young_folder / "uploads" / "old.csv").write_text("o\n", encoding="utf-8")
+    fresh = young_folder / "uploads" / "fresh.csv"
+    fresh.write_text("f\n", encoding="utf-8")
+    _stamp(fresh, _NOW)
+
+    report = run_cleanup(_NOW, dry_run=True)
+    assert expired_session in report["sessions"]
+    assert running_session not in report["sessions"]
+    assert young_session not in report["sessions"]
+    assert folder.is_dir()
+    assert jobs.get_job(expired_id) is not None
+    assert jobs.get_job(running_id)["status"] == "running"
+
+    deleted = run_cleanup(_NOW)
+    assert expired_id in deleted
+    assert running_id not in deleted
+    assert not folder.exists()
+    assert running_folder.is_dir()
+    assert fresh.is_file()
+    assert young_folder.is_dir()
+
+
+def test_dry_run_omits_an_upload_a_live_job_still_uses(monkeypatch, tmp_path):
+    data = _ready(monkeypatch, tmp_path)
+    from app import jobs
+    from app.retention import run_cleanup
+
+    folder = _session(data, _SESSION_A)
+    shared = folder / "uploads" / "a.csv"
+    shared.write_text("a\n", encoding="utf-8")
+    _stamp(shared, _NOW - timedelta(hours=48))
+    expired_id = jobs.create_job(
+        _SESSION_A, "matrix2map", {"csv_path": "uploads/a.csv"}, expires_at=_PAST
+    )
+    jobs.create_job(
+        _SESSION_A, "matrix2map", {"csv_path": "uploads/a.csv"}, expires_at=_FUTURE
+    )
+    report = run_cleanup(_NOW, dry_run=True)
+    assert expired_id in report["jobs"]
+    assert "uploads/a.csv" not in report["uploads"]
+    assert shared.is_file()
+    assert run_cleanup(_NOW) == [expired_id]
+    assert shared.is_file()
+
+
+def test_dry_run_lists_an_upload_a_folded_symlink_does_not_use(monkeypatch, tmp_path):
+    data = _ready(monkeypatch, tmp_path)
+    from app import jobs
+    from app.retention import run_cleanup
+
+    folder = _session(data, _SESSION_A)
+    elsewhere = folder / "elsewhere"
+    elsewhere.mkdir()
+    (elsewhere / "a.csv").write_text("else\n", encoding="utf-8")
+    real = folder / "uploads" / "a.csv"
+    real.write_text("a\n", encoding="utf-8")
+    _stamp(real, _NOW - timedelta(hours=48))
+    _symlink(folder / "uploads" / "sub", elsewhere)
+    expired_id = jobs.create_job(
+        _SESSION_A, "matrix2map", {"csv_path": "uploads/a.csv"}, expires_at=_PAST
+    )
+    jobs.create_job(
+        _SESSION_A,
+        "matrix2map",
+        {"csv_path": "uploads/sub/../a.csv"},
+        expires_at=_FUTURE,
+    )
+    report = run_cleanup(_NOW, dry_run=True)
+    assert expired_id in report["jobs"]
+    assert "uploads/a.csv" in report["uploads"]
+    assert real.is_file()
+    assert run_cleanup(_NOW) == [expired_id]
+    assert not real.is_file()

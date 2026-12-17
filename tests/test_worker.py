@@ -664,103 +664,13 @@ def _age_jobs(session_id: str, when: datetime, status: str | None = None) -> Non
         conn.close()
 
 
-def test_cleanup_deletes_idle_sessions_and_keeps_the_rest(monkeypatch, tmp_path):
-    data = _point_data_at(monkeypatch, tmp_path)
-    from app import db, jobs
-    from app.retention import cleanup_expired_sessions
-
-    db.init_db()
-    old = datetime.now(timezone.utc) - timedelta(days=8)
-    sample = data / "sample"
-    sample.mkdir(parents=True, exist_ok=True)
-    kept_sample = sample / "keep.txt"
-    kept_sample.write_text("sample", encoding="utf-8")
-
-    def make_session(session_id: str) -> Path:
-        folder = data / "sessions" / session_id
-        (folder / "uploads").mkdir(parents=True)
-        (folder / "uploads" / "file.csv").write_text("a\n1\n", encoding="utf-8")
-        return folder
-
-    idle = make_session("idle-session")
-    jobs.mark_finished(
-        jobs.create_job("idle-session", "validate_csv", {"csv_path": "uploads/file.csv"}),
-        [],
-        {},
-    )
-    _age_jobs("idle-session", old)
-    for path in [idle, *idle.rglob("*")]:
-        _set_old(path, old)
-
-    recent = make_session("recent-session")
-    jobs.mark_finished(
-        jobs.create_job("recent-session", "validate_csv", {"csv_path": "uploads/file.csv"}),
-        [],
-        {},
-    )
-
-    queued = make_session("queued-session")
-    jobs.create_job("queued-session", "validate_csv", {"csv_path": "uploads/file.csv"})
-    _age_jobs("queued-session", old, status="queued")
-    for path in [queued, *queued.rglob("*")]:
-        _set_old(path, old)
-
-    seen = make_session("seen-session")
-    jobs.mark_finished(
-        jobs.create_job("seen-session", "validate_csv", {"csv_path": "uploads/file.csv"}),
-        [],
-        {},
-    )
-    _age_jobs("seen-session", old)
-    for path in [seen, *seen.rglob("*")]:
-        _set_old(path, old)
-    last_seen = seen / ".last_seen"
-    last_seen.write_text("seen", encoding="utf-8")
-    for path in [seen, *seen.rglob("*")]:
-        if path != last_seen:
-            _set_old(path, old)
-
-    uploads_only = make_session("uploads-only")
-    for path in [uploads_only, *uploads_only.rglob("*")]:
-        _set_old(path, old)
-
-    fresh_upload = make_session("fresh-upload")
-
-    removed = set(cleanup_expired_sessions())
-
-    assert "idle-session" in removed
-    assert not idle.exists()
-    conn = db.get_connection()
-    try:
-        idle_rows = conn.execute(
-            "SELECT id FROM jobs WHERE session_id = 'idle-session'"
-        ).fetchall()
-        queued_rows = conn.execute(
-            "SELECT status FROM jobs WHERE session_id = 'queued-session'"
-        ).fetchall()
-    finally:
-        conn.close()
-    assert idle_rows == []
-    assert recent.is_dir()
-    assert "recent-session" not in removed
-    assert queued.is_dir()
-    assert queued_rows[0]["status"] == "queued"
-    assert seen.is_dir()
-    assert "seen-session" not in removed
-    assert not uploads_only.exists()
-    assert "uploads-only" in removed
-    assert fresh_upload.is_dir()
-    assert kept_sample.is_file()
-    assert (data / "trajmap.db").is_file()
-
-
 def test_help_shows_the_configured_retention(monkeypatch, tmp_path):
     _point_data_at(monkeypatch, tmp_path)
     from app import config, create_app
 
     monkeypatch.setattr(config, "SESSION_RETENTION_DAYS", 12)
     page = create_app().test_client().get("/help").get_data(as_text=True)
-    assert "12 days without activity" in page
+    assert "12 days after you submit the job" in page
 
 
 def test_the_cookie_lifetime_matches_retention(monkeypatch, tmp_path):
@@ -771,53 +681,6 @@ def test_the_cookie_lifetime_matches_retention(monkeypatch, tmp_path):
 
     app = create_app()
     assert app.config["PERMANENT_SESSION_LIFETIME"] == timedelta(days=config.SESSION_RETENTION_DAYS)
-
-
-def test_a_request_touches_last_seen_only_when_the_directory_exists(monkeypatch, tmp_path):
-    data = _point_data_at(monkeypatch, tmp_path)
-    from app import create_app
-
-    client = create_app().test_client()
-    client.get("/")
-    with client.session_transaction() as sess:
-        session_id = sess["sid"]
-    folder = data / "sessions" / session_id
-    assert not folder.exists()
-
-    folder.mkdir(parents=True)
-    client.get("/")
-    assert (folder / ".last_seen").is_file()
-
-
-def test_last_seen_skips_static_files_and_a_fresh_marker(monkeypatch, tmp_path):
-    data = _point_data_at(monkeypatch, tmp_path)
-    from datetime import datetime, timedelta, timezone
-
-    from app import create_app
-
-    client = create_app().test_client()
-    client.get("/")
-    with client.session_transaction() as sess:
-        session_id = sess["sid"]
-    folder = data / "sessions" / session_id
-    folder.mkdir(parents=True)
-    marker = folder / ".last_seen"
-    marker.write_text("fresh", encoding="utf-8")
-    recent = datetime.now(timezone.utc) - timedelta(minutes=1)
-    _set_old(marker, recent)
-    recent_stamp = marker.stat().st_mtime
-
-    client.get("/static/style.css")
-    client.get("/")
-    assert marker.read_text(encoding="utf-8") == "fresh"
-    assert marker.stat().st_mtime == recent_stamp
-
-    stale = datetime.now(timezone.utc) - timedelta(minutes=11)
-    _set_old(marker, stale)
-    stale_stamp = marker.stat().st_mtime
-    client.get("/")
-    assert marker.read_text(encoding="utf-8") != "fresh"
-    assert marker.stat().st_mtime > stale_stamp
 
 
 def test_repeated_claim_errors_back_off_and_then_reset(monkeypatch, tmp_path):
@@ -938,7 +801,7 @@ def test_cleanup_drops_rows_for_a_missing_session_folder(monkeypatch, tmp_path):
 
     from app import db, jobs
     from app import retention
-    from app.retention import cleanup_expired_sessions
+    from app.retention import run_cleanup
 
     db.init_db()
     session_id = "missing-session"
@@ -958,111 +821,16 @@ def test_cleanup_drops_rows_for_a_missing_session_folder(monkeypatch, tmp_path):
         raise sqlite3.OperationalError("database is locked")
 
     monkeypatch.setattr(retention, "delete_session_jobs", fail_once)
-    cleanup_expired_sessions()
+    run_cleanup()
     assert jobs.get_job(finished)["status"] == "finished"
     assert jobs.get_job(queued)["status"] == "queued"
     assert jobs.get_job(running)["status"] == "running"
 
     monkeypatch.setattr(retention, "delete_session_jobs", real_delete)
-    cleanup_expired_sessions()
+    run_cleanup()
     assert jobs.get_job(finished) is None
     assert jobs.get_job(queued)["status"] == "queued"
     assert jobs.get_job(running)["status"] == "running"
-
-
-def test_cleanup_keeps_a_session_that_becomes_active(monkeypatch, tmp_path):
-    data = _point_data_at(monkeypatch, tmp_path)
-    from datetime import datetime, timedelta, timezone
-
-    from app import db, jobs
-    from app import retention
-    from app.retention import cleanup_expired_sessions
-
-    db.init_db()
-    old = datetime.now(timezone.utc) - timedelta(days=8)
-    folder = data / "sessions" / "racy-session"
-    (folder / "uploads").mkdir(parents=True)
-    (folder / "uploads" / "file.csv").write_text("a\n1\n", encoding="utf-8")
-    job_id = jobs.create_job("racy-session", "validate_csv", {"csv_path": "uploads/file.csv"})
-    jobs.mark_finished(job_id, [], {})
-    _age_jobs("racy-session", old)
-    for path in [folder, *folder.rglob("*")]:
-        _set_old(path, old)
-
-    seen = {}
-    real = retention.session_has_active_job
-
-    def become_active(session_id):
-        seen[session_id] = seen.get(session_id, 0) + 1
-        if session_id == "racy-session" and seen[session_id] >= 2:
-            return True
-        return real(session_id)
-
-    monkeypatch.setattr(retention, "session_has_active_job", become_active)
-    assert "racy-session" not in cleanup_expired_sessions()
-    assert folder.is_dir()
-    assert jobs.get_job(job_id)["status"] == "finished"
-
-
-def test_a_session_that_cannot_be_deleted_is_skipped(monkeypatch, tmp_path):
-    data = _point_data_at(monkeypatch, tmp_path)
-    from datetime import datetime, timedelta, timezone
-
-    from app import db, jobs
-    from app import retention
-    from app.retention import cleanup_expired_sessions
-    from app.worker import cleanup_if_due
-
-    db.init_db()
-    old = datetime.now(timezone.utc) - timedelta(days=8)
-
-    def make_old(session_id: str):
-        folder = data / "sessions" / session_id
-        (folder / "uploads").mkdir(parents=True)
-        (folder / "uploads" / "file.csv").write_text("a\n1\n", encoding="utf-8")
-        jobs.mark_finished(
-            jobs.create_job(session_id, "validate_csv", {"csv_path": "uploads/file.csv"}),
-            [],
-            {},
-        )
-        _age_jobs(session_id, old)
-        for path in [folder, *folder.rglob("*")]:
-            _set_old(path, old)
-        return folder
-
-    stuck = make_old("stuck-session")
-    gone = make_old("gone-session")
-    real_rmtree = retention.shutil.rmtree
-
-    def refuse_stuck(path, *args, **kwargs):
-        if Path(path).name == "stuck-session":
-            raise OSError("directory is in use")
-        return real_rmtree(path, *args, **kwargs)
-
-    monkeypatch.setattr(retention.shutil, "rmtree", refuse_stuck)
-    removed = cleanup_expired_sessions()
-    assert "stuck-session" not in removed
-    assert stuck.is_dir()
-    assert "gone-session" in removed
-    assert not gone.is_dir()
-    conn = db.get_connection()
-    try:
-        stuck_rows = conn.execute(
-            "SELECT id FROM jobs WHERE session_id = 'stuck-session'"
-        ).fetchall()
-        gone_rows = conn.execute(
-            "SELECT id FROM jobs WHERE session_id = 'gone-session'"
-        ).fetchall()
-    finally:
-        conn.close()
-    assert len(stuck_rows) == 1
-    assert gone_rows == []
-
-    def explode(*_args, **_kwargs):
-        raise RuntimeError("cleanup exploded")
-
-    monkeypatch.setattr(retention, "cleanup_expired_sessions", explode)
-    cleanup_if_due(force=True)
 
 
 def test_cleanup_if_due_skips_until_it_is_time(monkeypatch):
@@ -1085,23 +853,17 @@ def test_cleanup_if_due_skips_until_it_is_time(monkeypatch):
 def test_cleanup_if_due_runs_the_job_cleanup_once(monkeypatch):
     from app import retention, worker
 
-    calls = {"run": 0, "sessions": 0}
+    calls = {"run": 0}
     real_run = retention.run_cleanup
-    real_sessions = retention.cleanup_expired_sessions
 
     def wrapped_run(*args, **kwargs):
         calls["run"] += 1
         return real_run(*args, **kwargs)
 
-    def wrapped_sessions(*args, **kwargs):
-        calls["sessions"] += 1
-        return real_sessions(*args, **kwargs)
-
     monkeypatch.setattr(retention, "run_cleanup", wrapped_run)
-    monkeypatch.setattr(retention, "cleanup_expired_sessions", wrapped_sessions)
     worker._next_cleanup = 0.0
     worker.cleanup_if_due()
-    assert calls == {"run": 1, "sessions": 1}
+    assert calls["run"] == 1
 
 
 def test_a_cleanup_failure_is_logged_and_the_worker_continues(monkeypatch, caplog):

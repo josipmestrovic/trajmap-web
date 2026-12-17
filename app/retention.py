@@ -1,18 +1,15 @@
-"""Delete idle sessions, and expired jobs with their files.
+"""Delete expired jobs, unused uploads, and empty session folders.
 
 The worker calls run_cleanup at start and on an interval. That deletes
-expired jobs first and then calls cleanup_expired_sessions.
-Last activity is the newest of .last_seen, the session's job times, and the
-newest file time in the folder. Deleting a job's files puts those directory
-times back, so the deletion itself is not activity. A session with a queued
-or running job is kept, including a job that becomes queued or running
-while cleanup is looking. A job queued in the milliseconds between that
-second check and rmtree can keep its row after the files are gone; that window is accepted.
+expired jobs first, then uploads no remaining job uses, then a session
+folder with no job row and no file younger than the upload TTL, then
+tombstones older than the configured number of days. A queued or running
+job is kept, including one that becomes queued or running while cleanup
+is looking. A job queued in the milliseconds between that second check
+and rmtree can keep its row after the files are gone; that window is accepted.
 Each run also deletes rows whose session folder is already missing, except
 queued and running. A database error is logged and tried again next time.
-Queued and running rows are kept.
-A session that cannot be deleted is logged and skipped, and its job
-rows stay until the folder is gone. Every other status is deleted.
+A session that cannot be deleted is logged and skipped.
 The database file is outside this walk. The sample matrix ships with the app.
 """
 
@@ -27,18 +24,6 @@ from pathlib import Path
 from . import config, db, jobs, sessions
 
 logger = logging.getLogger("trajmap.retention")
-
-
-def _parse_time(value: str | None) -> datetime | None:
-    if not value:
-        return None
-    try:
-        parsed = datetime.fromisoformat(value)
-    except ValueError:
-        return None
-    if parsed.tzinfo is None:
-        return parsed.replace(tzinfo=timezone.utc)
-    return parsed
 
 
 def _directory_times(root: Path) -> list[tuple[Path, float, float]]:
@@ -73,71 +58,6 @@ def _restore_directory_times(recorded: list[tuple[Path, float, float]]) -> None:
             logger.exception("Could not restore the time on %s.", path)
 
 
-def _mtime(path: Path) -> datetime | None:
-    try:
-        return datetime.fromtimestamp(path.stat().st_mtime, timezone.utc)
-    except OSError:
-        return None
-
-
-def _newest_mtime(folder: Path) -> datetime | None:
-    newest = _mtime(folder)
-    if not folder.is_dir():
-        return newest
-    for path in folder.rglob("*"):
-        if path.is_symlink():
-            continue
-        modified = _mtime(path)
-        if modified is not None and (newest is None or modified > newest):
-            newest = modified
-    return newest
-
-
-def _job_times(session_id: str) -> list[datetime]:
-    conn = db.get_connection()
-    try:
-        rows = conn.execute(
-            "SELECT created_at, started_at, finished_at FROM jobs WHERE session_id = ?",
-            (session_id,),
-        ).fetchall()
-    finally:
-        conn.close()
-    times = []
-    for row in rows:
-        for key in ("created_at", "started_at", "finished_at"):
-            parsed = _parse_time(row[key])
-            if parsed is not None:
-                times.append(parsed)
-    return times
-
-
-def session_has_active_job(session_id: str) -> bool:
-    """True when a job in this session is still queued or running."""
-    conn = db.get_connection()
-    try:
-        row = conn.execute(
-            "SELECT 1 FROM jobs WHERE session_id = ? AND status IN ('queued', 'running') LIMIT 1",
-            (session_id,),
-        ).fetchone()
-    finally:
-        conn.close()
-    return row is not None
-
-
-def session_last_activity(session_id: str, folder: Path) -> datetime | None:
-    """Newest of .last_seen, job timestamps, and file times. None if unknown."""
-    times = _job_times(session_id)
-    last_seen = _mtime(folder / ".last_seen")
-    if last_seen is not None:
-        times.append(last_seen)
-    folder_time = _newest_mtime(folder)
-    if folder_time is not None:
-        times.append(folder_time)
-    if not times:
-        return None
-    return max(times)
-
-
 def delete_session_jobs(session_id: str) -> None:
     """Drop every row except queued and running. A queued or running job stays."""
     conn = db.get_connection()
@@ -152,7 +72,7 @@ def delete_session_jobs(session_id: str) -> None:
 
 
 def delete_orphan_job_rows() -> None:
-    """Delete idle rows whose session directory is already gone.
+    """Delete rows that are not queued or running when the session folder is already gone.
 
     Queued and running rows stay. A database error is logged so the next
     cleanup can try again.
@@ -177,43 +97,6 @@ def delete_orphan_job_rows() -> None:
             delete_session_jobs(session_id)
         except Exception:
             logger.exception("Could not delete leftover rows for session %s.", session_id)
-
-
-def cleanup_expired_sessions(now: datetime | None = None) -> list[str]:
-    """Delete idle session folders and their job rows. Returns the ids removed."""
-    delete_orphan_job_rows()
-    moment = now or datetime.now(timezone.utc)
-    cutoff = moment - timedelta(days=config.SESSION_RETENTION_DAYS)
-    root = config.SESSIONS_DIR
-    if not root.is_dir():
-        return []
-    root_resolved = root.resolve()
-    removed = []
-    for child in root.iterdir():
-        if not child.is_dir() or child.is_symlink():
-            continue
-        try:
-            resolved = child.resolve()
-        except OSError:
-            continue
-        if root_resolved not in resolved.parents:
-            continue
-        session_id = child.name
-        try:
-            if session_has_active_job(session_id):
-                continue
-            activity = session_last_activity(session_id, child)
-            if activity is None or activity >= cutoff:
-                continue
-            if session_has_active_job(session_id):
-                continue
-            shutil.rmtree(child)
-        except OSError:
-            logger.exception("Could not delete session %s.", session_id)
-            continue
-        delete_session_jobs(session_id)
-        removed.append(session_id)
-    return removed
 
 
 # The upload route, the sample button, and analyze.js store session-relative
@@ -244,7 +127,7 @@ def _session_root(session_id: str) -> Path | None:
         return folder
     try:
         resolved = folder.resolve()
-    except OSError:
+    except (OSError, RuntimeError):
         logger.exception("Could not resolve session %s.", session_id)
         return None
     if resolved.parent != base:
@@ -261,6 +144,7 @@ def _canonical_relative(session_id: str, raw: str) -> str | None:
     sessions.resolve_within_session: join onto the session directory and
     resolve. `uploads/x/../a.csv` stays inside and becomes `uploads/a.csv`.
     A path that resolves outside, or that cannot be resolved, is rejected.
+    A symlink loop raises RuntimeError and is rejected the same way.
     """
     root = _session_root(session_id)
     if root is None or not isinstance(raw, str) or not raw.strip():
@@ -268,7 +152,7 @@ def _canonical_relative(session_id: str, raw: str) -> str | None:
     text = raw.strip().replace("\\", "/")
     try:
         candidate = (root / text).resolve()
-    except (OSError, ValueError):
+    except (OSError, ValueError, RuntimeError):
         return None
     if root != candidate and root not in candidate.parents:
         return None
@@ -279,12 +163,8 @@ def _canonical_relative(session_id: str, raw: str) -> str | None:
     return relative or None
 
 
-def _input_paths(job: dict) -> list[str]:
-    """Paths this function reads, normalized. A bad path is logged and skipped.
-
-    One bad path does not drop the valid ones. A key the dispatcher does not
-    read for this function is ignored.
-    """
+def _raw_paths(job: dict) -> list[str]:
+    """Path strings this function reads, before they are normalized."""
     params = job.get("params") or {}
     raws: list[str] = []
     for key in _PATHS_BY_FUNCTION.get(job.get("function") or "", ()):
@@ -306,8 +186,35 @@ def _input_paths(job: dict) -> list[str]:
             raws.append(value)
         elif value is not None:
             logger.warning("Job %s has a %s value that is not a path.", job.get("id"), key)
+    return raws
+
+
+def _lexical_relative(raw: str) -> str | None:
+    """Session-relative path with `..` folded. Does not follow a symlink."""
+    if not isinstance(raw, str) or not raw.strip():
+        return None
+    parts: list[str] = []
+    for part in raw.strip().replace("\\", "/").split("/"):
+        if part in ("", "."):
+            continue
+        if part == "..":
+            if not parts:
+                return None
+            parts.pop()
+            continue
+        parts.append(part)
+    relative = "/".join(parts)
+    return relative or None
+
+
+def _input_paths(job: dict) -> list[str]:
+    """Paths this function reads, normalized. A bad path is logged and skipped.
+
+    One bad path does not drop the valid ones. A key the dispatcher does not
+    read for this function is ignored.
+    """
     relative: list[str] = []
-    for raw in raws:
+    for raw in _raw_paths(job):
         canonical = _canonical_relative(job["session_id"], raw)
         if canonical is None:
             logger.warning(
@@ -348,7 +255,7 @@ def _remove_file(path: Path, root: Path) -> bool:
         return False
     try:
         resolved = path.resolve()
-    except OSError:
+    except (OSError, RuntimeError):
         logger.exception("Could not resolve %s.", path)
         return False
     if root != resolved and root not in resolved.parents:
@@ -373,7 +280,7 @@ def _remove_empty_dir(folder: Path, root: Path) -> bool:
         return True
     try:
         resolved = folder.resolve()
-    except OSError:
+    except (OSError, RuntimeError):
         logger.exception("Could not resolve %s.", folder)
         return False
     if root != resolved and root not in resolved.parents:
@@ -637,20 +544,381 @@ def expire_jobs(now=None, dry_run: bool = False) -> list[str]:
     return deleted
 
 
-def run_cleanup(now=None, dry_run: bool = False) -> list[str]:
-    """Delete expired jobs, then idle sessions. A failed step does not stop the next.
+def _as_utc(now) -> datetime:
+    if isinstance(now, datetime):
+        if now.tzinfo is None:
+            return now.replace(tzinfo=timezone.utc)
+        return now.astimezone(timezone.utc)
+    return datetime.now(timezone.utc)
 
-    dry_run lists the expired job ids and does not call the session cleanup,
-    because that cleanup has no dry run and would delete.
+
+def _is_older_than(path: Path, now: datetime, hours: int) -> bool:
+    """True when the path's own time is at least `hours` before now. Never follows a link."""
+    try:
+        modified = datetime.fromtimestamp(path.lstat().st_mtime, timezone.utc)
+    except OSError:
+        logger.exception("Could not read the time of %s.", path)
+        return False
+    return modified + timedelta(hours=hours) <= now
+
+
+def _upload_refs(now: datetime) -> tuple[set[tuple[str, str]], set[tuple[str, str]]]:
+    """Paths a job this run will not delete, as written and as resolved.
+
+    The first set does not follow a symlink, so a link matches its own name.
+    The second set is the resolved file. A `..` through a symlink is not the
+    same file as the folded text, so only the resolved set protects a real file.
     """
+    lexical: set[tuple[str, str]] = set()
+    canonical: set[tuple[str, str]] = set()
+    for job in _load_jobs():
+        session_id = job.get("session_id") or ""
+        if not sessions.is_hex_id(job.get("id") or "") or not sessions.is_hex_id(session_id):
+            continue
+        if jobs.effective_status(job, now=now) == jobs.STATUS_EXPIRED:
+            continue
+        for raw in _raw_paths(job):
+            written = _lexical_relative(raw)
+            if written and written.startswith("uploads/"):
+                lexical.add((session_id, written))
+            resolved = _canonical_relative(session_id, raw)
+            if resolved and resolved.startswith("uploads/"):
+                canonical.add((session_id, resolved))
+    return lexical, canonical
+
+
+def sweep_orphan_uploads(now=None, dry_run: bool = False) -> list[str]:
+    """Delete upload files older than the TTL that no remaining job names.
+
+    A symlink is never followed, and its target is never deleted because of
+    the link.     The link stays when a remaining job names that symlink path or
+    names the file it points to. A young link stays too. A symlink loop does
+    not stop the sweep: the link is removed when it is old and unnamed, and
+    kept when it is young or named. A path that resolves outside the session
+    is logged and left alone. Directory times are put back so this deletion
+    is not session activity.
+    """
+    moment = _as_utc(now)
+    hours = config.ORPHAN_UPLOAD_TTL_HOURS
+    lexical, canonical = _upload_refs(moment)
+    doomed: list[str] = []
+    recorded: list[tuple[Path, float, float]] = []
+    root_dir = config.SESSIONS_DIR
+    if not root_dir.is_dir():
+        return doomed
+    for child in list(root_dir.iterdir()):
+        if not sessions.is_hex_id(child.name) or child.is_symlink() or not child.is_dir():
+            continue
+        root = _session_root(child.name)
+        if root is None:
+            continue
+        uploads = root / "uploads"
+        if uploads.is_symlink() or not uploads.is_dir():
+            continue
+        recorded.extend(_directory_times(root))
+        try:
+            candidates = list(uploads.rglob("*"))
+        except OSError:
+            logger.exception("Could not list uploads for session %s.", child.name)
+            continue
+        for path in candidates:
+            if not path.is_symlink() and not path.is_file():
+                continue
+            if not path.is_symlink():
+                try:
+                    resolved = path.resolve()
+                except (OSError, ValueError, RuntimeError):
+                    logger.warning("Could not resolve %s and it was left alone.", path)
+                    continue
+                if root != resolved and root not in resolved.parents:
+                    logger.warning("%s is outside its session and was left alone.", path)
+                    continue
+            relative = path.relative_to(root).as_posix()
+            if path.is_symlink():
+                referenced = (child.name, relative) in lexical
+                target = _canonical_relative(child.name, relative)
+                if target and (child.name, target) in canonical:
+                    referenced = True
+            else:
+                referenced = (child.name, relative) in canonical
+            if referenced or not _is_older_than(path, moment, hours):
+                continue
+            if dry_run:
+                doomed.append(relative)
+                continue
+            if _remove_file(path, root):
+                doomed.append(relative)
+    if not dry_run:
+        _restore_directory_times(recorded)
+    return doomed
+
+
+def _session_has_active_row(session_id: str) -> bool:
+    """True when a job in this session is still queued or running."""
+    conn = db.get_connection()
+    try:
+        row = conn.execute(
+            "SELECT 1 FROM jobs WHERE session_id = ? AND status IN ('queued', 'running') LIMIT 1",
+            (session_id,),
+        ).fetchone()
+    finally:
+        conn.close()
+    return row is not None
+
+
+def _session_has_row(session_id: str) -> bool:
+    conn = db.get_connection()
+    try:
+        row = conn.execute(
+            "SELECT 1 FROM jobs WHERE session_id = ? LIMIT 1",
+            (session_id,),
+        ).fetchone()
+    finally:
+        conn.close()
+    return row is not None
+
+
+def _has_young_file(root: Path, now: datetime, hours: int) -> bool:
+    """True when any file, or a symlink, is younger than the TTL. Directories do not count."""
+    try:
+        paths = list(root.rglob("*"))
+    except OSError:
+        logger.exception("Could not list %s.", root)
+        return True
+    for path in paths:
+        if path.is_symlink() or path.is_file():
+            if not _is_older_than(path, now, hours):
+                return True
+    return False
+
+
+def _expire_jobs_would_delete(job: dict, now: datetime) -> bool:
+    """True when expire_jobs would drop this row. A running job never qualifies."""
+    if not sessions.is_hex_id(job.get("id") or "") or not sessions.is_hex_id(job.get("session_id") or ""):
+        return False
+    return jobs.effective_status(job, now=now) == jobs.STATUS_EXPIRED
+
+
+def _session_jobs(session_id: str) -> list[dict]:
+    return [job for job in _load_jobs() if job.get("session_id") == session_id]
+
+
+def _dry_run_rows_keep_session(session_id: str, now: datetime) -> bool:
+    """A row this run would leave behind keeps the session.
+
+    An expired row does not, because expire_jobs deletes it first. A running
+    job past its expiry is not expired, so it still keeps the session.
+    """
+    for job in _session_jobs(session_id):
+        if not _expire_jobs_would_delete(job, now):
+            return True
+    return False
+
+
+def _dry_run_would_delete_file(
+    session_id: str,
+    relative: str,
+    path: Path,
+    now: datetime,
+    hours: int,
+    lexical: set[tuple[str, str]],
+    canonical: set[tuple[str, str]],
+    expired_ids: set[str],
+    expired_uploads: set[str],
+) -> bool:
+    """True when this run would delete the file, so it does not keep the session."""
+    for job_id in expired_ids:
+        prefix = f"results/{job_id}/"
+        if relative == f"results/{job_id}" or relative.startswith(prefix):
+            return True
+    if not relative.startswith("uploads/"):
+        return False
+    referenced = (session_id, relative) in canonical
+    if path.is_symlink():
+        if (session_id, relative) in lexical:
+            referenced = True
+        target = _canonical_relative(session_id, relative)
+        if target and (session_id, target) in canonical:
+            referenced = True
+    if referenced:
+        return False
+    if relative in expired_uploads:
+        return True
+    return _is_older_than(path, now, hours)
+
+
+def _dry_run_young_file_would_stay(root: Path, session_id: str, now: datetime, hours: int) -> bool:
+    """True when a file this run would leave is younger than the TTL."""
+    lexical, canonical = _upload_refs(now)
+    expired_ids = {
+        job["id"] for job in _session_jobs(session_id) if _expire_jobs_would_delete(job, now)
+    }
+    expired_uploads: set[str] = set()
+    for job in _session_jobs(session_id):
+        if job["id"] not in expired_ids:
+            continue
+        for relative in _input_paths(job):
+            if relative.startswith("uploads/"):
+                expired_uploads.add(relative)
+    try:
+        paths = list(root.rglob("*"))
+    except OSError:
+        logger.exception("Could not list %s.", root)
+        return True
+    for path in paths:
+        if not path.is_symlink() and not path.is_file():
+            continue
+        relative = path.relative_to(root).as_posix()
+        if _dry_run_would_delete_file(
+            session_id,
+            relative,
+            path,
+            now,
+            hours,
+            lexical,
+            canonical,
+            expired_ids,
+            expired_uploads,
+        ):
+            continue
+        if not _is_older_than(path, now, hours):
+            return True
+    return False
+
+
+def remove_empty_sessions(now=None, dry_run: bool = False) -> list[str]:
+    """Delete a session folder with no job row and no file younger than the TTL.
+
+    Empty subfolders do not count, and a directory's own time does not count.
+    A symlink session is left alone. A queued or running row that appears
+    before the folder is removed keeps it. The window after that check is
+    accepted. dry_run lists a session whose only rows this run would delete,
+    when every file it would leave is older than the TTL. It deletes nothing.
+    """
+    moment = _as_utc(now)
+    hours = config.ORPHAN_UPLOAD_TTL_HOURS
+    removed: list[str] = []
+    root_dir = config.SESSIONS_DIR
+    if not root_dir.is_dir():
+        return removed
+    for child in list(root_dir.iterdir()):
+        if not sessions.is_hex_id(child.name) or child.is_symlink() or not child.is_dir():
+            continue
+        root = _session_root(child.name)
+        if root is None or not root.is_dir():
+            continue
+        if dry_run:
+            if _dry_run_rows_keep_session(child.name, moment):
+                continue
+            if _dry_run_young_file_would_stay(root, child.name, moment, hours):
+                continue
+            removed.append(child.name)
+            continue
+        if _session_has_row(child.name) or _has_young_file(root, moment, hours):
+            continue
+        if _session_has_active_row(child.name):
+            continue
+        try:
+            shutil.rmtree(root)
+        except OSError:
+            logger.exception("Could not delete session %s.", child.name)
+            continue
+        removed.append(child.name)
+    return removed
+
+
+def _expired_upload_paths(now: datetime) -> list[str]:
+    """Uploads an expired job names, except one a remaining job still resolves to.
+
+    A path folded with `..` does not count unless it resolves to that file.
+    """
+    _lexical, canonical = _upload_refs(now)
+    found: list[str] = []
+    seen: set[tuple[str, str]] = set()
+    for job in _load_jobs():
+        session_id = job.get("session_id") or ""
+        if not sessions.is_hex_id(job.get("id") or "") or not sessions.is_hex_id(session_id):
+            continue
+        if jobs.effective_status(job, now=now) != jobs.STATUS_EXPIRED:
+            continue
+        for relative in _input_paths(job):
+            if not relative.startswith("uploads/"):
+                continue
+            key = (session_id, relative)
+            if key in seen or key in canonical:
+                continue
+            seen.add(key)
+            found.append(relative)
+    return found
+
+
+def _old_tombstone_hashes(cutoff: datetime) -> list[str]:
+    """Hashes whose deleted_at is strictly before cutoff. Nothing is deleted."""
+    conn = db.get_connection()
+    try:
+        rows = conn.execute("SELECT token_hash, deleted_at FROM tombstones").fetchall()
+    finally:
+        conn.close()
+    found = []
+    for row in rows:
+        try:
+            deleted = jobs._parse_utc(row["deleted_at"])
+        except (TypeError, ValueError):
+            continue
+        if deleted < cutoff:
+            found.append(row["token_hash"])
+    return found
+
+
+def run_cleanup(now=None, dry_run: bool = False):
+    """Delete expired jobs, unused uploads, empty sessions, and old tombstones.
+
+    A failed step does not stop the next. dry_run reports what a real run
+    would delete and deletes nothing. A real run returns the expired job ids.
+    Rows for a folder that is already missing are deleted only on a real run.
+    """
+    moment = _as_utc(now)
     deleted: list[str] = []
+    expired_uploads = _expired_upload_paths(moment) if dry_run else []
     try:
         deleted = expire_jobs(now, dry_run=dry_run)
     except Exception:
         logger.exception("Could not delete expired jobs.")
+    swept: list[str] = []
+    try:
+        swept = sweep_orphan_uploads(now, dry_run=dry_run)
+    except Exception:
+        logger.exception("Could not delete unused uploads.")
+    emptied: list[str] = []
+    try:
+        emptied = remove_empty_sessions(now, dry_run=dry_run)
+    except Exception:
+        logger.exception("Could not delete empty sessions.")
+    tombstones: list[str] = []
+    try:
+        cutoff = moment - timedelta(days=config.TOMBSTONE_DAYS)
+        tombstones = _old_tombstone_hashes(cutoff)
+        if not dry_run and tombstones:
+            jobs.purge_tombstones(cutoff)
+    except Exception:
+        logger.exception("Could not forget old tombstones.")
     if not dry_run:
         try:
-            cleanup_expired_sessions(now if isinstance(now, datetime) else None)
+            delete_orphan_job_rows()
         except Exception:
-            logger.exception("Session cleanup failed.")
-    return deleted
+            logger.exception("Could not delete rows for a missing session folder.")
+    if not dry_run:
+        return deleted
+    uploads: list[str] = []
+    seen_uploads: set[str] = set()
+    for relative in expired_uploads + swept:
+        if relative in seen_uploads:
+            continue
+        seen_uploads.add(relative)
+        uploads.append(relative)
+    return {
+        "jobs": deleted,
+        "uploads": uploads,
+        "sessions": emptied,
+        "tombstones": tombstones,
+    }
