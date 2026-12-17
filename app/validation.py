@@ -9,7 +9,8 @@ The dispatcher keeps the old private names as aliases and calls them from the
 same places. validate_params collects the same messages without running a job.
 A later rule runs only after the values it depends on have passed.
 check_input_files then requires each named file to be a regular file inside
-the session.
+the session. comparable_confirmed is optional. On an average or a difference,
+a value that is present must be a boolean. The worker does not read it.
 """
 
 from __future__ import annotations
@@ -309,6 +310,18 @@ def too_many_ticks(span: int, step: int) -> str | None:
     return None
 
 
+def _comparable(params: dict, errors: dict[str, str]) -> None:
+    """Optional flag. A present value has to be a JSON boolean."""
+    if "comparable_confirmed" not in params:
+        return
+    if type(params["comparable_confirmed"]) is not bool:
+        _keep(
+            errors,
+            "comparable_confirmed",
+            "comparable_confirmed must be true or false.",
+        )
+
+
 def _tick_density(params: dict, errors: dict[str, str], dims) -> None:
     """Reject explicit map steps that are denser than MAX_TICKS.
 
@@ -363,9 +376,11 @@ def validate_params(
                     "csv_paths",
                     f"You can average at most {config.MAX_AVERAGE_MATRICES} matrices.",
                 )
+        _comparable(params, errors)
     elif function == "matrix_subtract":
         _path(errors, params, "csv_path_a")
         _path(errors, params, "csv_path_b")
+        _comparable(params, errors)
     return errors
 
 
