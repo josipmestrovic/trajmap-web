@@ -462,3 +462,56 @@ def test_an_odd_result_path_is_left_alone(monkeypatch, tmp_path):
     assert expire_jobs(_NOW) == [job_id]
     assert jobs.get_job(job_id) is None
     assert (odd / "file").is_file()
+
+
+def _stamp(path: Path, when: datetime) -> None:
+    stamp = when.timestamp()
+    os.utime(path, (stamp, stamp))
+
+
+def test_an_old_unreferenced_upload_is_deleted(monkeypatch, tmp_path):
+    data = _ready(monkeypatch, tmp_path)
+    from app import jobs
+    from app.retention import run_cleanup
+
+    folder = _session(data, _SESSION_A)
+    jobs.create_job(
+        _SESSION_A, "matrix2map", {"csv_path": "uploads/kept.csv"}, expires_at=_FUTURE
+    )
+    (folder / "uploads" / "kept.csv").write_text("k\n", encoding="utf-8")
+    old = folder / "uploads" / "old.csv"
+    old.write_text("o\n", encoding="utf-8")
+    _stamp(old, _NOW - timedelta(hours=48))
+    assert run_cleanup(_NOW) == []
+    assert not old.exists()
+    assert (folder / "uploads" / "kept.csv").is_file()
+
+
+def test_a_young_unreferenced_upload_is_kept(monkeypatch, tmp_path):
+    data = _ready(monkeypatch, tmp_path)
+    from app import jobs
+    from app.retention import run_cleanup
+
+    folder = _session(data, _SESSION_A)
+    jobs.create_job(_SESSION_A, "matrix2map", {}, expires_at=_FUTURE)
+    young = folder / "uploads" / "new.csv"
+    young.write_text("n\n", encoding="utf-8")
+    _stamp(young, _NOW)
+    assert run_cleanup(_NOW) == []
+    assert young.is_file()
+
+
+def test_a_referenced_upload_is_kept(monkeypatch, tmp_path):
+    data = _ready(monkeypatch, tmp_path)
+    from app import jobs
+    from app.retention import run_cleanup
+
+    folder = _session(data, _SESSION_A)
+    used = folder / "uploads" / "a.csv"
+    used.write_text("a\n", encoding="utf-8")
+    _stamp(used, _NOW - timedelta(hours=48))
+    jobs.create_job(
+        _SESSION_A, "matrix2map", {"csv_path": "uploads/a.csv"}, expires_at=_FUTURE
+    )
+    assert run_cleanup(_NOW) == []
+    assert used.is_file()

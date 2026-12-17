@@ -637,6 +637,96 @@ def expire_jobs(now=None, dry_run: bool = False) -> list[str]:
     return deleted
 
 
+def _as_utc(now) -> datetime:
+    if isinstance(now, datetime):
+        if now.tzinfo is None:
+            return now.replace(tzinfo=timezone.utc)
+        return now.astimezone(timezone.utc)
+    return datetime.now(timezone.utc)
+
+
+def _is_older_than(path: Path, now: datetime, hours: int) -> bool:
+    """True when the path's own time is at least `hours` before now. Never follows a link."""
+    try:
+        modified = datetime.fromtimestamp(path.lstat().st_mtime, timezone.utc)
+    except OSError:
+        logger.exception("Could not read the time of %s.", path)
+        return False
+    return modified + timedelta(hours=hours) <= now
+
+
+def _upload_refs(now: datetime) -> set[tuple[str, str]]:
+    """Uploads named by a job this run will not delete."""
+    refs: set[tuple[str, str]] = set()
+    for job in _load_jobs():
+        session_id = job.get("session_id") or ""
+        if not sessions.is_hex_id(job.get("id") or "") or not sessions.is_hex_id(session_id):
+            continue
+        if jobs.effective_status(job, now=now) == jobs.STATUS_EXPIRED:
+            continue
+        for relative in _input_paths(job):
+            if relative.startswith("uploads/"):
+                refs.add((session_id, relative))
+    return refs
+
+
+def sweep_orphan_uploads(now=None, dry_run: bool = False) -> list[str]:
+    """Delete upload files older than the TTL that no remaining job names.
+
+    A symlink is never followed. It is removed only when a regular file in
+    its place would be: older than the TTL and not referenced. A young or
+    referenced symlink stays. A path that resolves outside the session is
+    logged and left alone. Directory times are put back so this deletion is
+    not session activity.
+    """
+    moment = _as_utc(now)
+    hours = config.ORPHAN_UPLOAD_TTL_HOURS
+    refs = _upload_refs(moment)
+    doomed: list[str] = []
+    recorded: list[tuple[Path, float, float]] = []
+    root_dir = config.SESSIONS_DIR
+    if not root_dir.is_dir():
+        return doomed
+    for child in list(root_dir.iterdir()):
+        if not sessions.is_hex_id(child.name) or child.is_symlink() or not child.is_dir():
+            continue
+        root = _session_root(child.name)
+        if root is None:
+            continue
+        uploads = root / "uploads"
+        if uploads.is_symlink() or not uploads.is_dir():
+            continue
+        recorded.extend(_directory_times(root))
+        try:
+            candidates = list(uploads.rglob("*"))
+        except OSError:
+            logger.exception("Could not list uploads for session %s.", child.name)
+            continue
+        for path in candidates:
+            if not path.is_symlink() and not path.is_file():
+                continue
+            if not path.is_symlink():
+                try:
+                    resolved = path.resolve()
+                except (OSError, ValueError):
+                    logger.warning("Could not resolve %s and it was left alone.", path)
+                    continue
+                if root != resolved and root not in resolved.parents:
+                    logger.warning("%s is outside its session and was left alone.", path)
+                    continue
+            relative = path.relative_to(root).as_posix()
+            if (child.name, relative) in refs or not _is_older_than(path, moment, hours):
+                continue
+            if dry_run:
+                doomed.append(relative)
+                continue
+            if _remove_file(path, root):
+                doomed.append(relative)
+    if not dry_run:
+        _restore_directory_times(recorded)
+    return doomed
+
+
 def run_cleanup(now=None, dry_run: bool = False) -> list[str]:
     """Delete expired jobs, then idle sessions. A failed step does not stop the next.
 
@@ -648,6 +738,10 @@ def run_cleanup(now=None, dry_run: bool = False) -> list[str]:
         deleted = expire_jobs(now, dry_run=dry_run)
     except Exception:
         logger.exception("Could not delete expired jobs.")
+    try:
+        sweep_orphan_uploads(now, dry_run=dry_run)
+    except Exception:
+        logger.exception("Could not delete unused uploads.")
     if not dry_run:
         try:
             cleanup_expired_sessions(now if isinstance(now, datetime) else None)

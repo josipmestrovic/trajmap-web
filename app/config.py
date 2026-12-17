@@ -98,6 +98,11 @@ PREPROCESS_TIMEOUT_SECONDS = env_int("TRAJMAP_PREPROCESS_TIMEOUT", 2 * 60 * 60, 
 JOB_KILL_GRACE_SECONDS = env_int("TRAJMAP_JOB_KILL_GRACE_SECONDS", 5, minimum=0)  # seconds after terminate before kill
 CLEANUP_INTERVAL_MINUTES = env_int("TRAJMAP_CLEANUP_INTERVAL_MINUTES", 60, minimum=1)  # how often the worker deletes idle sessions
 
+# Hours. An upload that no job references is deleted after this.
+ORPHAN_UPLOAD_TTL_HOURS = env_int("TRAJMAP_ORPHAN_UPLOAD_TTL_HOURS", 24, minimum=1)
+# Days a deleted token still answers expired, counted from deleted_at.
+TOMBSTONE_DAYS = env_int("TRAJMAP_TOMBSTONE_DAYS", 90, minimum=1)
+
 # Placeholder until the client gives a value. Not shown by GET /api/limits.
 # A token lookup from one address is refused after this many 404s.
 LOOKUP_FAILURE_MAX = env_int("TRAJMAP_LOOKUP_FAILURE_MAX", 20, minimum=1)
