@@ -313,16 +313,54 @@ def _shift(params: dict, errors: dict[str, str], *, matrix_from_parent: bool) ->
 
 
 def too_many_ticks(span: int, step: int) -> str | None:
-    """Message when an explicit step would draw more marks than the setting.
+    """Message when a step would draw more marks than the setting.
 
-    The count is span // step + 1, the same count a locator draws. A step of
-    0 or below is left to the existing positive-step check. The limit is read
-    on each call.
+    The count is span // step + 1. For x, span is the width matplotlib
+    labels: the data frames, the restored reference column, and the core's
+    pad column. For y, span is the residue count. A step of 0 or below is
+    left to the existing positive-step check. The limit is read on each call.
     """
     limit = config.MAX_TICKS
     if step > 0 and (int(span) // step) + 1 > limit:
         return f"Too many tick marks (max {limit}). Use a larger step."
     return None
+
+
+def capped_tick_errors(params: dict, *, x_span: int, y_span: int) -> dict[str, str]:
+    """Density messages for explicit map steps.
+
+    A minor step the client left out is still checked when they sent the
+    major step, because the worker derives that minor step and draws it.
+    Automatic steps, when neither step was sent, are not checked.
+    """
+    errors: dict[str, str] = {}
+    axes = (
+        ("x_major", "x_minor", x_span),
+        ("y_major", "y_minor", y_span),
+    )
+    for major_key, minor_key, span in axes:
+        for key in (major_key, minor_key):
+            if key not in params:
+                continue
+            try:
+                step = whole_number(params[key], key)
+            except TrajMapError:
+                continue
+            message = too_many_ticks(span, step)
+            if message:
+                _keep(errors, key, message)
+        if major_key not in params or minor_key in params or major_key in errors:
+            continue
+        try:
+            major = whole_number(params[major_key], major_key)
+        except TrajMapError:
+            continue
+        if major <= 0:
+            continue
+        message = too_many_ticks(span, minor_step(major))
+        if message:
+            _keep(errors, major_key, message)
+    return errors
 
 
 def _comparable(params: dict, errors: dict[str, str]) -> None:
@@ -338,29 +376,17 @@ def _comparable(params: dict, errors: dict[str, str]) -> None:
 
 
 def _tick_density(params: dict, errors: dict[str, str], dims) -> None:
-    """Reject explicit map steps that are denser than MAX_TICKS.
+    """Reject map steps that would draw more marks than MAX_TICKS.
 
-    dims is (residues, frames). Automatic steps are not checked: the client
-    did not send them. A step that already failed a type or sign check is
-    left with that message.
+    dims is (residues, frames) after the reference column has been dropped.
+    A step that already failed a type or sign check keeps that message.
     """
     residues, frames = dims
-    spans = {
-        "x_major": frames,
-        "x_minor": frames,
-        "y_major": residues,
-        "y_minor": residues,
-    }
-    for key, span in spans.items():
-        if key not in params or key in errors:
-            continue
-        try:
-            step = whole_number(params[key], key)
-        except TrajMapError:
-            continue
-        message = too_many_ticks(span, step)
-        if message:
-            _keep(errors, key, message)
+    for key, message in capped_tick_errors(
+        params, x_span=int(frames) + 2, y_span=int(residues),
+    ).items():
+        if key not in errors:
+            errors[key] = message
 
 
 def validate_params(

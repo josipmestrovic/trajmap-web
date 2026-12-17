@@ -416,6 +416,40 @@ def test_comparable_confirmed_is_stored_and_must_be_a_boolean():
     assert finished["outputs"] == ["average.csv"]
 
 
+def test_map_tick_counts_follow_the_drawn_axes():
+    base = {"csv_path": "uploads/a.csv"}
+    # Data frames plus the reference column and the pad column: 99 + 2.
+    wide = validate_params("matrix2map", {**base, "x_major": 1}, dims=(2, 99))
+    assert wide["x_major"] == "Too many tick marks (max 100). Use a larger step."
+    inside = validate_params("matrix2map", {**base, "x_major": 1}, dims=(2, 97))
+    assert "x_major" not in inside
+    # Y uses the residue count. 99 marks are within the default.
+    assert "y_major" not in validate_params("matrix2map", {**base, "y_major": 1}, dims=(99, 2))
+    tall = validate_params("matrix2map", {**base, "y_major": 1}, dims=(100, 2))
+    assert tall["y_major"] == wide["x_major"]
+    # major 250 on 10000 frames stays under the cap, and its minor step of 50 does not.
+    derived = validate_params("matrix2map", {**base, "x_major": 250}, dims=(2, 10000))
+    assert derived["x_major"] == wide["x_major"]
+    coarse = validate_params("matrix2map", {**base, "x_major": 5000}, dims=(2, 10000))
+    assert "x_major" not in coarse
+
+
+def test_the_worker_rejects_a_minor_step_implied_by_the_major(monkeypatch):
+    from app import config
+    from app.core import dispatcher
+
+    monkeypatch.setattr(config, "MAX_TICKS", 3)
+    client, session_id, root = _session_client()
+    (root / "uploads" / "wide.csv").write_text("1,2,3,4\n5,6,7,8\n", encoding="utf-8")
+    with pytest.raises(TrajMapError, match=r"^Too many tick marks \(max 3\)\. Use a larger step\.$"):
+        dispatcher.run_job(
+            "matrix2map",
+            {"csv_path": "uploads/wide.csv", "x_major": 5},
+            session_id,
+            "ab" * 16,
+        )
+
+
 def test_a_non_string_color_and_an_oversized_number_are_field_errors():
     shift = {
         "csv_path": "uploads/a.csv",
