@@ -195,9 +195,9 @@ On the home page, click `Start an analysis`. Choose a small trajectory of your o
 
 You should see `Uploading files...`, then `Running preprocessing...`, then `Running for` and a clock such as `0:12`. When it finishes, the line starts with `Done.` and names the residue count and the frame count, for example `Done. 100 residues, 50 frames.` The numbers come from your file. The line also has links `matrix.csv` and `Aligned trajectory (PDB)`. Click each link. The file downloads.
 
-The result menu under Trajectory map already has that matrix. Click `Generate map`. The result page at `/result/<token>` shows `Status: finished`, a map picture, and a link `map.png`. Click the link. The file downloads.
+The Done line links to the result page. Open it. It shows `Continue to trajectory map` and `Continue to shift graph`. Click `Continue to trajectory map`. The analyze page shows only the map and the shift, and a note that the matrix comes from that result. Click `Generate map`. The result page shows `Status: finished`, a map picture, and `map.png` on the same line as its bullet. Click the link. The file downloads.
 
-Go back to Analyze. The shift result menu has the same matrix. The trajectory needs at least 10 frames. Set `Residue 1` to 1, `Residue 2` to 1, `Frame 1` to 2, and `Frame 2` to 10. If the `Done.` line shows fewer than 10 frames, set `Frame 2` to that last frame number. Click `Generate shift graph`. You should see `Reading the matrix...`, then `Computing shift data...`. The result page then shows `Status: finished` and a link `graph.png`. Click the link. The file downloads.
+Go back to the preprocessing result. Click `Continue to shift graph`. The trajectory needs at least 10 frames. Set `Residue 1` to 1, `Residue 2` to 1, `Frame 1` to 2, and `Frame 2` to 10. If the Done line showed fewer than 10 frames, set `Frame 2` to that last frame number. Click `Generate shift graph`. The result page shows `Status: finished`, `shift.csv`, and `graph.png`. The file link shares its line with the bullet, and the picture is below that line. Click `graph.png`. The file downloads.
 
 ### 3. Timeout
 
