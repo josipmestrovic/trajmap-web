@@ -4,7 +4,8 @@
 A miss and an extra path segment share one HTML 404. An expired job shows
 only the expiry sentence. A finished page links each output and shows the
 map and the shift graph. A finished preprocess job also links on to a map
-and a shift, or to the child that already exists.
+and a shift, or to the child that already exists. A child links back to
+its parent.
 """
 
 from __future__ import annotations

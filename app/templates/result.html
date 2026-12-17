@@ -13,6 +13,9 @@
 {% else %}
 <p id="status-line">Status: <strong id="status-value">{{ view.status }}</strong></p>
 <p>Function: {{ view.function }}</p>
+{% if view.parent_token %}
+<p>From job <a href="{{ url_for('pages.result_page', token=view.parent_token) }}">view source job</a></p>
+{% endif %}
 {% if view.status == "queued" %}
 <p>Submitted: <time datetime="{{ view.submitted_at }}">{{ when(view.submitted_at) }}</time></p>
 {% if view.jobs_ahead == 0 %}

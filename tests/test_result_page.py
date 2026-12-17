@@ -351,6 +351,35 @@ def test_a_live_child_replaces_its_continue_link():
     assert "Continue to trajectory map" not in text
 
 
+def test_a_child_page_links_back_to_the_parent_and_keeps_the_source():
+    from app import create_app, jobs
+
+    _ready()
+    app = create_app()
+    session_id = "ab" * 16
+    parent = jobs.create_job(
+        session_id,
+        "preprocess",
+        {"trajectory_path": "uploads/" + ("ef" * 16) + "_run.dcd"},
+    )
+    jobs.mark_finished(parent, ["matrix.csv"], {})
+    child = jobs.create_job(
+        session_id,
+        "matrix2map",
+        {"csv_from_job": parent},
+        parent_job_id=parent,
+    )
+    jobs.mark_finished(child, ["map.png"], {})
+    parent_token = jobs.get_job(parent)["token"]
+    child_token = jobs.get_job(child)["token"]
+    text = app.test_client().get("/result/" + child_token).get_data(as_text=True)
+    assert f'href="/result/{parent_token}">view source job</a>' in text
+    assert "From job" in text
+    assert "Source: run.dcd" in text
+    assert parent not in text
+    assert child not in text
+
+
 def test_a_finished_shift_names_the_matrix_file():
     from app import create_app, jobs
 
