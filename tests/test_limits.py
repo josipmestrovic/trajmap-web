@@ -9,6 +9,7 @@ EXPECTED_ANALYSES = [
     "matrix_average",
     "matrix_subtract",
     "preprocess",
+    "shift",
     "shift2graph",
 ]
 
