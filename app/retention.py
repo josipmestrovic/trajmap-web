@@ -103,7 +103,8 @@ def delete_orphan_job_rows() -> None:
 # paths with forward slashes, such as uploads/<file> and results/<job id>/<file>.
 # A job request can still send backslashes, an absolute path, or `..`.
 # Keys the dispatcher reads. matrix2shift and shift2graph stay so a stored
-# row still protects its upload.
+# row still protects its upload. csv_from_job is a parent job id, not a path,
+# so it is not listed here. expire_jobs keeps that parent's matrix instead.
 _PATHS_BY_FUNCTION = {
     "preprocess": ("topology_path", "trajectory_path"),
     "validate_csv": ("csv_path",),
@@ -498,11 +499,29 @@ def _load_jobs() -> list[dict]:
     return [jobs._row_to_dict(row) for row in rows]
 
 
+def _child_still_needs_parent(job: dict, children: dict[str, list[dict]], now) -> bool:
+    """True when a child that has not expired still reads this job's matrix.
+
+    Queued, running, and finished count. A running child stays in that set
+    after the shared expiry, because a running job is never expired.
+    """
+    for child in children.get(job["id"], ()):
+        if jobs.effective_status(child, now=now) in (
+            jobs.STATUS_QUEUED,
+            jobs.STATUS_RUNNING,
+            jobs.STATUS_FINISHED,
+        ):
+            return True
+    return False
+
+
 def expire_jobs(now=None, dry_run: bool = False) -> list[str]:
     """Delete every job whose effective_status is expired, and return those ids.
 
     The decision is made in Python. A missing expiry is not expired, and a
-    running job is never expired. dry_run deletes nothing and returns the
+    running job is never expired. A parent whose child is queued, running,
+    or finished is left for this pass, so its matrix.csv is still there
+    while that child reads it. dry_run deletes nothing and returns the
     same ids a real run would try. A path outside the session does not keep
     the row. A file that cannot be deleted does. Directory times are put
     back after the deletes, so this pass is not session activity.
@@ -511,7 +530,11 @@ def expire_jobs(now=None, dry_run: bool = False) -> list[str]:
     live: set[tuple[str, str]] = set()
     expired: list[dict] = []
     remaining: set[str] = set()
+    children: dict[str, list[dict]] = {}
     for job in loaded:
+        parent_id = job.get("parent_job_id")
+        if isinstance(parent_id, str) and parent_id:
+            children.setdefault(parent_id, []).append(job)
         if not sessions.is_hex_id(job["id"]) or not sessions.is_hex_id(job["session_id"]):
             logger.error("Job %s has an id that is not 32 hex characters.", job.get("id"))
             continue
@@ -521,6 +544,9 @@ def expire_jobs(now=None, dry_run: bool = False) -> list[str]:
             continue
         for relative in _input_paths(job):
             live.add((job["session_id"], relative))
+    expired = [
+        job for job in expired if not _child_still_needs_parent(job, children, now)
+    ]
     if dry_run:
         return [job["id"] for job in expired]
     recorded: list[tuple[Path, float, float]] = []

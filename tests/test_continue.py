@@ -425,3 +425,65 @@ def test_a_child_result_names_the_parent_trajectory_and_hides_ids():
         conn.close()
     expired = client.get("/api/jobs/" + failed.get_json()["token"]).get_json()
     assert expired == {"status": "expired", "outputs": []}
+
+
+def test_cleanup_keeps_the_parent_matrix_while_a_child_is_running():
+    from datetime import datetime, timezone
+
+    from app import config, db, jobs
+    from app.retention import expire_jobs
+
+    past = "1999-01-01T00:00:00+00:00"
+    parent_id = _parent_matrix(expires_at=past)
+    child_id = jobs.create_job(
+        CHILD_SESSION,
+        "matrix2map",
+        {"csv_from_job": parent_id, "title": "Map"},
+        parent_job_id=parent_id,
+        expires_at=past,
+    )
+    conn = db.get_connection()
+    try:
+        conn.execute("UPDATE jobs SET status = 'running' WHERE id = ?", (child_id,))
+        conn.commit()
+    finally:
+        conn.close()
+    now = datetime(2000, 1, 1, tzinfo=timezone.utc)
+    matrix = config.SESSIONS_DIR / PARENT_SESSION / "results" / parent_id / "matrix.csv"
+    assert expire_jobs(now, dry_run=True) == []
+    assert expire_jobs(now) == []
+    assert matrix.is_file()
+    assert jobs.get_job(parent_id) is not None
+    assert jobs.get_job(child_id)["status"] == "running"
+
+    jobs.mark_finished(child_id, ["map.png"], {})
+    deleted = set(expire_jobs(now))
+    assert deleted == {parent_id, child_id}
+    assert jobs.get_job(parent_id) is None
+    assert jobs.get_job(child_id) is None
+    assert not matrix.exists()
+
+
+@pytest.mark.parametrize("status", ["queued", "finished"])
+def test_cleanup_keeps_the_parent_while_the_child_has_not_expired(status):
+    from datetime import datetime, timezone
+
+    from app import config, jobs
+    from app.retention import expire_jobs
+
+    parent_id = _parent_matrix(expires_at="1999-01-01T00:00:00+00:00")
+    child_id = jobs.create_job(
+        CHILD_SESSION,
+        "shift",
+        {"csv_from_job": parent_id},
+        parent_job_id=parent_id,
+        expires_at="2099-01-01T00:00:00+00:00",
+    )
+    if status == "finished":
+        jobs.mark_finished(child_id, ["shift.csv", "graph.png"], {})
+    now = datetime(2000, 1, 1, tzinfo=timezone.utc)
+    matrix = config.SESSIONS_DIR / PARENT_SESSION / "results" / parent_id / "matrix.csv"
+    assert expire_jobs(now) == []
+    assert matrix.is_file()
+    assert jobs.get_job(parent_id) is not None
+    assert jobs.get_job(child_id) is not None
