@@ -13,15 +13,23 @@ async function uploadFile(inputElement) {
 }
 
 // createJob returns {job_id, status, token}. The browser opens /result/<token>.
-// job_id is only for an input path results/<job id>/<file>.
+// extra.fromToken is sent beside function and params. A 409 keeps that
+// existing child's token on the thrown error so the page can link to it.
 
-async function createJob(functionName, params) {
+async function createJob(functionName, params, extra) {
+    const body = { function: functionName, params };
+    if (extra && extra.fromToken) body.from_token = extra.fromToken;
     const res = await fetch("/api/jobs", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ function: functionName, params }),
+        body: JSON.stringify(body),
     });
     const data = await res.json();
+    if (res.status === 409 && data.token) {
+        const error = new Error(data.error || "A continuation for this result already exists.");
+        error.token = data.token;
+        throw error;
+    }
     if (!res.ok) throw new Error(data.error || "Could not create the job.");
     return data;
 }

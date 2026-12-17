@@ -1,7 +1,9 @@
 // /analyze page: upload a file or pick a finished matrix from the result menus,
 // then create one job. The map and the shift graph open their result at once.
 // Preprocessing stays on this page. Average and difference select the new
-// matrix for the map. The browser polls /api/jobs/<token> while it waits
+// matrix for the map. /analyze?from=<token> shows only the map and the shift
+// graph, hides their result menus and file pickers, and sends that token
+// instead of a matrix path. The browser polls /api/jobs/<token> while it waits
 // and opens /result/<token>. An input path
 // results/<job id>/<file> still uses the job id. Average is its own section
 // and can take up to eight matrices. Difference is a later section and always
@@ -108,6 +110,34 @@ function resultFileLink(token, name, label) {
     link.download = name;
     link.textContent = label;
     return link;
+}
+
+function parentToken() {
+    return new URLSearchParams(window.location.search).get("from");
+}
+
+function showStatusError(status, error) {
+    status.replaceChildren(document.createTextNode(error.message));
+    if (!error.token) return;
+    const link = document.createElement("a");
+    link.href = `/result/${encodeURIComponent(error.token)}`;
+    link.textContent = "Open the existing result";
+    status.appendChild(document.createTextNode(" "));
+    status.appendChild(link);
+}
+
+function applyFromMode() {
+    if (!parentToken()) return;
+    for (const id of ["preprocess-section", "average-section", "difference-section"]) {
+        document.getElementById(id).hidden = true;
+    }
+    document.querySelectorAll(".reuse-source, .matrix-file, .reuse-note").forEach((element) => {
+        element.hidden = true;
+    });
+    const note = document.createElement("p");
+    note.id = "from-note";
+    note.textContent = "The matrix comes from the finished preprocessing result.";
+    document.getElementById("map-section").prepend(note);
 }
 
 function showRefreshError(status, error) {
@@ -254,20 +284,26 @@ document.getElementById("map-run").addEventListener("click", () => {
                 return;
             }
             status.textContent = "Reading the matrix...";
-            const csvPath = await chosenMatrixPath(
-                document.getElementById("map-csv-file"),
-                document.getElementById("map-matrix"),
-            );
-            const job = await createJob("matrix2map", {
-                csv_path: csvPath,
+            const fromToken = parentToken();
+            const fields = {
                 title: document.getElementById("map-title").value,
                 vmin,
                 vmax,
                 cmap,
-            });
+            };
+            let job;
+            if (fromToken) {
+                job = await createJob("matrix2map", fields, { fromToken });
+            } else {
+                fields.csv_path = await chosenMatrixPath(
+                    document.getElementById("map-csv-file"),
+                    document.getElementById("map-matrix"),
+                );
+                job = await createJob("matrix2map", fields);
+            }
             goToResults(job.token);
         } catch (e) {
-            status.textContent = e.message;
+            showStatusError(status, e);
         }
     });
 });
@@ -279,12 +315,8 @@ document.getElementById("shift-run").addEventListener("click", () => {
     whileRunning(button, async () => {
         try {
             status.textContent = "Reading the matrix...";
-            const csvPath = await chosenMatrixPath(
-                document.getElementById("shift-csv-file"),
-                document.getElementById("shift-matrix"),
-            );
+            const fromToken = parentToken();
             const params = {
-                csv_path: csvPath,
                 res1: parseInt(document.getElementById("res1").value, 10),
                 res2: parseInt(document.getElementById("res2").value, 10),
                 time1: parseInt(document.getElementById("time1").value, 10),
@@ -300,10 +332,19 @@ document.getElementById("shift-run").addEventListener("click", () => {
             const yMax = document.getElementById("y-max").value;
             if (yMin !== "") params.y_min = parseFloat(yMin);
             if (yMax !== "") params.y_max = parseFloat(yMax);
-            const job = await createJob("shift", params);
+            let job;
+            if (fromToken) {
+                job = await createJob("shift", params, { fromToken });
+            } else {
+                params.csv_path = await chosenMatrixPath(
+                    document.getElementById("shift-csv-file"),
+                    document.getElementById("shift-matrix"),
+                );
+                job = await createJob("shift", params);
+            }
             goToResults(job.token);
         } catch (e) {
-            status.textContent = e.message;
+            showStatusError(status, e);
         }
     });
 });
@@ -465,6 +506,9 @@ document.getElementById("shift-matrix").addEventListener("change", () => {
 });
 
 updateAverageControls();
-refreshMatrices().catch((error) => {
-    document.getElementById("map-status").textContent = error.message;
-});
+applyFromMode();
+if (!parentToken()) {
+    refreshMatrices().catch((error) => {
+        document.getElementById("map-status").textContent = error.message;
+    });
+}
