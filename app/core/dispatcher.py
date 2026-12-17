@@ -1,11 +1,13 @@
 """Dispatcher: turns {function, params} from the web into function calls and
-resolves every path inside the session directory. Preprocessing calls Matej
-Kožić's traj2pdb2csv, and the trajectory map calls his matrix2map. Average
-and difference go through the adapter into matrix_average and matrix_diff.
-The shift job calls trajmap_core.matrix2shift and trajmap_core.shift2graph.
-It writes shift.csv and draws graph.png from that same series. The x-axis
-follows the frames unless the caller sets the limits. The y-axis fits the
-data unless y_max is set."""
+resolves every path inside the session directory. A map or a shift may
+instead read matrix.csv from a finished preprocess job named by csv_from_job.
+That file is taken from the parent row, not from the caller's session.
+Preprocessing calls Matej Kožić's traj2pdb2csv, and the trajectory map calls
+his matrix2map. Average and difference go through the adapter into
+matrix_average and matrix_diff. The shift job calls trajmap_core.matrix2shift
+and trajmap_core.shift2graph. It writes shift.csv and draws graph.png from
+that same series. The x-axis follows the frames unless the caller sets the
+limits. The y-axis fits the data unless y_max is set."""
 
 from __future__ import annotations
 
@@ -17,7 +19,7 @@ import pandas as pd
 from . import trajmap_core as core
 from .core_adapter import average, difference, preprocess, render_map
 from .errors import TrajMapError
-from .. import sessions
+from .. import config, jobs, sessions
 
 FUNCTION_NAMES = {
     "preprocess",
@@ -204,8 +206,61 @@ def _map_color_limits(params: dict, cmap: int) -> tuple[float, float]:
     return vmin, vmax
 
 
+_SOURCE_MATRIX = "The source matrix is not available."
+
+
+def _output_names(job: dict) -> list:
+    stored = job.get("outputs") or {}
+    names = stored.get("outputs") if isinstance(stored, dict) else None
+    if not isinstance(names, list):
+        return []
+    return names
+
+
+def _parent_matrix_path(parent_id: str) -> str:
+    """matrix.csv of a finished preprocess job, or an error. Never a client path.
+
+    The stored status is what counts. A running child is not expired, and this
+    parent may already be past its expiry while that child is still reading.
+    """
+    if not sessions.is_hex_id(parent_id):
+        raise TrajMapError(_SOURCE_MATRIX)
+    parent = jobs.get_job(parent_id)
+    if (
+        parent is None
+        or parent.get("function") != "preprocess"
+        or parent.get("status") != jobs.STATUS_FINISHED
+        or "matrix.csv" not in _output_names(parent)
+    ):
+        raise TrajMapError(_SOURCE_MATRIX)
+    session_id = parent.get("session_id") or ""
+    if not sessions.is_hex_id(session_id):
+        raise TrajMapError(_SOURCE_MATRIX)
+    try:
+        results = (config.SESSIONS_DIR / session_id / "results").resolve()
+        folder = (results / parent_id).resolve()
+        candidate = (folder / "matrix.csv").resolve()
+    except (OSError, RuntimeError, ValueError) as exc:
+        raise TrajMapError(_SOURCE_MATRIX) from exc
+    if results not in folder.parents or folder not in candidate.parents:
+        raise TrajMapError(_SOURCE_MATRIX)
+    if not candidate.is_file():
+        raise TrajMapError(_SOURCE_MATRIX)
+    return str(candidate)
+
+
+def _analysis_csv(params: dict, session_id: str) -> str:
+    """The matrix for a map or a shift. csv_from_job wins and does not fall back."""
+    if "csv_from_job" in params:
+        parent_id = params.get("csv_from_job")
+        if not isinstance(parent_id, str):
+            raise TrajMapError(_SOURCE_MATRIX)
+        return _parent_matrix_path(parent_id)
+    return _session_path(session_id, params, "csv_path")
+
+
 def _handle_matrix2map(params: dict, session_id: str, job_id: str) -> dict:
-    csv_path = _session_path(session_id, params, "csv_path")
+    csv_path = _analysis_csv(params, session_id)
     matrix = core.csv2matrix(csv_path)
     output_path = _out_path(session_id, job_id, "map.png")
     cmap = _whole_number(params.get("cmap", 0), "cmap")
@@ -244,8 +299,9 @@ def _adjusted_shift(params: dict, session_id: str) -> pd.DataFrame:
     The form uses the core's numbers: residue 1 is row 0, frame 2 is column 0.
     The extra 2 is the empty reference frame. Callers write shift.csv from this
     series and draw the graph from it, without reading that file back.
+    csv_from_job names a finished preprocess job and is not a path.
     """
-    csv_path = _session_path(session_id, params, "csv_path")
+    csv_path = _analysis_csv(params, session_id)
     matrix = core.csv2matrix(csv_path)
     n_residues, n_frames = matrix.shape
     res1 = _whole_number(params.get("res1"), "res1")
