@@ -13,6 +13,9 @@
 {% else %}
 <p id="status-line">Status: <strong id="status-value">{{ view.status }}</strong></p>
 <p>Function: {{ view.function }}</p>
+{% if view.parent_token %}
+<p>From job <a href="{{ url_for('pages.result_page', token=view.parent_token) }}">view source job</a></p>
+{% endif %}
 {% if view.status == "queued" %}
 <p>Submitted: <time datetime="{{ view.submitted_at }}">{{ when(view.submitted_at) }}</time></p>
 {% if view.jobs_ahead == 0 %}
@@ -32,16 +35,32 @@
 <p>Source: {{ view.params.source }}</p>
 {% endif %}
 <p>Finished: <time datetime="{{ view.finished_at }}">{{ when(view.finished_at) }}</time></p>
+{% if view.function == "preprocess" %}
+<p>
+{% if view.continuations and view.continuations.matrix2map %}
+<a href="{{ url_for('pages.result_page', token=view.continuations.matrix2map) }}">View trajectory map</a>
+{% else %}
+<a href="{{ url_for('pages.analyze') }}?from={{ token }}">Continue to trajectory map</a>
+{% endif %}
+</p>
+<p>
+{% if view.continuations and view.continuations.shift %}
+<a href="{{ url_for('pages.result_page', token=view.continuations.shift) }}">View shift graph</a>
+{% else %}
+<a href="{{ url_for('pages.analyze') }}?from={{ token }}">Continue to shift graph</a>
+{% endif %}
+</p>
+{% endif %}
 <ul>
 {% for item in view.outputs %}
 <li>
+<span class="result-line"><a href="{{ url_for('api.download_by_token', rest=token ~ '/' ~ item.id) }}">{% if item.id == "traj2pdb_output.pdb" %}Aligned trajectory (PDB){% else %}{{ item.label }}{% endif %}</a>
+({{ item.size_bytes }} bytes)</span>
 {% if item.id == "map.png" %}
 <img src="{{ url_for('api.download_by_token', rest=token ~ '/' ~ item.id) }}" class="result-image" alt="Trajectory map">
 {% elif item.id == "graph.png" %}
 <img src="{{ url_for('api.download_by_token', rest=token ~ '/' ~ item.id) }}" class="result-image" alt="Shift graph">
 {% endif %}
-<a href="{{ url_for('api.download_by_token', rest=token ~ '/' ~ item.id) }}">{% if item.id == "traj2pdb_output.pdb" %}Aligned trajectory (PDB){% else %}{{ item.label }}{% endif %}</a>
-({{ item.size_bytes }} bytes)
 </li>
 {% endfor %}
 </ul>

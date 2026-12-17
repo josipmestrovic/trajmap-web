@@ -4,8 +4,9 @@ This is the only place that turns debug on. gunicorn uses wsgi.py and leaves
 debug off, so error pages do not show tracebacks.
 
 The development server log masks every path segment after /result/,
-/api/jobs/, and /api/results/. The filter is attached before app.run so the
-reloader child process, which is the one that serves requests, has it too.
+/api/jobs/, and /api/results/, and the from= value on /analyze. The filter
+is attached before app.run so the reloader child process, which is the one
+that serves requests, has it too.
 """
 
 import logging
@@ -14,8 +15,10 @@ import re
 from app import create_app
 
 # The segment ends at the next slash, question mark, or space, so a file
-# name after the token (map.png) stays visible.
+# name after the token (map.png) stays visible. from= is the same bearer
+# token on the analyze page, so that query value is masked too.
 _TOKEN_IN_PATH = re.compile(r"(/(?:result|api/jobs|api/results)/)[^/? ]+")
+_TOKEN_IN_FROM = re.compile(r"([?&]from=)[^& ]+")
 
 
 class TokenPathFilter(logging.Filter):
@@ -26,7 +29,8 @@ class TokenPathFilter(logging.Filter):
     """
 
     def filter(self, record: logging.LogRecord) -> bool:
-        record.msg = _TOKEN_IN_PATH.sub(r"\1<token>", record.getMessage())
+        text = _TOKEN_IN_PATH.sub(r"\1<token>", record.getMessage())
+        record.msg = _TOKEN_IN_FROM.sub(r"\1<token>", text)
         record.args = ()
         return True
 

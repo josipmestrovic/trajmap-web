@@ -267,6 +267,9 @@ def test_a_finished_map_links_the_file_and_shows_the_image(tmp_path):
         assert f'src="{link}"' in text
         assert 'class="result-image"' in text
         assert 'alt="Trajectory map"' in text
+        item = text[text.index("<li>"):text.index("</li>")]
+        assert item.index("<a ") < item.index("<img ")
+        assert 'class="result-line"' in item
         assert 'href="/api/results/files' not in text
         assert job_id not in text
         assert session_id not in text
@@ -294,8 +297,92 @@ def test_a_finished_graph_shows_the_shift_image():
     assert f'href="{link}"' in text
     assert f'src="{link}"' in text
     assert 'alt="Shift graph"' in text
+    item = text[text.index("<li>"):text.index("</li>")]
+    assert item.index("<a ") < item.index("<img ")
     assert job_id not in text
     assert session_id not in text
+
+
+def test_continue_links_appear_only_for_a_finished_preprocess_job():
+    from app import create_app, jobs
+
+    _ready()
+    app = create_app()
+    session_id = "ab" * 16
+    finished = jobs.create_job(session_id, "preprocess", {})
+    jobs.mark_finished(finished, ["matrix.csv"], {})
+    finished_token = jobs.get_job(finished)["token"]
+    running = jobs.create_job(session_id, "preprocess", {})
+    jobs.claim_next_job()
+    queued = jobs.create_job(session_id, "preprocess", {})
+    failed = jobs.create_job(session_id, "preprocess", {})
+    jobs.mark_ended(failed, "failed", "stopped")
+    expired = jobs.create_job(
+        session_id, "preprocess", {}, expires_at="1999-01-01T00:00:00+00:00"
+    )
+    jobs.mark_finished(expired, ["matrix.csv"], {})
+    other = jobs.create_job(session_id, "matrix2map", {})
+    jobs.mark_finished(other, ["map.png"], {})
+    client = app.test_client()
+    finished_page = client.get("/result/" + finished_token).get_data(as_text=True)
+    analyze = "/analyze?from=" + finished_token
+    assert f'href="{analyze}">Continue to trajectory map</a>' in finished_page
+    assert f'href="{analyze}">Continue to shift graph</a>' in finished_page
+    assert "View trajectory map" not in finished_page
+    assert "View shift graph" not in finished_page
+    for job_id in (queued, running, failed, other):
+        text = client.get("/result/" + jobs.get_job(job_id)["token"]).get_data(as_text=True)
+        assert "Continue to trajectory map" not in text
+        assert "Continue to shift graph" not in text
+    expired_page = client.get("/result/" + jobs.get_job(expired)["token"]).get_data(as_text=True)
+    assert "Session expired." in expired_page
+    assert "Continue to trajectory map" not in expired_page
+
+
+def test_a_live_child_replaces_its_continue_link():
+    from app import create_app, jobs
+
+    _ready()
+    app = create_app()
+    session_id = "ab" * 16
+    parent = jobs.create_job(session_id, "preprocess", {})
+    jobs.mark_finished(parent, ["matrix.csv"], {})
+    child = jobs.create_job(session_id, "matrix2map", {}, parent_job_id=parent)
+    parent_token = jobs.get_job(parent)["token"]
+    child_token = jobs.get_job(child)["token"]
+    text = app.test_client().get("/result/" + parent_token).get_data(as_text=True)
+    assert f'href="/result/{child_token}">View trajectory map</a>' in text
+    assert f'href="/analyze?from={parent_token}">Continue to shift graph</a>' in text
+    assert "Continue to trajectory map" not in text
+
+
+def test_a_child_page_links_back_to_the_parent_and_keeps_the_source():
+    from app import create_app, jobs
+
+    _ready()
+    app = create_app()
+    session_id = "ab" * 16
+    parent = jobs.create_job(
+        session_id,
+        "preprocess",
+        {"trajectory_path": "uploads/" + ("ef" * 16) + "_run.dcd"},
+    )
+    jobs.mark_finished(parent, ["matrix.csv"], {})
+    child = jobs.create_job(
+        session_id,
+        "matrix2map",
+        {"csv_from_job": parent},
+        parent_job_id=parent,
+    )
+    jobs.mark_finished(child, ["map.png"], {})
+    parent_token = jobs.get_job(parent)["token"]
+    child_token = jobs.get_job(child)["token"]
+    text = app.test_client().get("/result/" + child_token).get_data(as_text=True)
+    assert f'href="/result/{parent_token}">view source job</a>' in text
+    assert "From job" in text
+    assert "Source: run.dcd" in text
+    assert parent not in text
+    assert child not in text
 
 
 def test_a_finished_shift_names_the_matrix_file():

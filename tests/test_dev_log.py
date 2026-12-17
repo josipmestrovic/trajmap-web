@@ -38,6 +38,13 @@ def test_a_werkzeug_style_record_masks_every_path_segment():
         assert path not in text
         assert "map.png" not in path or "map.png" in text
 
+    query = "/analyze?from=" + "D" * 43
+    record = _record(line, (f"GET {query} HTTP/1.1", "200", "-"))
+    assert mask.filter(record)
+    text = record.getMessage()
+    assert "/analyze?from=<token>" in text
+    assert "D" * 43 not in text
+
 
 def test_a_record_with_no_args_is_masked_the_same_way():
     from run import TokenPathFilter

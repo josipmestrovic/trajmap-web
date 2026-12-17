@@ -1,5 +1,5 @@
-"""JSON API used by the frontend: limits, upload, job create/status, the session's
-reusable matrices, sample data, and result download. started_at uses
+"""JSON API used by the frontend: limits, upload, job create/status, sample
+data, and result download. started_at uses
 jobs.format_utc_timestamp, the same UTC form as the result page.
 
 GET /api/jobs/<id> returns result_view.build_result for a token and the
@@ -156,12 +156,6 @@ def job_status(job_id: str):
     if body is None:
         return _job_not_found()
     return jsonify(body)
-
-
-@api_bp.route("/matrices", methods=["GET"])
-def list_matrices():
-    session_id = get_or_create_session_id()
-    return jsonify({"matrices": jobs.list_matrices(session_id)})
 
 
 @api_bp.route("/sample", methods=["POST"])

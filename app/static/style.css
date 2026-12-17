@@ -96,6 +96,7 @@ body {
 .error { color: var(--error); font-weight: 600; }
 
 .result-image {
+    display: block;
     max-width: 100%;
     border: 1px solid var(--border);
     border-radius: 4px;

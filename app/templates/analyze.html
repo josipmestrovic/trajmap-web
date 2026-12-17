@@ -3,7 +3,7 @@
 {% block content %}
 <h1>Analyze</h1>
 
-<section class="workflow">
+<section class="workflow" id="preprocess-section">
     <h2>1) Preprocessing</h2>
     <p>Convert a raw trajectory into a displacement matrix (CSV).</p>
     <label>Topology (.gro/.pdb). Leave the trajectory empty to use this file for both. <input type="file" id="topology-file"></label>
@@ -19,12 +19,10 @@
     <p id="preproc-status"></p>
 </section>
 
-<section class="workflow">
+<section class="workflow" id="map-section">
     <h2>2) Trajectory map</h2>
     <p>Render a heatmap from a displacement matrix. Frame 1 is the empty reference, real frames start at 2, and residues start at 1. The picture is large and is scaled to fit this page.</p>
-    <label>Result <select class="matrix-select" id="map-matrix" data-file="map-csv-file"></select></label>
-    <label>Or upload a CSV <input type="file" id="map-csv-file"></label>
-    <p>A chosen file is used. Otherwise the selected result is used.</p>
+    <label class="matrix-file">CSV <input type="file" id="map-csv-file"></label>
     <label>Title <input type="text" id="map-title" value="My analysis"></label>
     <label>vmin <input type="number" id="map-vmin" value="0" step="0.1"></label>
     <label>vmax <input type="number" id="map-vmax" value="7" step="0.1"></label>
@@ -43,12 +41,10 @@
     <p id="map-status"></p>
 </section>
 
-<section class="workflow">
+<section class="workflow" id="shift-section">
     <h2>3) Shift graph</h2>
     <p>Plot displacement of a single residue or region over time (inclusive range). Residues start at 1. Frame 1 is the empty reference, so the first real frame is 2.</p>
-    <label>Result <select class="matrix-select" id="shift-matrix" data-file="shift-csv-file"></select></label>
-    <label>Or upload a CSV <input type="file" id="shift-csv-file"></label>
-    <p>A chosen file is used. Otherwise the selected result is used.</p>
+    <label class="matrix-file">CSV <input type="file" id="shift-csv-file"></label>
     <label>Residue 1 <input type="number" id="res1" value="1" min="1"></label>
     <label>Residue 2 (same as Residue 1 for a single residue) <input type="number" id="res2" value="1" min="1"></label>
     <label>Frame 1 <input type="number" id="time1" value="2" min="2"></label>
@@ -72,13 +68,11 @@
     <p id="shift-status"></p>
 </section>
 
-<section class="workflow">
+<section class="workflow" id="average-section">
     <h2>4) Average</h2>
-    <p>Mean of two or more matrices of the same shape, up to eight. A chosen file is used. Otherwise the selected result is used.</p>
-    <label>Matrix A result <select class="matrix-select" id="matrix-a-select" data-file="matrix-a-file"></select></label>
-    <label>Matrix A file <input type="file" id="matrix-a-file"></label>
-    <label>Matrix B result <select class="matrix-select" id="matrix-b-select" data-file="matrix-b-file"></select></label>
-    <label>Matrix B file <input type="file" id="matrix-b-file"></label>
+    <p>Mean of two or more matrices of the same shape, up to eight.</p>
+    <label>Matrix A <input type="file" id="matrix-a-file"></label>
+    <label>Matrix B <input type="file" id="matrix-b-file"></label>
     <div id="average-extra"></div>
     <button class="button" type="button" id="average-add">Add matrix</button>
     <span id="average-limit" hidden>You can average at most 8 matrices.</span>
@@ -86,13 +80,11 @@
     <p id="average-status"></p>
 </section>
 
-<section class="workflow">
+<section class="workflow" id="difference-section">
     <h2>5) Difference</h2>
-    <p>Subtract matrix B from matrix A. A chosen file is used. Otherwise the selected result is used.</p>
-    <label>Matrix A result <select class="matrix-select" id="diff-a-select" data-file="diff-a-file"></select></label>
-    <label>Matrix A file <input type="file" id="diff-a-file"></label>
-    <label>Matrix B result <select class="matrix-select" id="diff-b-select" data-file="diff-b-file"></select></label>
-    <label>Matrix B file <input type="file" id="diff-b-file"></label>
+    <p>Subtract matrix B from matrix A.</p>
+    <label>Matrix A <input type="file" id="diff-a-file"></label>
+    <label>Matrix B <input type="file" id="diff-b-file"></label>
     <p>Positive values mean the residue moved more in A than in B.</p>
     <p>To compare groups of runs, average each group first, then take the difference of the averages.</p>
     <button class="button" id="subtract-run">Difference (A − B)</button>
