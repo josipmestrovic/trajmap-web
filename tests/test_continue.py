@@ -370,3 +370,58 @@ def test_from_token_rejects_the_wrong_function_and_a_client_path():
         "params": {"csv_path": "uploads/matrix.csv", "title": "Plain"},
     })
     assert ordinary.status_code == 200
+
+
+def test_a_child_result_names_the_parent_trajectory_and_hides_ids():
+    from app import db, jobs
+
+    parent_id = _parent_matrix(expires_at=EXPIRY)
+    parent = jobs.get_job(parent_id)
+    client, caller = _caller()
+    created = client.post("/api/jobs", json={
+        "function": "matrix2map",
+        "from_token": parent["token"],
+        "params": {"title": "Map"},
+    })
+    child = created.get_json()
+    text = client.get("/api/jobs/" + child["token"]).get_data(as_text=True)
+    body = client.get("/api/jobs/" + child["token"]).get_json()
+    assert body["params"]["source"] == "run.dcd"
+    assert body["parent_token"] == parent["token"]
+    assert parent_id not in text
+    assert child["job_id"] not in text
+    assert caller not in text
+    assert PARENT_SESSION not in text
+    assert "uploads/" not in text
+    assert "sessions/" not in text
+    assert "results/" not in text
+
+    listed = client.get("/api/jobs/" + parent["token"]).get_json()
+    assert listed["continuations"] == {"matrix2map": child["token"]}
+    assert "parent_token" not in listed
+
+    jobs.mark_finished(child["job_id"], ["map.png"], {})
+    page = client.get("/result/" + child["token"]).get_data(as_text=True)
+    assert "Source: run.dcd" in page
+    assert parent_id not in page
+    assert child["job_id"] not in page
+
+    failed = client.post("/api/jobs", json={
+        "function": "shift",
+        "from_token": parent["token"],
+        "params": {"res1": 1, "res2": 1, "time1": 2, "time2": 3},
+    })
+    jobs.mark_failed(failed.get_json()["job_id"], "stopped")
+    assert "shift" not in client.get("/api/jobs/" + parent["token"]).get_json().get("continuations", {})
+
+    conn = db.get_connection()
+    try:
+        conn.execute(
+            "UPDATE jobs SET expires_at = ? WHERE id = ?",
+            ("1999-01-01T00:00:00+00:00", failed.get_json()["job_id"]),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    expired = client.get("/api/jobs/" + failed.get_json()["token"]).get_json()
+    assert expired == {"status": "expired", "outputs": []}

@@ -199,6 +199,21 @@ def create_child_job(
     return {"created": True, "job_id": job_id, "token": token}
 
 
+def children_of(parent_job_id: str) -> list[dict]:
+    """Rows whose parent is this job. An empty id does not query."""
+    if not parent_job_id:
+        return []
+    conn = db_module.get_connection()
+    try:
+        rows = conn.execute(
+            "SELECT * FROM jobs WHERE parent_job_id = ?",
+            (parent_job_id,),
+        ).fetchall()
+    finally:
+        conn.close()
+    return [_row_to_dict(row) for row in rows]
+
+
 def get_job(job_id: str) -> Optional[dict]:
     conn = db_module.get_connection()
     try:
