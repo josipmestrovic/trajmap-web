@@ -561,14 +561,15 @@ def _is_older_than(path: Path, now: datetime, hours: int) -> bool:
     return modified + timedelta(hours=hours) <= now
 
 
-def _upload_refs(now: datetime) -> set[tuple[str, str]]:
-    """Uploads named by a job this run will not delete.
+def _upload_refs(now: datetime) -> tuple[set[tuple[str, str]], set[tuple[str, str]]]:
+    """Paths a job this run will not delete, as written and as resolved.
 
-    Both the path as written, without following a symlink, and the resolved
-    target when it stays inside the session. A symlink then matches its own
-    name or the file it points to.
+    The first set does not follow a symlink, so a link matches its own name.
+    The second set is the resolved file. A `..` through a symlink is not the
+    same file as the folded text, so only the resolved set protects a real file.
     """
-    refs: set[tuple[str, str]] = set()
+    lexical: set[tuple[str, str]] = set()
+    canonical: set[tuple[str, str]] = set()
     for job in _load_jobs():
         session_id = job.get("session_id") or ""
         if not sessions.is_hex_id(job.get("id") or "") or not sessions.is_hex_id(session_id):
@@ -576,13 +577,13 @@ def _upload_refs(now: datetime) -> set[tuple[str, str]]:
         if jobs.effective_status(job, now=now) == jobs.STATUS_EXPIRED:
             continue
         for raw in _raw_paths(job):
-            lexical = _lexical_relative(raw)
-            if lexical and lexical.startswith("uploads/"):
-                refs.add((session_id, lexical))
-            canonical = _canonical_relative(session_id, raw)
-            if canonical and canonical.startswith("uploads/"):
-                refs.add((session_id, canonical))
-    return refs
+            written = _lexical_relative(raw)
+            if written and written.startswith("uploads/"):
+                lexical.add((session_id, written))
+            resolved = _canonical_relative(session_id, raw)
+            if resolved and resolved.startswith("uploads/"):
+                canonical.add((session_id, resolved))
+    return lexical, canonical
 
 
 def sweep_orphan_uploads(now=None, dry_run: bool = False) -> list[str]:
@@ -596,7 +597,7 @@ def sweep_orphan_uploads(now=None, dry_run: bool = False) -> list[str]:
     """
     moment = _as_utc(now)
     hours = config.ORPHAN_UPLOAD_TTL_HOURS
-    refs = _upload_refs(moment)
+    lexical, canonical = _upload_refs(moment)
     doomed: list[str] = []
     recorded: list[tuple[Path, float, float]] = []
     root_dir = config.SESSIONS_DIR
@@ -630,11 +631,13 @@ def sweep_orphan_uploads(now=None, dry_run: bool = False) -> list[str]:
                     logger.warning("%s is outside its session and was left alone.", path)
                     continue
             relative = path.relative_to(root).as_posix()
-            referenced = (child.name, relative) in refs
-            if path.is_symlink() and not referenced:
+            if path.is_symlink():
+                referenced = (child.name, relative) in lexical
                 target = _canonical_relative(child.name, relative)
-                if target and (child.name, target) in refs:
+                if target and (child.name, target) in canonical:
                     referenced = True
+            else:
+                referenced = (child.name, relative) in canonical
             if referenced or not _is_older_than(path, moment, hours):
                 continue
             if dry_run:
@@ -715,7 +718,8 @@ def _dry_run_would_delete_file(
     path: Path,
     now: datetime,
     hours: int,
-    refs: set[tuple[str, str]],
+    lexical: set[tuple[str, str]],
+    canonical: set[tuple[str, str]],
     expired_ids: set[str],
     expired_uploads: set[str],
 ) -> bool:
@@ -726,7 +730,14 @@ def _dry_run_would_delete_file(
             return True
     if not relative.startswith("uploads/"):
         return False
-    if (session_id, relative) in refs:
+    referenced = (session_id, relative) in canonical
+    if path.is_symlink():
+        if (session_id, relative) in lexical:
+            referenced = True
+        target = _canonical_relative(session_id, relative)
+        if target and (session_id, target) in canonical:
+            referenced = True
+    if referenced:
         return False
     if relative in expired_uploads:
         return True
@@ -735,7 +746,7 @@ def _dry_run_would_delete_file(
 
 def _dry_run_young_file_would_stay(root: Path, session_id: str, now: datetime, hours: int) -> bool:
     """True when a file this run would leave is younger than the TTL."""
-    refs = _upload_refs(now)
+    lexical, canonical = _upload_refs(now)
     expired_ids = {
         job["id"] for job in _session_jobs(session_id) if _expire_jobs_would_delete(job, now)
     }
@@ -756,7 +767,15 @@ def _dry_run_young_file_would_stay(root: Path, session_id: str, now: datetime, h
             continue
         relative = path.relative_to(root).as_posix()
         if _dry_run_would_delete_file(
-            session_id, relative, path, now, hours, refs, expired_ids, expired_uploads
+            session_id,
+            relative,
+            path,
+            now,
+            hours,
+            lexical,
+            canonical,
+            expired_ids,
+            expired_uploads,
         ):
             continue
         if not _is_older_than(path, now, hours):
@@ -806,8 +825,11 @@ def remove_empty_sessions(now=None, dry_run: bool = False) -> list[str]:
 
 
 def _expired_upload_paths(now: datetime) -> list[str]:
-    """Uploads an expired job names, except one a remaining job still uses."""
-    refs = _upload_refs(now)
+    """Uploads an expired job names, except one a remaining job still resolves to.
+
+    A path folded with `..` does not count unless it resolves to that file.
+    """
+    _lexical, canonical = _upload_refs(now)
     found: list[str] = []
     seen: set[tuple[str, str]] = set()
     for job in _load_jobs():
@@ -820,7 +842,7 @@ def _expired_upload_paths(now: datetime) -> list[str]:
             if not relative.startswith("uploads/"):
                 continue
             key = (session_id, relative)
-            if key in seen or key in refs:
+            if key in seen or key in canonical:
                 continue
             seen.add(key)
             found.append(relative)

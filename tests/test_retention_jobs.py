@@ -443,8 +443,12 @@ def test_an_odd_result_path_is_left_alone(monkeypatch, tmp_path):
 
 
 def _stamp(path: Path, when: datetime) -> None:
+    """Set this path's own time. A symlink is not followed, so its target stays put."""
     stamp = when.timestamp()
-    os.utime(path, (stamp, stamp))
+    if path.is_symlink():
+        os.utime(path, (stamp, stamp), follow_symlinks=False)
+    else:
+        os.utime(path, (stamp, stamp))
 
 
 def test_an_old_unreferenced_upload_is_deleted(monkeypatch, tmp_path):
@@ -782,3 +786,33 @@ def test_dry_run_omits_an_upload_a_live_job_still_uses(monkeypatch, tmp_path):
     assert shared.is_file()
     assert run_cleanup(_NOW) == [expired_id]
     assert shared.is_file()
+
+
+def test_dry_run_lists_an_upload_a_folded_symlink_does_not_use(monkeypatch, tmp_path):
+    data = _ready(monkeypatch, tmp_path)
+    from app import jobs
+    from app.retention import run_cleanup
+
+    folder = _session(data, _SESSION_A)
+    elsewhere = folder / "elsewhere"
+    elsewhere.mkdir()
+    (elsewhere / "a.csv").write_text("else\n", encoding="utf-8")
+    real = folder / "uploads" / "a.csv"
+    real.write_text("a\n", encoding="utf-8")
+    _stamp(real, _NOW - timedelta(hours=48))
+    _symlink(folder / "uploads" / "sub", elsewhere)
+    expired_id = jobs.create_job(
+        _SESSION_A, "matrix2map", {"csv_path": "uploads/a.csv"}, expires_at=_PAST
+    )
+    jobs.create_job(
+        _SESSION_A,
+        "matrix2map",
+        {"csv_path": "uploads/sub/../a.csv"},
+        expires_at=_FUTURE,
+    )
+    report = run_cleanup(_NOW, dry_run=True)
+    assert expired_id in report["jobs"]
+    assert "uploads/a.csv" in report["uploads"]
+    assert real.is_file()
+    assert run_cleanup(_NOW) == [expired_id]
+    assert not real.is_file()
