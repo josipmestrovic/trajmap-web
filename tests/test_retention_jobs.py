@@ -46,7 +46,7 @@ _SESSION_B = "cd" * 16
 def test_an_expired_queued_job_is_deleted_and_does_not_keep_the_session(monkeypatch, tmp_path):
     data = _ready(monkeypatch, tmp_path)
     from app import jobs
-    from app.retention import run_cleanup, session_has_active_job
+    from app.retention import run_cleanup
 
     folder = _session(data, _SESSION_A)
     job_id = jobs.create_job(
@@ -62,11 +62,10 @@ def test_an_expired_queued_job_is_deleted_and_does_not_keep_the_session(monkeypa
     handoff.mkdir()
     (handoff / f"{job_id}.json").write_text("{}", encoding="utf-8")
     _age(folder, _NOW - timedelta(days=8))
-    assert session_has_active_job(_SESSION_A)
+    assert jobs.get_job(job_id) is not None
 
     assert run_cleanup(_NOW) == [job_id]
     assert jobs.get_job(job_id) is None
-    assert not session_has_active_job(_SESSION_A)
     assert not (folder / "uploads" / "a.csv").exists()
     assert not (folder / "results" / job_id).exists()
     assert not (handoff / f"{job_id}.json").exists()
@@ -396,7 +395,7 @@ def test_a_parent_segment_inside_the_session_still_protects_the_file(monkeypatch
 def test_an_expired_job_with_an_escaping_path_is_still_deleted(monkeypatch, tmp_path):
     data = _ready(monkeypatch, tmp_path)
     from app import db, jobs
-    from app.retention import expire_jobs, session_has_active_job
+    from app.retention import expire_jobs
 
     folder = _session(data, _SESSION_A)
     job_id = jobs.create_job(
@@ -409,12 +408,11 @@ def test_an_expired_job_with_an_escaping_path_is_still_deleted(monkeypatch, tmp_
     result.mkdir()
     (result / "matrix.csv").write_text("m\n", encoding="utf-8")
     token = jobs.get_job(job_id)["token"]
-    assert session_has_active_job(_SESSION_A)
+    assert jobs.get_job(job_id) is not None
     assert expire_jobs(_NOW, dry_run=True) == [job_id]
     assert expire_jobs(_NOW) == [job_id]
     assert jobs.get_job(job_id) is None
     assert not result.exists()
-    assert not session_has_active_job(_SESSION_A)
     conn = db.get_connection()
     try:
         row = conn.execute("SELECT token_hash FROM tombstones").fetchone()

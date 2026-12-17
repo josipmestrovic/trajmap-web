@@ -30,7 +30,9 @@ A stop that arrives after the child has written its result keeps that result.
 Ctrl+C during the wait does the same when the child has already exited and
 the result file is valid. A second worker exits
 because this one holds an OS lock on data/worker.lock for its lifetime.
-Idle sessions are deleted at start and then on the cleanup interval.
+Cleanup runs at start and then on the cleanup interval. It deletes an
+expired job and its files, an upload no job uses, and a session folder
+with no job and no fresh file.
 An error outside the child is logged, that job is failed if it is still
 running, and the loop continues after a pause. Repeated errors wait longer,
 up to about 30 seconds, and a stop is noticed within about a second.
@@ -453,11 +455,11 @@ def _error_backoff_seconds() -> float:
 
 
 def cleanup_if_due(force: bool = False) -> None:
-    """Delete expired jobs and idle sessions when the interval has passed.
+    """Run cleanup when the interval has passed.
 
-    run_cleanup deletes the jobs and then the idle sessions, so this does
-    not call the session cleanup again. A failure is logged and does not
-    stop the worker, including the forced cleanup at startup.
+    run_cleanup deletes expired jobs, unused uploads, and empty sessions.
+    A failure is logged and does not stop the worker, including the forced
+    cleanup at startup.
     """
     global _next_cleanup
     now = time.monotonic()

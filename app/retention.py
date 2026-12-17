@@ -1,18 +1,15 @@
-"""Delete idle sessions, and expired jobs with their files.
+"""Delete expired jobs, unused uploads, and empty session folders.
 
 The worker calls run_cleanup at start and on an interval. That deletes
-expired jobs first and then calls cleanup_expired_sessions.
-Last activity is the newest of .last_seen, the session's job times, and the
-newest file time in the folder. Deleting a job's files puts those directory
-times back, so the deletion itself is not activity. A session with a queued
-or running job is kept, including a job that becomes queued or running
-while cleanup is looking. A job queued in the milliseconds between that
-second check and rmtree can keep its row after the files are gone; that window is accepted.
+expired jobs first, then uploads no remaining job uses, then a session
+folder with no job row and no file younger than the upload TTL, then
+tombstones older than the configured number of days. A queued or running
+job is kept, including one that becomes queued or running while cleanup
+is looking. A job queued in the milliseconds between that second check
+and rmtree can keep its row after the files are gone; that window is accepted.
 Each run also deletes rows whose session folder is already missing, except
 queued and running. A database error is logged and tried again next time.
-Queued and running rows are kept.
-A session that cannot be deleted is logged and skipped, and its job
-rows stay until the folder is gone. Every other status is deleted.
+A session that cannot be deleted is logged and skipped.
 The database file is outside this walk. The sample matrix ships with the app.
 """
 
@@ -27,18 +24,6 @@ from pathlib import Path
 from . import config, db, jobs, sessions
 
 logger = logging.getLogger("trajmap.retention")
-
-
-def _parse_time(value: str | None) -> datetime | None:
-    if not value:
-        return None
-    try:
-        parsed = datetime.fromisoformat(value)
-    except ValueError:
-        return None
-    if parsed.tzinfo is None:
-        return parsed.replace(tzinfo=timezone.utc)
-    return parsed
 
 
 def _directory_times(root: Path) -> list[tuple[Path, float, float]]:
@@ -73,71 +58,6 @@ def _restore_directory_times(recorded: list[tuple[Path, float, float]]) -> None:
             logger.exception("Could not restore the time on %s.", path)
 
 
-def _mtime(path: Path) -> datetime | None:
-    try:
-        return datetime.fromtimestamp(path.stat().st_mtime, timezone.utc)
-    except OSError:
-        return None
-
-
-def _newest_mtime(folder: Path) -> datetime | None:
-    newest = _mtime(folder)
-    if not folder.is_dir():
-        return newest
-    for path in folder.rglob("*"):
-        if path.is_symlink():
-            continue
-        modified = _mtime(path)
-        if modified is not None and (newest is None or modified > newest):
-            newest = modified
-    return newest
-
-
-def _job_times(session_id: str) -> list[datetime]:
-    conn = db.get_connection()
-    try:
-        rows = conn.execute(
-            "SELECT created_at, started_at, finished_at FROM jobs WHERE session_id = ?",
-            (session_id,),
-        ).fetchall()
-    finally:
-        conn.close()
-    times = []
-    for row in rows:
-        for key in ("created_at", "started_at", "finished_at"):
-            parsed = _parse_time(row[key])
-            if parsed is not None:
-                times.append(parsed)
-    return times
-
-
-def session_has_active_job(session_id: str) -> bool:
-    """True when a job in this session is still queued or running."""
-    conn = db.get_connection()
-    try:
-        row = conn.execute(
-            "SELECT 1 FROM jobs WHERE session_id = ? AND status IN ('queued', 'running') LIMIT 1",
-            (session_id,),
-        ).fetchone()
-    finally:
-        conn.close()
-    return row is not None
-
-
-def session_last_activity(session_id: str, folder: Path) -> datetime | None:
-    """Newest of .last_seen, job timestamps, and file times. None if unknown."""
-    times = _job_times(session_id)
-    last_seen = _mtime(folder / ".last_seen")
-    if last_seen is not None:
-        times.append(last_seen)
-    folder_time = _newest_mtime(folder)
-    if folder_time is not None:
-        times.append(folder_time)
-    if not times:
-        return None
-    return max(times)
-
-
 def delete_session_jobs(session_id: str) -> None:
     """Drop every row except queued and running. A queued or running job stays."""
     conn = db.get_connection()
@@ -152,7 +72,7 @@ def delete_session_jobs(session_id: str) -> None:
 
 
 def delete_orphan_job_rows() -> None:
-    """Delete idle rows whose session directory is already gone.
+    """Delete rows that are not queued or running when the session folder is already gone.
 
     Queued and running rows stay. A database error is logged so the next
     cleanup can try again.
@@ -177,43 +97,6 @@ def delete_orphan_job_rows() -> None:
             delete_session_jobs(session_id)
         except Exception:
             logger.exception("Could not delete leftover rows for session %s.", session_id)
-
-
-def cleanup_expired_sessions(now: datetime | None = None) -> list[str]:
-    """Delete idle session folders and their job rows. Returns the ids removed."""
-    delete_orphan_job_rows()
-    moment = now or datetime.now(timezone.utc)
-    cutoff = moment - timedelta(days=config.SESSION_RETENTION_DAYS)
-    root = config.SESSIONS_DIR
-    if not root.is_dir():
-        return []
-    root_resolved = root.resolve()
-    removed = []
-    for child in root.iterdir():
-        if not child.is_dir() or child.is_symlink():
-            continue
-        try:
-            resolved = child.resolve()
-        except OSError:
-            continue
-        if root_resolved not in resolved.parents:
-            continue
-        session_id = child.name
-        try:
-            if session_has_active_job(session_id):
-                continue
-            activity = session_last_activity(session_id, child)
-            if activity is None or activity >= cutoff:
-                continue
-            if session_has_active_job(session_id):
-                continue
-            shutil.rmtree(child)
-        except OSError:
-            logger.exception("Could not delete session %s.", session_id)
-            continue
-        delete_session_jobs(session_id)
-        removed.append(session_id)
-    return removed
 
 
 # The upload route, the sample button, and analyze.js store session-relative
@@ -727,6 +610,19 @@ def sweep_orphan_uploads(now=None, dry_run: bool = False) -> list[str]:
     return doomed
 
 
+def _session_has_active_row(session_id: str) -> bool:
+    """True when a job in this session is still queued or running."""
+    conn = db.get_connection()
+    try:
+        row = conn.execute(
+            "SELECT 1 FROM jobs WHERE session_id = ? AND status IN ('queued', 'running') LIMIT 1",
+            (session_id,),
+        ).fetchone()
+    finally:
+        conn.close()
+    return row is not None
+
+
 def _session_has_row(session_id: str) -> bool:
     conn = db.get_connection()
     try:
@@ -775,7 +671,7 @@ def remove_empty_sessions(now=None, dry_run: bool = False) -> list[str]:
             continue
         if _session_has_row(child.name) or _has_young_file(root, moment, hours):
             continue
-        if session_has_active_job(child.name):
+        if _session_has_active_row(child.name):
             continue
         if dry_run:
             removed.append(child.name)
@@ -829,11 +725,11 @@ def _old_tombstone_hashes(cutoff: datetime) -> list[str]:
 
 
 def run_cleanup(now=None, dry_run: bool = False):
-    """Delete expired jobs, then idle sessions. A failed step does not stop the next.
+    """Delete expired jobs, unused uploads, empty sessions, and old tombstones.
 
-    dry_run reports the jobs, uploads, sessions, and tombstones a real run
-    would delete, and deletes nothing. A real run returns the expired job ids.
-    The session cleanup has no dry run, so it runs only for a real cleanup.
+    A failed step does not stop the next. dry_run reports what a real run
+    would delete and deletes nothing. A real run returns the expired job ids.
+    Rows for a folder that is already missing are deleted only on a real run.
     """
     moment = _as_utc(now)
     deleted: list[str] = []
@@ -862,9 +758,9 @@ def run_cleanup(now=None, dry_run: bool = False):
         logger.exception("Could not forget old tombstones.")
     if not dry_run:
         try:
-            cleanup_expired_sessions(now if isinstance(now, datetime) else None)
+            delete_orphan_job_rows()
         except Exception:
-            logger.exception("Session cleanup failed.")
+            logger.exception("Could not delete rows for a missing session folder.")
     if not dry_run:
         return deleted
     uploads: list[str] = []
