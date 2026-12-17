@@ -54,13 +54,13 @@
 <ul>
 {% for item in view.outputs %}
 <li>
+<span class="result-line"><a href="{{ url_for('api.download_by_token', rest=token ~ '/' ~ item.id) }}">{% if item.id == "traj2pdb_output.pdb" %}Aligned trajectory (PDB){% else %}{{ item.label }}{% endif %}</a>
+({{ item.size_bytes }} bytes)</span>
 {% if item.id == "map.png" %}
 <img src="{{ url_for('api.download_by_token', rest=token ~ '/' ~ item.id) }}" class="result-image" alt="Trajectory map">
 {% elif item.id == "graph.png" %}
 <img src="{{ url_for('api.download_by_token', rest=token ~ '/' ~ item.id) }}" class="result-image" alt="Shift graph">
 {% endif %}
-<a href="{{ url_for('api.download_by_token', rest=token ~ '/' ~ item.id) }}">{% if item.id == "traj2pdb_output.pdb" %}Aligned trajectory (PDB){% else %}{{ item.label }}{% endif %}</a>
-({{ item.size_bytes }} bytes)
 </li>
 {% endfor %}
 </ul>
