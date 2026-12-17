@@ -2,8 +2,9 @@
 
 build_result is the public job. It never includes a session id, a filesystem
 path, or the stored metadata dict. A finished job may include n_residues
-and n_frames when those stored values are ints. output_file is the one
-finished file a download may send. It does not create directories.
+and n_frames when those stored values are ints. A child adds the parent
+token, and a preprocess job adds the token of each live child. output_file
+is the one finished file a download may send. It does not create directories.
 """
 
 from __future__ import annotations
@@ -27,6 +28,11 @@ def _source_label(job: dict) -> str:
     if named:
         return named
     params = job.get("params") or {}
+    parent_id = params.get("csv_from_job")
+    if isinstance(parent_id, str) and parent_id:
+        parent = jobs.get_job(parent_id)
+        if parent is not None and parent.get("function") == "preprocess":
+            return jobs._job_source(parent)
     # csv_path is the matrix for a shift job. shift_csv_path is the input a
     # stored shift2graph row kept. The first name that is set is shown.
     for key in ("csv_path", "shift_csv_path", "trajectory_path", "topology_path"):
@@ -140,6 +146,38 @@ def _expired() -> dict:
     return {"status": jobs.STATUS_EXPIRED, "outputs": []}
 
 
+def _parent_token(job: dict) -> str:
+    """The parent preprocess token, or empty. Never an id."""
+    parent_id = job.get("parent_job_id")
+    if not isinstance(parent_id, str) or not parent_id:
+        return ""
+    parent = jobs.get_job(parent_id)
+    if parent is None:
+        return ""
+    token = parent.get("token")
+    if not isinstance(token, str) or not jobs.is_token(token):
+        return ""
+    return token
+
+
+def _continuations(job: dict) -> dict[str, str]:
+    """Live children of a preprocess job, one token per function."""
+    if job.get("function") != "preprocess":
+        return {}
+    found = {}
+    for child in jobs.children_of(job["id"]):
+        if jobs.effective_status(child) not in (
+            jobs.STATUS_QUEUED,
+            jobs.STATUS_RUNNING,
+            jobs.STATUS_FINISHED,
+        ):
+            continue
+        token = child.get("token")
+        if isinstance(token, str) and jobs.is_token(token):
+            found[child["function"]] = token
+    return found
+
+
 def build_result(token) -> dict | None:
     """Public fields for this token, or None when the token is unknown.
 
@@ -173,6 +211,12 @@ def build_result(token) -> dict | None:
         metadata = _public_metadata(job)
         if metadata:
             body["metadata"] = metadata
+    parent_token = _parent_token(job)
+    if parent_token:
+        body["parent_token"] = parent_token
+    continuations = _continuations(job)
+    if continuations:
+        body["continuations"] = continuations
     if status in _FAILURE_STATUSES:
         body["error_message"] = job.get("error_message")
         body["error_code"] = job.get("error_code")
