@@ -1,7 +1,7 @@
 """Read-only view of the limits the app can show.
 
 Nothing here enforces a limit. File limits are enforced from PR 8.
-The average cap is enforced from PR 7.
+The average cap is enforced when a job is submitted and again in the worker.
 """
 
 from . import config

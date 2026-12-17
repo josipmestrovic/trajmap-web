@@ -319,8 +319,16 @@ def validate_params(
     elif function == "shift":
         _shift(params, errors, matrix_from_parent=matrix_from_parent)
     elif function == "matrix_average":
-        if _path_list(errors, params, "csv_paths") and len(params["csv_paths"]) < 2:
-            _keep(errors, "csv_paths", "At least 2 matrices are required for an average.")
+        if _path_list(errors, params, "csv_paths"):
+            count = len(params["csv_paths"])
+            if count < 2:
+                _keep(errors, "csv_paths", "At least 2 matrices are required for an average.")
+            elif count > config.MAX_AVERAGE_MATRICES:
+                _keep(
+                    errors,
+                    "csv_paths",
+                    f"You can average at most {config.MAX_AVERAGE_MATRICES} matrices.",
+                )
     elif function == "matrix_subtract":
         _path(errors, params, "csv_path_a")
         _path(errors, params, "csv_path_b")

@@ -85,10 +85,13 @@ def env_flag(name: str, default: bool) -> bool:
 MAX_CONTENT_LENGTH = 5 * 1024 * 1024 * 1024  # 5 GB, single request, no chunked upload
 
 # Placeholder until the client gives values. Shown by GET /api/limits.
-# File limits are enforced from PR 8. The average cap is enforced from PR 7.
+# File limits are enforced from PR 8.
 MAX_FILE_MIB = env_int("TRAJMAP_MAX_FILE_MIB", 2048, minimum=1)
 MAX_JOB_INPUT_MIB = env_int("TRAJMAP_MAX_JOB_INPUT_MIB", 4096, minimum=1)
 MAX_FILES_PER_JOB = env_int("TRAJMAP_MAX_FILES_PER_JOB", 20, minimum=1)
+# Enforced when a job is submitted and again in the worker. Lowering it
+# fails a job already queued with more matrices. The analyze page still
+# caps the average at eight until it reads this value.
 MAX_AVERAGE_MATRICES = env_int("TRAJMAP_MAX_AVERAGE_MATRICES", 8, minimum=2)
 ALLOWED_UPLOAD_EXTENSIONS = {"pdb", "gro", "xtc", "nc", "csv"}
 

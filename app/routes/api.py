@@ -49,7 +49,10 @@ _DOWNLOAD_TYPES = {
 
 @api_bp.route("/limits", methods=["GET"])
 def limits():
-    """Numbers for the limits panel. File limits and the average cap are not enforced yet."""
+    """Numbers for the limits panel. File limits are not enforced yet.
+
+    The average cap is enforced when a job is submitted and in the worker.
+    """
     return jsonify(current_limits())
 
 

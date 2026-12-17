@@ -134,6 +134,51 @@ def test_one_average_matrix_matches_the_core_message():
     assert errors["csv_paths"] == _message(lambda: average([pd.DataFrame([[1]])]))
 
 
+def test_the_average_cap_is_read_when_the_job_is_checked(monkeypatch):
+    from app import config
+
+    monkeypatch.setattr(config, "MAX_AVERAGE_MATRICES", 2)
+    paths = [f"uploads/{name}.csv" for name in ("a", "b", "c")]
+    errors = validate_params("matrix_average", {"csv_paths": paths})
+    assert errors["csv_paths"] == "You can average at most 2 matrices."
+
+
+def test_submit_and_the_worker_reject_an_average_over_the_cap(monkeypatch):
+    import sqlite3
+
+    from app import config
+    from app.core import dispatcher
+
+    monkeypatch.setattr(config, "MAX_AVERAGE_MATRICES", 2)
+    client, session_id, root = _session_client()
+    paths = []
+    for name in ("a", "b", "c"):
+        (root / "uploads" / f"{name}.csv").write_text("a,b\n1,2\n3,4\n", encoding="utf-8")
+        paths.append(f"uploads/{name}.csv")
+
+    def count():
+        with sqlite3.connect(config.DB_PATH) as connection:
+            return connection.execute("select count(*) from jobs").fetchone()[0]
+
+    before = count()
+    response = client.post("/api/jobs", json={
+        "function": "matrix_average",
+        "params": {"csv_paths": paths},
+    })
+    assert response.status_code == 422
+    assert response.get_json()["error"] == "You can average at most 2 matrices."
+    assert count() == before
+    with pytest.raises(TrajMapError, match="^You can average at most 2 matrices.$"):
+        dispatcher.run_job("matrix_average", {"csv_paths": paths}, session_id, "ab" * 16)
+    with pytest.raises(TrajMapError, match="^At least 2 matrices are required for an average.$"):
+        dispatcher.run_job(
+            "matrix_average",
+            {"csv_paths": [paths[0]]},
+            session_id,
+            "cd" * 16,
+        )
+
+
 def test_a_job_body_that_is_not_an_object_is_rejected():
     from app import create_app
 

@@ -315,6 +315,12 @@ def _handle_shift(params: dict, session_id: str, job_id: str) -> dict:
 def _handle_matrix_average(params: dict, session_id: str, job_id: str) -> dict:
     csv_paths = _session_paths(session_id, params, "csv_paths")
     matrices = [core.csv2matrix(p) for p in csv_paths]
+    # average() still rejects one matrix. The cap is read here, so a job
+    # queued under a higher setting fails when that setting is lowered.
+    if len(matrices) > config.MAX_AVERAGE_MATRICES:
+        raise TrajMapError(
+            f"You can average at most {config.MAX_AVERAGE_MATRICES} matrices."
+        )
     result = average(matrices)
     output_path = _out_path(session_id, job_id, "average.csv")
     result.to_csv(output_path, index=False)
