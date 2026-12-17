@@ -515,3 +515,34 @@ def test_a_referenced_upload_is_kept(monkeypatch, tmp_path):
     )
     assert run_cleanup(_NOW) == []
     assert used.is_file()
+
+
+def test_a_session_with_only_old_files_is_removed(monkeypatch, tmp_path):
+    data = _ready(monkeypatch, tmp_path)
+    from app.retention import run_cleanup
+
+    session_id = "ef" * 16
+    folder = data / "sessions" / session_id
+    (folder / "empty").mkdir(parents=True)
+    log = folder / "session.json"
+    log.write_text("{}\n", encoding="utf-8")
+    pdb = folder / "traj2pdb_output.pdb"
+    pdb.write_text("pdb\n", encoding="utf-8")
+    old = _NOW - timedelta(hours=48)
+    _stamp(log, old)
+    _stamp(pdb, old)
+    assert run_cleanup(_NOW) == []
+    assert not folder.exists()
+
+
+def test_a_session_with_a_fresh_upload_and_no_job_is_kept(monkeypatch, tmp_path):
+    data = _ready(monkeypatch, tmp_path)
+    from app.retention import run_cleanup
+
+    folder = _session(data, "12" * 16)
+    fresh = folder / "uploads" / "fresh.csv"
+    fresh.write_text("f\n", encoding="utf-8")
+    _stamp(fresh, _NOW)
+    assert run_cleanup(_NOW) == []
+    assert folder.is_dir()
+    assert fresh.is_file()

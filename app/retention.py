@@ -727,6 +727,68 @@ def sweep_orphan_uploads(now=None, dry_run: bool = False) -> list[str]:
     return doomed
 
 
+def _session_has_row(session_id: str) -> bool:
+    conn = db.get_connection()
+    try:
+        row = conn.execute(
+            "SELECT 1 FROM jobs WHERE session_id = ? LIMIT 1",
+            (session_id,),
+        ).fetchone()
+    finally:
+        conn.close()
+    return row is not None
+
+
+def _has_young_file(root: Path, now: datetime, hours: int) -> bool:
+    """True when any file, or a symlink, is younger than the TTL. Directories do not count."""
+    try:
+        paths = list(root.rglob("*"))
+    except OSError:
+        logger.exception("Could not list %s.", root)
+        return True
+    for path in paths:
+        if path.is_symlink() or path.is_file():
+            if not _is_older_than(path, now, hours):
+                return True
+    return False
+
+
+def remove_empty_sessions(now=None, dry_run: bool = False) -> list[str]:
+    """Delete a session folder with no job row and no file younger than the TTL.
+
+    Empty subfolders do not count, and a directory's own time does not count.
+    A symlink session is left alone. A queued or running row that appears
+    before the folder is removed keeps it. The window after that check is
+    accepted.
+    """
+    moment = _as_utc(now)
+    hours = config.ORPHAN_UPLOAD_TTL_HOURS
+    removed: list[str] = []
+    root_dir = config.SESSIONS_DIR
+    if not root_dir.is_dir():
+        return removed
+    for child in list(root_dir.iterdir()):
+        if not sessions.is_hex_id(child.name) or child.is_symlink() or not child.is_dir():
+            continue
+        root = _session_root(child.name)
+        if root is None or not root.is_dir():
+            continue
+        if _session_has_row(child.name) or _has_young_file(root, moment, hours):
+            continue
+        if session_has_active_job(child.name):
+            continue
+        if dry_run:
+            removed.append(child.name)
+            continue
+        try:
+            shutil.rmtree(root)
+        except OSError:
+            logger.exception("Could not delete session %s.", child.name)
+            continue
+        removed.append(child.name)
+    return removed
+
+
 def run_cleanup(now=None, dry_run: bool = False) -> list[str]:
     """Delete expired jobs, then idle sessions. A failed step does not stop the next.
 
@@ -742,6 +804,10 @@ def run_cleanup(now=None, dry_run: bool = False) -> list[str]:
         sweep_orphan_uploads(now, dry_run=dry_run)
     except Exception:
         logger.exception("Could not delete unused uploads.")
+    try:
+        remove_empty_sessions(now, dry_run=dry_run)
+    except Exception:
+        logger.exception("Could not delete empty sessions.")
     if not dry_run:
         try:
             cleanup_expired_sessions(now if isinstance(now, datetime) else None)
