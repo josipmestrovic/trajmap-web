@@ -686,13 +686,92 @@ def _has_young_file(root: Path, now: datetime, hours: int) -> bool:
     return False
 
 
+def _expire_jobs_would_delete(job: dict, now: datetime) -> bool:
+    """True when expire_jobs would drop this row. A running job never qualifies."""
+    if not sessions.is_hex_id(job.get("id") or "") or not sessions.is_hex_id(job.get("session_id") or ""):
+        return False
+    return jobs.effective_status(job, now=now) == jobs.STATUS_EXPIRED
+
+
+def _session_jobs(session_id: str) -> list[dict]:
+    return [job for job in _load_jobs() if job.get("session_id") == session_id]
+
+
+def _dry_run_rows_keep_session(session_id: str, now: datetime) -> bool:
+    """A row this run would leave behind keeps the session.
+
+    An expired row does not, because expire_jobs deletes it first. A running
+    job past its expiry is not expired, so it still keeps the session.
+    """
+    for job in _session_jobs(session_id):
+        if not _expire_jobs_would_delete(job, now):
+            return True
+    return False
+
+
+def _dry_run_would_delete_file(
+    session_id: str,
+    relative: str,
+    path: Path,
+    now: datetime,
+    hours: int,
+    refs: set[tuple[str, str]],
+    expired_ids: set[str],
+    expired_uploads: set[str],
+) -> bool:
+    """True when this run would delete the file, so it does not keep the session."""
+    for job_id in expired_ids:
+        prefix = f"results/{job_id}/"
+        if relative == f"results/{job_id}" or relative.startswith(prefix):
+            return True
+    if not relative.startswith("uploads/"):
+        return False
+    if (session_id, relative) in refs:
+        return False
+    if relative in expired_uploads:
+        return True
+    return _is_older_than(path, now, hours)
+
+
+def _dry_run_young_file_would_stay(root: Path, session_id: str, now: datetime, hours: int) -> bool:
+    """True when a file this run would leave is younger than the TTL."""
+    refs = _upload_refs(now)
+    expired_ids = {
+        job["id"] for job in _session_jobs(session_id) if _expire_jobs_would_delete(job, now)
+    }
+    expired_uploads: set[str] = set()
+    for job in _session_jobs(session_id):
+        if job["id"] not in expired_ids:
+            continue
+        for relative in _input_paths(job):
+            if relative.startswith("uploads/"):
+                expired_uploads.add(relative)
+    try:
+        paths = list(root.rglob("*"))
+    except OSError:
+        logger.exception("Could not list %s.", root)
+        return True
+    for path in paths:
+        if not path.is_symlink() and not path.is_file():
+            continue
+        relative = path.relative_to(root).as_posix()
+        if _dry_run_would_delete_file(
+            session_id, relative, path, now, hours, refs, expired_ids, expired_uploads
+        ):
+            continue
+        if not _is_older_than(path, now, hours):
+            return True
+    return False
+
+
 def remove_empty_sessions(now=None, dry_run: bool = False) -> list[str]:
     """Delete a session folder with no job row and no file younger than the TTL.
 
     Empty subfolders do not count, and a directory's own time does not count.
     A symlink session is left alone. A queued or running row that appears
     before the folder is removed keeps it. The window after that check is
-    accepted.
+    accepted. dry_run lists a session whose only rows this run would delete,
+    when every file it would leave is older than the TTL. It deletes nothing.
     """
     moment = _as_utc(now)
     hours = config.ORPHAN_UPLOAD_TTL_HOURS
@@ -706,12 +785,16 @@ def remove_empty_sessions(now=None, dry_run: bool = False) -> list[str]:
         root = _session_root(child.name)
         if root is None or not root.is_dir():
             continue
+        if dry_run:
+            if _dry_run_rows_keep_session(child.name, moment):
+                continue
+            if _dry_run_young_file_would_stay(root, child.name, moment, hours):
+                continue
+            removed.append(child.name)
+            continue
         if _session_has_row(child.name) or _has_young_file(root, moment, hours):
             continue
         if _session_has_active_row(child.name):
-            continue
-        if dry_run:
-            removed.append(child.name)
             continue
         try:
             shutil.rmtree(root)

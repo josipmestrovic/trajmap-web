@@ -700,3 +700,62 @@ def test_an_old_symlink_named_by_a_live_job_is_kept(monkeypatch, tmp_path):
     assert target.is_file()
     assert not orphan_link.exists()
     assert orphan_target.is_file()
+
+
+def test_dry_run_lists_a_session_only_expired_jobs_would_empty(monkeypatch, tmp_path):
+    data = _ready(monkeypatch, tmp_path)
+    from app import db, jobs
+    from app.retention import run_cleanup
+
+    expired_session = "ab" * 16
+    folder = _session(data, expired_session)
+    expired_id = jobs.create_job(
+        expired_session, "matrix2map", {"csv_path": "uploads/a.csv"}, expires_at=_PAST
+    )
+    (folder / "uploads" / "a.csv").write_text("a\n", encoding="utf-8")
+    log = folder / "session.json"
+    log.write_text("{}\n", encoding="utf-8")
+    _stamp(log, _NOW - timedelta(hours=48))
+
+    running_session = "cd" * 16
+    running_folder = _session(data, running_session)
+    (running_folder / "uploads" / "a.csv").write_text("a\n", encoding="utf-8")
+    running_id = jobs.create_job(
+        running_session, "matrix2map", {"csv_path": "uploads/a.csv"}, expires_at=_FUTURE
+    )
+    assert jobs.claim_next_job(now=_NOW)["id"] == running_id
+    conn = db.get_connection()
+    try:
+        conn.execute(
+            "UPDATE jobs SET expires_at = ? WHERE id = ?",
+            (_PAST, running_id),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    young_session = "12" * 16
+    young_folder = _session(data, young_session)
+    jobs.create_job(
+        young_session, "matrix2map", {"csv_path": "uploads/old.csv"}, expires_at=_PAST
+    )
+    (young_folder / "uploads" / "old.csv").write_text("o\n", encoding="utf-8")
+    fresh = young_folder / "uploads" / "fresh.csv"
+    fresh.write_text("f\n", encoding="utf-8")
+    _stamp(fresh, _NOW)
+
+    report = run_cleanup(_NOW, dry_run=True)
+    assert expired_session in report["sessions"]
+    assert running_session not in report["sessions"]
+    assert young_session not in report["sessions"]
+    assert folder.is_dir()
+    assert jobs.get_job(expired_id) is not None
+    assert jobs.get_job(running_id)["status"] == "running"
+
+    deleted = run_cleanup(_NOW)
+    assert expired_id in deleted
+    assert running_id not in deleted
+    assert not folder.exists()
+    assert running_folder.is_dir()
+    assert fresh.is_file()
+    assert young_folder.is_dir()
