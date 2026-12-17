@@ -220,6 +220,12 @@ def test_creating_a_job_returns_its_token():
     _ready()
     client = create_app().test_client()
     client.get("/")
+    with client.session_transaction() as flask_session:
+        session_id = flask_session["sid"]
+    from app import sessions
+
+    uploads = sessions.session_dir(session_id) / "uploads"
+    (uploads / "matrix.csv").write_text("a,b\n1,2\n", encoding="utf-8")
     response = client.post("/api/jobs", json={
         "function": "matrix2map",
         "params": {"csv_path": "uploads/matrix.csv"},

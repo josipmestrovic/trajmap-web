@@ -11,7 +11,8 @@ the parent's matrix and expires with the parent. A miss on that parent is
 the same 404 as an unknown job. A second live child of the same function
 is 409. A client-supplied csv_from_job is 400. A parameter that fails a
 known rule is 422: the body has the first message as error and every
-message under fields. No job row is stored.
+message under fields. A path that leaves the session, or a file that is
+missing, a directory, or a symlink, is the same 422. No job row is stored.
 
 GET /api/results/<token>/<name> sends one file of a finished job. Every
 miss is the same JSON 404, including an expired job and the old files URL.
@@ -29,7 +30,7 @@ from flask import Blueprint, jsonify, request, send_from_directory
 
 from .. import config, jobs, sessions
 from ..limits import current_limits
-from ..validation import validate_params
+from ..validation import check_input_files, validate_params
 from ..result_view import build_result, output_file
 from ..core.dispatcher import FUNCTION_NAMES
 from ..core.sample_data import get_sample_csv_path
@@ -114,6 +115,9 @@ def create_job():
         errors = validate_params(function, params)
         if errors:
             return _invalid_params(errors)
+        errors = check_input_files(function, params, session_id)
+        if errors:
+            return _invalid_params(errors)
         job_id = jobs.create_job(session_id, function, params)
         token = jobs.get_job(job_id)["token"]
         return jsonify({"job_id": job_id, "status": "queued", "token": token})
@@ -126,6 +130,11 @@ def create_job():
     if not _usable_parent(parent):
         return _job_not_found()
     errors = validate_params(function, params, matrix_from_parent=True)
+    if errors:
+        return _invalid_params(errors)
+    errors = check_input_files(
+        function, params, session_id, matrix_from_parent=True,
+    )
     if errors:
         return _invalid_params(errors)
     child_params = dict(params)

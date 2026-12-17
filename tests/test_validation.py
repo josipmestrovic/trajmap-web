@@ -166,6 +166,90 @@ def test_submit_rejects_a_bad_limit_without_storing_a_job():
     assert count() == before
 
 
+def _session_client():
+    from app import create_app, sessions
+
+    client = create_app().test_client()
+    client.get("/")
+    with client.session_transaction() as flask_session:
+        session_id = flask_session["sid"]
+    return client, session_id, sessions.session_dir(session_id)
+
+
+def test_a_missing_matrix_and_an_outside_path_are_rejected():
+    client, _session_id, _root = _session_client()
+    missing = client.post("/api/jobs", json={
+        "function": "matrix2map",
+        "params": {"csv_path": "uploads/missing.csv"},
+    })
+    assert missing.status_code == 422
+    assert missing.get_json()["error"] == "The CSV file was not found."
+    outside = client.post("/api/jobs", json={
+        "function": "matrix2map",
+        "params": {"csv_path": "../outside.csv"},
+    })
+    assert outside.status_code == 422
+    assert outside.get_json()["fields"]["csv_path"] == "Path is outside the session directory."
+
+
+def test_a_directory_is_not_a_matrix_file():
+    client, _session_id, root = _session_client()
+    (root / "uploads" / "matrix.csv").mkdir()
+    response = client.post("/api/jobs", json={
+        "function": "matrix2map",
+        "params": {"csv_path": "uploads/matrix.csv"},
+    })
+    assert response.status_code == 422
+    assert response.get_json()["error"] == "The CSV file was not found."
+
+
+def test_a_result_file_inside_the_session_is_accepted():
+    client, _session_id, root = _session_client()
+    folder = root / "results" / ("ab" * 16)
+    folder.mkdir()
+    (folder / "matrix.csv").write_text("a,b\n1,2\n", encoding="utf-8")
+    response = client.post("/api/jobs", json={
+        "function": "matrix2map",
+        "params": {"csv_path": "results/" + "ab" * 16 + "/matrix.csv"},
+    })
+    assert response.status_code == 200
+
+
+def test_a_symlink_is_not_accepted_as_a_matrix():
+    client, _session_id, root = _session_client()
+    real = root / "uploads" / "real.csv"
+    real.write_text("a,b\n1,2\n", encoding="utf-8")
+    link = root / "uploads" / "link.csv"
+    try:
+        link.symlink_to(real)
+    except OSError:
+        pytest.skip("this account cannot create a symlink")
+    response = client.post("/api/jobs", json={
+        "function": "matrix2map",
+        "params": {"csv_path": "uploads/link.csv"},
+    })
+    assert response.status_code == 422
+    assert response.get_json()["error"] == "The CSV file was not found."
+
+
+def test_a_missing_trajectory_uses_the_preprocess_message():
+    client, _session_id, root = _session_client()
+    (root / "uploads" / "topology.pdb").write_bytes(b"ATOM\n")
+    response = client.post("/api/jobs", json={
+        "function": "preprocess",
+        "params": {
+            "topology_path": "uploads/topology.pdb",
+            "trajectory_path": "uploads/missing.pdb",
+            "stride": 1,
+            "molecule": "protein",
+        },
+    })
+    assert response.status_code == 422
+    assert response.get_json()["fields"]["trajectory_path"] == (
+        "Could not read the trajectory or topology file."
+    )
+
+
 def test_a_non_string_path_names_the_field():
     errors = validate_params("matrix2map", {"csv_path": 12})
     assert errors == {"csv_path": "csv_path must be a file path."}

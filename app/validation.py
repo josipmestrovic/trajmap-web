@@ -8,13 +8,15 @@ y_max, y_step, x_tick, y_tick, dpi, comparable_confirmed.
 The dispatcher keeps the old private names as aliases and calls them from the
 same places. validate_params collects the same messages without running a job.
 A later rule runs only after the values it depends on have passed.
+check_input_files then requires each named file to be a regular file inside
+the session.
 """
 
 from __future__ import annotations
 
 import math
 
-from . import config
+from . import config, sessions
 from .core.errors import TrajMapError
 
 
@@ -322,4 +324,69 @@ def validate_params(
     elif function == "matrix_subtract":
         _path(errors, params, "csv_path_a")
         _path(errors, params, "csv_path_b")
+    return errors
+
+
+_OUTSIDE = "Path is outside the session directory."
+_CSV_MISSING = "The CSV file was not found."
+_PREPROCESS_MISSING = "Could not read the trajectory or topology file."
+
+
+def _existing_file(session_id: str, relative: str, missing: str) -> str | None:
+    """None when the path is a regular file inside the session."""
+    try:
+        resolved = sessions.resolve_within_session(session_id, relative)
+    except ValueError as exc:
+        if str(exc) == _OUTSIDE:
+            return _OUTSIDE
+        return missing
+    named = sessions.session_dir(session_id) / relative
+    if named.is_symlink() or resolved.is_symlink() or not resolved.is_file():
+        return missing
+    return None
+
+
+def _keep_file(
+    errors: dict[str, str],
+    key: str,
+    session_id: str,
+    relative: str,
+    missing: str,
+) -> None:
+    if key in errors:
+        return
+    message = _existing_file(session_id, relative, missing)
+    if message:
+        errors[key] = message
+
+
+def check_input_files(
+    function: str,
+    params: dict,
+    session_id: str,
+    *,
+    matrix_from_parent: bool = False,
+) -> dict[str, str]:
+    """File messages for params that already passed validate_params.
+
+    A path outside the session names that fact. A missing file, a directory,
+    or a symlink uses the same message the core uses when it cannot open the
+    file. csv_paths keeps the first failure on that one field. A child that
+    reads the parent matrix has no path to check.
+    """
+    errors: dict[str, str] = {}
+    if function == "preprocess":
+        for key in ("topology_path", "trajectory_path"):
+            _keep_file(errors, key, session_id, params[key], _PREPROCESS_MISSING)
+    elif function == "validate_csv":
+        _keep_file(errors, "csv_path", session_id, params["csv_path"], _CSV_MISSING)
+    elif function in {"matrix2map", "shift"}:
+        if not matrix_from_parent:
+            _keep_file(errors, "csv_path", session_id, params["csv_path"], _CSV_MISSING)
+    elif function == "matrix_average":
+        for relative in params["csv_paths"]:
+            _keep_file(errors, "csv_paths", session_id, relative, _CSV_MISSING)
+    elif function == "matrix_subtract":
+        for key in ("csv_path_a", "csv_path_b"):
+            _keep_file(errors, key, session_id, params[key], _CSV_MISSING)
     return errors
