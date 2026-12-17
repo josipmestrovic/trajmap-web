@@ -94,6 +94,8 @@
     <div id="average-extra"></div>
     <button class="button" type="button" id="average-add">Add matrix</button>
     <span id="average-limit" hidden>You can average at most 8 matrices.</span>
+    <label><input type="checkbox" id="average-comparable" data-field="comparable_confirmed"> Confirm that the matrices are comparable.</label>
+    <p class="field-error error" data-error-for="comparable_confirmed" hidden></p>
     <button class="button" id="average-run">Average</button>
     <p id="average-status"></p>
 </section>
@@ -107,6 +109,8 @@
     <p class="field-error error" data-error-for="csv_path_b" hidden></p>
     <p>Positive values mean the residue moved more in A than in B.</p>
     <p>To compare groups of runs, average each group first, then take the difference of the averages.</p>
+    <label><input type="checkbox" id="difference-comparable" data-field="comparable_confirmed"> Confirm that the matrices are comparable.</label>
+    <p class="field-error error" data-error-for="comparable_confirmed" hidden></p>
     <button class="button" id="subtract-run">Difference (A − B)</button>
     <p id="difference-status"></p>
 </section>

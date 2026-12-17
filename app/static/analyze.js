@@ -6,7 +6,8 @@
 // file pickers, and sends that token instead of a matrix path. When that
 // result stores a residue count and a frame count, the shift form uses them. The browser
 // polls /api/jobs/<token> while it waits and opens /result/<token>. Average
-// is its own section and can take up to eight matrices. Difference is a
+// is its own section. Its cap comes from GET /api/limits and falls back to
+// eight. Difference is a
 // later section and always uses exactly two, A minus B. While a job runs,
 // the status line shows the elapsed time. Any status other than finished
 // shows error_message, or a fallback that names the status.
@@ -399,7 +400,11 @@ document.getElementById("average-run").addEventListener("click", () => {
             for (const file of averageEntries()) {
                 paths.push(await chosenMatrixPath(file));
             }
-            const job = await createJob("matrix_average", { csv_paths: paths });
+            const params = { csv_paths: paths };
+            if (document.getElementById("average-comparable").checked) {
+                params.comparable_confirmed = true;
+            }
+            const job = await createJob("matrix_average", params);
             status.textContent = "Running...";
             const result = await pollJob(job.token, status);
             if (result.status !== "finished") { status.textContent = failureMessage(result); return; }
@@ -422,10 +427,14 @@ document.getElementById("subtract-run").addEventListener("click", () => {
         clearSectionErrors(section);
         try {
             status.textContent = "Reading matrices...";
-            const job = await createJob("matrix_subtract", {
+            const params = {
                 csv_path_a: await chosenMatrixPath(document.getElementById("diff-a-file")),
                 csv_path_b: await chosenMatrixPath(document.getElementById("diff-b-file")),
-            });
+            };
+            if (document.getElementById("difference-comparable").checked) {
+                params.comparable_confirmed = true;
+            }
+            const job = await createJob("matrix_subtract", params);
             status.textContent = "Running...";
             const result = await pollJob(job.token, status);
             if (result.status !== "finished") { status.textContent = failureMessage(result); return; }
