@@ -1,13 +1,20 @@
-"""Shared number checks for map axes and the shift graph.
+"""Shared checks for a job request.
+
+Fields: topology_path, trajectory_path, stride, molecule, csv_path, csv_paths,
+csv_path_a, csv_path_b, res1, res2, time1, time2, roll_avg, color, vmin, vmax,
+cmap, aspect, x_major, x_minor, y_major, y_minor, x_min, x_max, x_step, y_min,
+y_max, y_step, x_tick, y_tick, dpi, comparable_confirmed.
 
 The dispatcher keeps the old private names as aliases and calls them from the
-same places. Job submission uses validate_params, added in a later commit.
+same places. validate_params collects the same messages without running a job.
+A later rule runs only after the values it depends on have passed.
 """
 
 from __future__ import annotations
 
 import math
 
+from . import config
 from .core.errors import TrajMapError
 
 
@@ -97,3 +104,222 @@ def map_color_limits(params: dict, cmap: int) -> tuple[float, float]:
     vmin = finite_number(params["vmin"], "vmin") if has_min else 0.0
     vmax = finite_number(params["vmax"], "vmax") if has_max else 7.0
     return vmin, vmax
+
+
+def _keep(errors: dict[str, str], key: str, message: str) -> None:
+    if key not in errors:
+        errors[key] = message
+
+
+def _whole(errors: dict[str, str], key: str, value):
+    try:
+        return whole_number(value, key)
+    except TrajMapError as exc:
+        _keep(errors, key, str(exc))
+        return None
+
+
+def _finite(errors: dict[str, str], key: str, value):
+    try:
+        return finite_number(value, key)
+    except TrajMapError as exc:
+        _keep(errors, key, str(exc))
+        return None
+
+
+def _path(errors: dict[str, str], params: dict, key: str) -> bool:
+    if key not in params:
+        _keep(errors, key, f"{key} is required.")
+        return False
+    if not isinstance(params[key], str):
+        _keep(errors, key, f"{key} must be a file path.")
+        return False
+    return True
+
+
+def _path_list(errors: dict[str, str], params: dict, key: str) -> bool:
+    value = params.get(key)
+    if key not in params or not isinstance(value, list) or not value:
+        _keep(errors, key, f"{key} is required.")
+        return False
+    if any(not isinstance(item, str) for item in value):
+        _keep(errors, key, f"{key} must be a file path.")
+        return False
+    return True
+
+
+def _preprocess(params: dict, errors: dict[str, str]) -> None:
+    if "topology_path" not in params or "trajectory_path" not in params:
+        message = "topology_path and trajectory_path are required."
+        _keep(errors, "topology_path", message)
+        _keep(errors, "trajectory_path", message)
+    else:
+        for key in ("topology_path", "trajectory_path"):
+            if not isinstance(params[key], str):
+                _keep(errors, key, f"{key} must be a file path.")
+    if "stride" in params:
+        try:
+            stride = int(params["stride"])
+        except (TypeError, ValueError):
+            _keep(errors, "stride", "Stride must be a whole number.")
+        else:
+            if stride < 1:
+                _keep(
+                    errors,
+                    "stride",
+                    "stride must be an integer greater than or equal to 1.",
+                )
+    molecule = params.get("molecule")
+    if not isinstance(molecule, str) or molecule.lower() not in {"protein", "dna"}:
+        _keep(errors, "molecule", "molecule must be protein or DNA.")
+
+
+def _explicit_ticks(params: dict, errors: dict[str, str]) -> None:
+    for key in ("x_major", "x_minor", "y_major", "y_minor"):
+        if key not in params:
+            continue
+        step = _whole(errors, key, params[key])
+        if step is not None and step <= 0:
+            _keep(errors, key, f"{key} must be greater than 0.")
+
+
+def _color_limits(params: dict, errors: dict[str, str], cmap: int | None) -> None:
+    vmin = _finite(errors, "vmin", params["vmin"]) if "vmin" in params else None
+    vmax = _finite(errors, "vmax", params["vmax"]) if "vmax" in params else None
+    if "vmin" in errors or "vmax" in errors or cmap is None:
+        return
+    seismic = cmap in (1, 3)
+    if seismic and ("vmin" in params) != ("vmax" in params):
+        return
+    if "vmin" not in params and "vmax" not in params:
+        return
+    if vmin is None:
+        vmin = 0.0
+    if vmax is None:
+        vmax = 7.0
+    if seismic:
+        if not (vmax > 0 and math.isclose(vmin, -vmax, rel_tol=0, abs_tol=1e-9)):
+            _keep(errors, "vmin", "vmin and vmax must be symmetric around zero for a seismic map.")
+    elif vmin >= vmax:
+        _keep(errors, "vmin", "vmin must be less than vmax.")
+
+
+def _map(params: dict, errors: dict[str, str], *, dims, matrix_from_parent: bool) -> None:
+    if not matrix_from_parent:
+        _path(errors, params, "csv_path")
+    if "cmap" in params:
+        cmap = _whole(errors, "cmap", params["cmap"])
+    else:
+        cmap = 0
+    if cmap is not None and cmap not in config.ALLOWED_CMAP_CODES:
+        _keep(errors, "cmap", "cmap must be a whole number from 0 to 4.")
+    _color_limits(params, errors, cmap)
+    if "aspect" in params:
+        aspect = _whole(errors, "aspect", params["aspect"])
+    else:
+        aspect = 0
+    if aspect is not None and aspect not in (0, 1):
+        _keep(errors, "aspect", "aspect must be 0 (auto) or 1 (square pixels).")
+    _explicit_ticks(params, errors)
+    if dims is not None:
+        _tick_density(params, errors, dims)
+
+
+def _shift_numbers(params: dict, errors: dict[str, str]):
+    values = {}
+    for key in ("res1", "res2", "time1", "time2"):
+        values[key] = _whole(errors, key, params.get(key))
+    return values
+
+
+def _shift_graph(params: dict, errors: dict[str, str], times: dict) -> None:
+    if "roll_avg" in params:
+        roll = _whole(errors, "roll_avg", params["roll_avg"])
+    else:
+        roll = 0
+    time1 = times.get("time1")
+    time2 = times.get("time2")
+    if (
+        roll is not None
+        and time1 is not None
+        and time2 is not None
+        and "time1" not in errors
+        and "time2" not in errors
+        and time1 <= time2
+    ):
+        points = time2 - time1 + 1
+        single = points == 1
+        if roll < 0 or (not single and roll >= points):
+            _keep(
+                errors,
+                "roll_avg",
+                "roll_avg 0 means off. The window must be from 1 to "
+                f"{points - 1} (points: {points}).",
+            )
+    color = params.get("color", "black")
+    if color not in config.ALLOWED_GRAPH_COLORS:
+        allowed = sorted(config.ALLOWED_GRAPH_COLORS)
+        _keep(errors, "color", f"Color '{color}' is not allowed. Allowed: {allowed}")
+    if "y_step" in params:
+        y_step = _finite(errors, "y_step", params["y_step"])
+    else:
+        y_step = 1.0
+    if "x_step" in params:
+        x_step = _whole(errors, "x_step", params["x_step"])
+    else:
+        x_step = 20
+    if y_step is not None and x_step is not None and (y_step <= 0 or x_step <= 0):
+        key = "y_step" if y_step <= 0 else "x_step"
+        _keep(errors, key, "y_step and x_step must be positive.")
+    x_min = _finite(errors, "x_min", params["x_min"]) if "x_min" in params else None
+    x_max = _finite(errors, "x_max", params["x_max"]) if "x_max" in params else None
+    if x_min is not None and x_max is not None and x_min >= x_max:
+        _keep(errors, "x_min", "x_min must be less than x_max.")
+    y_min = _finite(errors, "y_min", params["y_min"]) if "y_min" in params else 0.0
+    y_max = _finite(errors, "y_max", params["y_max"]) if "y_max" in params else None
+    if y_min is not None and y_max is not None and y_min >= y_max:
+        _keep(errors, "y_min", "y_min must be less than y_max.")
+    if "x_tick" in params:
+        _finite(errors, "x_tick", params["x_tick"])
+    if "y_tick" in params:
+        _finite(errors, "y_tick", params["y_tick"])
+    if "dpi" in params:
+        _whole(errors, "dpi", params["dpi"])
+
+
+def _shift(params: dict, errors: dict[str, str], *, matrix_from_parent: bool) -> None:
+    if not matrix_from_parent:
+        _path(errors, params, "csv_path")
+    times = _shift_numbers(params, errors)
+    _shift_graph(params, errors, times)
+
+
+def _tick_density(params: dict, errors: dict[str, str], dims) -> None:
+    """Filled in when the tick cap is added. dims is (residues, frames)."""
+    del params, errors, dims
+
+
+def validate_params(
+    function: str,
+    params: dict,
+    *,
+    dims=None,
+    matrix_from_parent: bool = False,
+) -> dict[str, str]:
+    """Field messages for one job. Empty means the request passed these rules."""
+    errors: dict[str, str] = {}
+    if function == "preprocess":
+        _preprocess(params, errors)
+    elif function == "validate_csv":
+        _path(errors, params, "csv_path")
+    elif function == "matrix2map":
+        _map(params, errors, dims=dims, matrix_from_parent=matrix_from_parent)
+    elif function == "shift":
+        _shift(params, errors, matrix_from_parent=matrix_from_parent)
+    elif function == "matrix_average":
+        if _path_list(errors, params, "csv_paths") and len(params["csv_paths"]) < 2:
+            _keep(errors, "csv_paths", "At least 2 matrices are required for an average.")
+    elif function == "matrix_subtract":
+        _path(errors, params, "csv_path_a")
+        _path(errors, params, "csv_path_b")
+    return errors

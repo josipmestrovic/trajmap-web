@@ -1,0 +1,139 @@
+"""Messages from validate_params match the worker and the core."""
+
+import pandas as pd
+import pytest
+
+from app.core.errors import TrajMapError
+from app.validation import validate_params
+
+
+def _message(call):
+    with pytest.raises(TrajMapError) as caught:
+        call()
+    return str(caught.value)
+
+
+def test_aliases_stay_on_the_dispatcher():
+    from app.core.dispatcher import (
+        _NICE_STEPS,
+        _axis_ticks,
+        _finite_number,
+        _major_step,
+        _map_color_limits,
+        _minor_step,
+        _whole_number,
+    )
+
+    assert _whole_number("4.0", "dpi") == 4
+    assert _finite_number("1.5", "x_tick") == 1.5
+    assert _major_step(10) in _NICE_STEPS
+    assert _minor_step(10) == 5
+    assert _axis_ticks({}, "x_major", "x_minor", 10)[0] > 0
+    assert _map_color_limits({}, 1) == (-7.0, 7.0)
+
+
+def test_stride_and_molecule_match_preprocess():
+    from app.core.core_adapter import preprocess
+
+    def core_stride():
+        preprocess("a", "b", 0, "protein", "c", "d")
+
+    def core_molecule():
+        preprocess("a", "b", 1, "rna", "c", "d")
+
+    stride = validate_params("preprocess", {
+        "topology_path": "uploads/a.pdb",
+        "trajectory_path": "uploads/a.pdb",
+        "stride": 0,
+        "molecule": "protein",
+    })
+    molecule = validate_params("preprocess", {
+        "topology_path": "uploads/a.pdb",
+        "trajectory_path": "uploads/a.pdb",
+        "stride": 1,
+        "molecule": "rna",
+    })
+    assert stride["stride"] == _message(core_stride)
+    assert molecule["molecule"] == _message(core_molecule)
+    assert validate_params("preprocess", {"stride": "no"})["stride"] == (
+        "Stride must be a whole number."
+    )
+    missing = validate_params("preprocess", {})
+    assert missing["topology_path"] == "topology_path and trajectory_path are required."
+
+
+def test_map_messages_match_render_map(tmp_path):
+    from app.core.core_adapter import render_map
+
+    matrix = pd.DataFrame([[1.0, 2.0], [3.0, 4.0]])
+    base = dict(
+        x_major=1, x_minor=1, y_major=1, y_minor=1,
+        vmin=0.0, vmax=1.0, cmap=0, aspect=0,
+    )
+
+    def core(**overrides):
+        values = dict(base)
+        values.update(overrides)
+        render_map(matrix, str(tmp_path / "map.png"), "", **values)
+
+    params = validate_params("matrix2map", {"csv_path": "uploads/a.csv", "cmap": 5, "vmin": 0, "vmax": 1})
+    assert params["cmap"] == _message(lambda: core(cmap=5))
+    params = validate_params("matrix2map", {"csv_path": "uploads/a.csv", "cmap": 1, "vmin": 0, "vmax": 1})
+    assert params["vmin"] == _message(lambda: core(cmap=1, vmin=0, vmax=1))
+    params = validate_params("matrix2map", {"csv_path": "uploads/a.csv", "vmin": 5, "vmax": 1})
+    assert params["vmin"] == _message(lambda: core(vmin=5, vmax=1))
+    assert params["vmin"] == "vmin must be less than vmax."
+    params = validate_params("matrix2map", {"csv_path": "uploads/a.csv", "aspect": 2})
+    assert params["aspect"] == _message(lambda: core(aspect=2))
+    params = validate_params("matrix2map", {"csv_path": "uploads/a.csv", "x_major": 0})
+    assert params["x_major"] == _message(lambda: core(x_major=0))
+    params = validate_params("matrix2map", {"csv_path": "uploads/a.csv", "vmin": "no"})
+    assert params["vmin"] == "vmin must be a finite number."
+    assert "vmax" not in params
+
+
+def test_shift_messages_match_the_core(tmp_path):
+    from app.core.trajmap_core import shift2graph
+
+    series = pd.DataFrame({"frame": [2, 3, 4], "shift": [1.0, 1.0, 1.0]})
+
+    def draw(**extra):
+        shift2graph(series, str(tmp_path / "graph.png"), "Shift", "region", **extra)
+
+    params = {
+        "csv_path": "uploads/a.csv",
+        "res1": 1,
+        "res2": 1,
+        "time1": 2,
+        "time2": 4,
+    }
+    color = validate_params("shift", {**params, "color": "nope"})
+    assert color["color"] == _message(lambda: draw(color="nope"))
+    assert not color["color"].endswith(".")
+    window = validate_params("shift", {**params, "roll_avg": 3})
+    assert window["roll_avg"] == _message(lambda: draw(roll_avg=3))
+    step = validate_params("shift", {**params, "y_step": 0})
+    assert step["y_step"] == _message(lambda: draw(y_step=0))
+    assert validate_params("shift", {**params, "x_tick": "no"})["x_tick"] == (
+        "x_tick must be a finite number."
+    )
+    assert validate_params("shift", {**params, "y_tick": "no"})["y_tick"] == (
+        "y_tick must be a finite number."
+    )
+    assert validate_params("shift", {**params, "dpi": 1.5})["dpi"] == (
+        "dpi must be a whole number."
+    )
+    one = validate_params("shift", {**params, "time2": 2, "roll_avg": 5})
+    assert "roll_avg" not in one
+
+
+def test_one_average_matrix_matches_the_core_message():
+    from app.core.core_adapter import average
+
+    errors = validate_params("matrix_average", {"csv_paths": ["uploads/a.csv"]})
+    assert errors["csv_paths"] == _message(lambda: average([pd.DataFrame([[1]])]))
+
+
+def test_a_non_string_path_names_the_field():
+    errors = validate_params("matrix2map", {"csv_path": 12})
+    assert errors == {"csv_path": "csv_path must be a file path."}
