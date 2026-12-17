@@ -102,8 +102,8 @@ def delete_orphan_job_rows() -> None:
 # The upload route, the sample button, and analyze.js store session-relative
 # paths with forward slashes, such as uploads/<file> and results/<job id>/<file>.
 # A job request can still send backslashes, an absolute path, or `..`.
-# Only the keys that function's dispatcher handler reads are file paths.
-# matrix2shift and shift2graph stay so a stored row still protects its upload.
+# Keys the dispatcher reads. matrix2shift and shift2graph stay so a stored
+# row still protects its upload.
 _PATHS_BY_FUNCTION = {
     "preprocess": ("topology_path", "trajectory_path"),
     "validate_csv": ("csv_path",),

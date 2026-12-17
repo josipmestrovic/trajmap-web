@@ -5,12 +5,10 @@ from app.limits import analysis_names, current_limits
 
 EXPECTED_ANALYSES = [
     "matrix2map",
-    "matrix2shift",
     "matrix_average",
     "matrix_subtract",
     "preprocess",
     "shift",
-    "shift2graph",
 ]
 
 

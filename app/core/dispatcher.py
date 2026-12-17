@@ -3,10 +3,9 @@ resolves every path inside the session directory. Preprocessing calls Matej
 Kožić's traj2pdb2csv, and the trajectory map calls his matrix2map. Average
 and difference go through the adapter into matrix_average and matrix_diff.
 The shift job calls trajmap_core.matrix2shift and trajmap_core.shift2graph.
-It writes shift.csv and draws graph.png from that same series. The older
-matrix2shift and shift2graph job names still run. The x-axis follows the
-frames unless the caller sets the limits. The y-axis fits the data unless
-y_max is set."""
+It writes shift.csv and draws graph.png from that same series. The x-axis
+follows the frames unless the caller sets the limits. The y-axis fits the
+data unless y_max is set."""
 
 from __future__ import annotations
 
@@ -24,8 +23,6 @@ FUNCTION_NAMES = {
     "preprocess",
     "validate_csv",
     "matrix2map",
-    "matrix2shift",
-    "shift2graph",
     "shift",
     "matrix_average",
     "matrix_subtract",
@@ -328,22 +325,6 @@ def _draw_shift_graph(
     )
 
 
-def _handle_matrix2shift(params: dict, session_id: str, job_id: str) -> dict:
-    shift_data = _adjusted_shift(params, session_id)
-    _write_shift_csv(shift_data, session_id, job_id)
-    return {"outputs": ["shift.csv"], "metadata": {"n_points": len(shift_data)}}
-
-
-def _handle_shift2graph(params: dict, session_id: str, job_id: str) -> dict:
-    shift_csv_path = _session_path(session_id, params, "shift_csv_path")
-    try:
-        shift_data = pd.read_csv(shift_csv_path)
-    except FileNotFoundError as exc:
-        raise TrajMapError("The shift CSV was not found.") from exc
-    meta = _draw_shift_graph(shift_data, params, session_id, job_id)
-    return {"outputs": ["graph.png"], "metadata": meta}
-
-
 def _handle_shift(params: dict, session_id: str, job_id: str) -> dict:
     shift_data = _adjusted_shift(params, session_id)
     _write_shift_csv(shift_data, session_id, job_id)
@@ -378,8 +359,6 @@ _HANDLERS: dict[str, Callable[[dict, str, str], dict]] = {
     "preprocess": _handle_preprocess,
     "validate_csv": _handle_validate_csv,
     "matrix2map": _handle_matrix2map,
-    "matrix2shift": _handle_matrix2shift,
-    "shift2graph": _handle_shift2graph,
     "shift": _handle_shift,
     "matrix_average": _handle_matrix_average,
     "matrix_subtract": _handle_matrix_subtract,
