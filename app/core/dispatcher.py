@@ -27,6 +27,7 @@ from ..validation import (
     major_step as _major_step,
     map_color_limits as _map_color_limits,
     minor_step as _minor_step,
+    too_many_ticks,
     whole_number as _whole_number,
 )
 
@@ -190,6 +191,9 @@ def _handle_matrix2map(params: dict, session_id: str, job_id: str) -> dict:
     n_residues, n_frames = matrix.shape
     x_major, x_minor = _axis_ticks(params, "x_major", "x_minor", n_frames)
     y_major, y_minor = _axis_ticks(params, "y_major", "y_minor", n_residues)
+    # Only steps the client sent. Automatic ticks stay as axis_ticks chose them.
+    # A non-positive step is still reported by render_map.
+    _reject_dense_map_ticks(params, n_residues, n_frames)
     meta = render_map(
         matrix,
         output_path,
@@ -204,6 +208,23 @@ def _handle_matrix2map(params: dict, session_id: str, job_id: str) -> dict:
         aspect=_whole_number(params.get("aspect", 0), "aspect"),
     )
     return {"outputs": ["map.png"], "metadata": meta}
+
+
+def _reject_dense_map_ticks(params: dict, n_residues: int, n_frames: int) -> None:
+    """Fail a map job whose explicit tick step would draw too many marks."""
+    spans = {
+        "x_major": n_frames,
+        "x_minor": n_frames,
+        "y_major": n_residues,
+        "y_minor": n_residues,
+    }
+    for key, span in spans.items():
+        if key not in params:
+            continue
+        step = _whole_number(params[key], key)
+        message = too_many_ticks(span, step)
+        if message:
+            raise TrajMapError(message)
 
 
 def _shift_range_error(n_residues: int, n_frames: int) -> TrajMapError:

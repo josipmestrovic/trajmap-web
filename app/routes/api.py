@@ -52,6 +52,7 @@ def limits():
     """Numbers for the limits panel. File limits are not enforced yet.
 
     The average cap is enforced when a job is submitted and in the worker.
+    TRAJMAP_MAX_TICKS is not in this response.
     """
     return jsonify(current_limits())
 

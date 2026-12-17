@@ -93,6 +93,10 @@ MAX_FILES_PER_JOB = env_int("TRAJMAP_MAX_FILES_PER_JOB", 20, minimum=1)
 # fails a job already queued with more matrices. The analyze page still
 # caps the average at eight until it reads this value.
 MAX_AVERAGE_MATRICES = env_int("TRAJMAP_MAX_AVERAGE_MATRICES", 8, minimum=2)
+# Placeholder until the client gives a value. Not shown by GET /api/limits.
+# An explicit map tick step that would draw more marks than this is rejected.
+# Automatic ticks are chosen inside the default. The shift graph is not capped.
+MAX_TICKS = env_int("TRAJMAP_MAX_TICKS", 100, minimum=1)
 ALLOWED_UPLOAD_EXTENSIONS = {"pdb", "gro", "xtc", "nc", "csv"}
 
 SESSION_RETENTION_DAYS = env_int("TRAJMAP_RETENTION_DAYS", 7, minimum=1)  # days a submitted job's files are kept

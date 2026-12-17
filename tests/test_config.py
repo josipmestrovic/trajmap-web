@@ -116,6 +116,7 @@ def test_placeholder_limits_keep_their_defaults(monkeypatch):
         "TRAJMAP_MAX_JOB_INPUT_MIB",
         "TRAJMAP_MAX_FILES_PER_JOB",
         "TRAJMAP_MAX_AVERAGE_MATRICES",
+        "TRAJMAP_MAX_TICKS",
     ):
         monkeypatch.delenv(name, raising=False)
     importlib.reload(config)
@@ -123,6 +124,7 @@ def test_placeholder_limits_keep_their_defaults(monkeypatch):
     assert config.MAX_JOB_INPUT_MIB == 4096
     assert config.MAX_FILES_PER_JOB == 20
     assert config.MAX_AVERAGE_MATRICES == 8
+    assert config.MAX_TICKS == 100
     assert config.MAX_CONTENT_LENGTH == 5 * 1024 * 1024 * 1024
 
 

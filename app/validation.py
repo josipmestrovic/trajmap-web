@@ -296,9 +296,43 @@ def _shift(params: dict, errors: dict[str, str], *, matrix_from_parent: bool) ->
     _shift_graph(params, errors, times)
 
 
+def too_many_ticks(span: int, step: int) -> str | None:
+    """Message when an explicit step would draw more marks than the setting.
+
+    The count is span // step + 1, the same count a locator draws. A step of
+    0 or below is left to the existing positive-step check. The limit is read
+    on each call.
+    """
+    limit = config.MAX_TICKS
+    if step > 0 and (int(span) // step) + 1 > limit:
+        return f"Too many tick marks (max {limit}). Use a larger step."
+    return None
+
+
 def _tick_density(params: dict, errors: dict[str, str], dims) -> None:
-    """Filled in when the tick cap is added. dims is (residues, frames)."""
-    del params, errors, dims
+    """Reject explicit map steps that are denser than MAX_TICKS.
+
+    dims is (residues, frames). Automatic steps are not checked: the client
+    did not send them. A step that already failed a type or sign check is
+    left with that message.
+    """
+    residues, frames = dims
+    spans = {
+        "x_major": frames,
+        "x_minor": frames,
+        "y_major": residues,
+        "y_minor": residues,
+    }
+    for key, span in spans.items():
+        if key not in params or key in errors:
+            continue
+        try:
+            step = whole_number(params[key], key)
+        except TrajMapError:
+            continue
+        message = too_many_ticks(span, step)
+        if message:
+            _keep(errors, key, message)
 
 
 def validate_params(

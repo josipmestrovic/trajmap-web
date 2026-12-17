@@ -295,6 +295,84 @@ def test_a_missing_trajectory_uses_the_preprocess_message():
     )
 
 
+def test_automatic_ticks_for_every_span_stay_within_the_default():
+    from app import config
+    from app.validation import major_step, minor_step
+
+    assert config.MAX_TICKS == 100
+    assert major_step(100) == 25
+    assert minor_step(25) == 5
+    assert 100 // 5 + 1 == 21
+    assert major_step(29) == 5
+    assert minor_step(5) == 1
+    assert 29 // 1 + 1 == 30
+    for span in range(1, 10001):
+        major = major_step(span)
+        minor = minor_step(major)
+        assert span // major + 1 <= config.MAX_TICKS
+        assert span // minor + 1 <= config.MAX_TICKS
+
+
+def test_an_explicit_map_step_over_the_cap_names_the_axis(monkeypatch):
+    from app import config
+
+    monkeypatch.setattr(config, "MAX_TICKS", 100)
+    wide = validate_params(
+        "matrix2map",
+        {"csv_path": "uploads/a.csv", "x_minor": 1},
+        dims=(2, 150),
+    )
+    tall = validate_params(
+        "matrix2map",
+        {"csv_path": "uploads/a.csv", "y_major": 1},
+        dims=(150, 2),
+    )
+    assert wide["x_minor"] == "Too many tick marks (max 100). Use a larger step."
+    assert tall["y_major"] == wide["x_minor"]
+    assert "x_major" not in wide
+    unknown = validate_params(
+        "matrix2map",
+        {"csv_path": "uploads/a.csv", "x_minor": 1},
+    )
+    assert "x_minor" not in unknown
+    zero = validate_params(
+        "matrix2map",
+        {"csv_path": "uploads/a.csv", "x_major": 0},
+        dims=(2, 150),
+    )
+    assert zero["x_major"] == "x_major must be greater than 0."
+    shift = validate_params("shift", {
+        "csv_path": "uploads/a.csv",
+        "res1": 1,
+        "res2": 1,
+        "time1": 2,
+        "time2": 500,
+        "x_step": 1,
+    })
+    assert "x_step" not in shift
+
+
+def test_the_worker_rejects_a_dense_explicit_map_step(monkeypatch):
+    from app import config
+    from app.core import dispatcher
+
+    monkeypatch.setattr(config, "MAX_TICKS", 2)
+    client, session_id, root = _session_client()
+    (root / "uploads" / "a.csv").write_text("1,2\n3,4\n", encoding="utf-8")
+    accepted = client.post("/api/jobs", json={
+        "function": "matrix2map",
+        "params": {"csv_path": "uploads/a.csv", "x_major": 1},
+    })
+    assert accepted.status_code == 200
+    with pytest.raises(TrajMapError, match=r"^Too many tick marks \(max 2\)\. Use a larger step\.$"):
+        dispatcher.run_job(
+            "matrix2map",
+            {"csv_path": "uploads/a.csv", "x_major": 1},
+            session_id,
+            "ab" * 16,
+        )
+
+
 def test_a_non_string_path_names_the_field():
     errors = validate_params("matrix2map", {"csv_path": 12})
     assert errors == {"csv_path": "csv_path must be a file path."}
