@@ -23,9 +23,8 @@
 <p>
     A job that runs too long, stops, or is interrupted shows an error on the page.
     While it runs, the page shows how long it has been running.
-    Uploads and results are removed after {{ config.SESSION_RETENTION_DAYS }} days without activity.
-    A job that is still queued or running is kept. Opening a page for a session
-    that already has files counts as activity.
+    Uploads and results are removed {{ config.SESSION_RETENTION_DAYS }} days after you submit the job.
+    A job that is still queued or running is kept.
 </p>
 
 <h2>Numbering</h2>

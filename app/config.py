@@ -92,11 +92,11 @@ MAX_FILES_PER_JOB = env_int("TRAJMAP_MAX_FILES_PER_JOB", 20, minimum=1)
 MAX_AVERAGE_MATRICES = env_int("TRAJMAP_MAX_AVERAGE_MATRICES", 8, minimum=2)
 ALLOWED_UPLOAD_EXTENSIONS = {"pdb", "gro", "xtc", "nc", "csv"}
 
-SESSION_RETENTION_DAYS = env_int("TRAJMAP_RETENTION_DAYS", 7, minimum=1)  # delete an idle session after this many days
+SESSION_RETENTION_DAYS = env_int("TRAJMAP_RETENTION_DAYS", 7, minimum=1)  # days a submitted job's files are kept
 JOB_TIMEOUT_SECONDS = env_int("TRAJMAP_JOB_TIMEOUT", 30 * 60, minimum=1)  # map, shift, average, difference, and validate
 PREPROCESS_TIMEOUT_SECONDS = env_int("TRAJMAP_PREPROCESS_TIMEOUT", 2 * 60 * 60, minimum=1)  # preprocess loads the whole trajectory
 JOB_KILL_GRACE_SECONDS = env_int("TRAJMAP_JOB_KILL_GRACE_SECONDS", 5, minimum=0)  # seconds after terminate before kill
-CLEANUP_INTERVAL_MINUTES = env_int("TRAJMAP_CLEANUP_INTERVAL_MINUTES", 60, minimum=1)  # how often the worker deletes idle sessions
+CLEANUP_INTERVAL_MINUTES = env_int("TRAJMAP_CLEANUP_INTERVAL_MINUTES", 60, minimum=1)  # minutes between cleanup runs
 
 # Hours. An upload that no job references is deleted after this.
 ORPHAN_UPLOAD_TTL_HOURS = env_int("TRAJMAP_ORPHAN_UPLOAD_TTL_HOURS", 24, minimum=1)

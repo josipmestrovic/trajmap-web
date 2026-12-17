@@ -670,7 +670,7 @@ def test_help_shows_the_configured_retention(monkeypatch, tmp_path):
 
     monkeypatch.setattr(config, "SESSION_RETENTION_DAYS", 12)
     page = create_app().test_client().get("/help").get_data(as_text=True)
-    assert "12 days without activity" in page
+    assert "12 days after you submit the job" in page
 
 
 def test_the_cookie_lifetime_matches_retention(monkeypatch, tmp_path):
