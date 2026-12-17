@@ -806,7 +806,8 @@ def remove_empty_sessions(now=None, dry_run: bool = False) -> list[str]:
 
 
 def _expired_upload_paths(now: datetime) -> list[str]:
-    """Upload paths of jobs this run would delete. Age does not matter."""
+    """Uploads an expired job names, except one a remaining job still uses."""
+    refs = _upload_refs(now)
     found: list[str] = []
     seen: set[tuple[str, str]] = set()
     for job in _load_jobs():
@@ -819,7 +820,7 @@ def _expired_upload_paths(now: datetime) -> list[str]:
             if not relative.startswith("uploads/"):
                 continue
             key = (session_id, relative)
-            if key in seen:
+            if key in seen or key in refs:
                 continue
             seen.add(key)
             found.append(relative)

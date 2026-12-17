@@ -759,3 +759,26 @@ def test_dry_run_lists_a_session_only_expired_jobs_would_empty(monkeypatch, tmp_
     assert running_folder.is_dir()
     assert fresh.is_file()
     assert young_folder.is_dir()
+
+
+def test_dry_run_omits_an_upload_a_live_job_still_uses(monkeypatch, tmp_path):
+    data = _ready(monkeypatch, tmp_path)
+    from app import jobs
+    from app.retention import run_cleanup
+
+    folder = _session(data, _SESSION_A)
+    shared = folder / "uploads" / "a.csv"
+    shared.write_text("a\n", encoding="utf-8")
+    _stamp(shared, _NOW - timedelta(hours=48))
+    expired_id = jobs.create_job(
+        _SESSION_A, "matrix2map", {"csv_path": "uploads/a.csv"}, expires_at=_PAST
+    )
+    jobs.create_job(
+        _SESSION_A, "matrix2map", {"csv_path": "uploads/a.csv"}, expires_at=_FUTURE
+    )
+    report = run_cleanup(_NOW, dry_run=True)
+    assert expired_id in report["jobs"]
+    assert "uploads/a.csv" not in report["uploads"]
+    assert shared.is_file()
+    assert run_cleanup(_NOW) == [expired_id]
+    assert shared.is_file()
