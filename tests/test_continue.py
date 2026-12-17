@@ -22,15 +22,26 @@ def _ready():
     db.init_db()
 
 
-def _parent_matrix(session_id=PARENT_SESSION, *, function="preprocess", outputs=None, status="finished"):
+def _parent_matrix(
+    session_id=PARENT_SESSION,
+    *,
+    function="preprocess",
+    outputs=None,
+    status="finished",
+    expires_at=None,
+):
     """A preprocess row and its matrix.csv. status other than finished skips mark_finished."""
     from app import config, jobs
 
     _ready()
+    kwargs = {}
+    if expires_at is not None:
+        kwargs["expires_at"] = expires_at
     job_id = jobs.create_job(
         session_id,
         function,
         {"trajectory_path": "uploads/" + ("ef" * 16) + "_run.dcd"},
+        **kwargs,
     )
     folder = config.SESSIONS_DIR / session_id / "results" / job_id
     folder.mkdir(parents=True)
@@ -183,3 +194,179 @@ def test_a_matrix_symlink_outside_the_parent_folder_is_rejected():
             CHILD_SESSION,
             "job-link",
         )
+
+
+EXPIRY = "2031-06-01T00:00:00+00:00"
+
+
+def _caller():
+    from app import create_app
+
+    client = create_app().test_client()
+    client.get("/")
+    with client.session_transaction() as sess:
+        return client, sess["sid"]
+
+
+def _assert_missing(response):
+    assert response.status_code == 404
+    assert response.get_json() == {"error": "Job not found."}
+
+
+def test_a_child_copies_the_parent_expiry_and_blocks_a_second_one():
+    from app import jobs
+
+    parent_id = _parent_matrix(expires_at=EXPIRY)
+    parent = jobs.get_job(parent_id)
+    client, caller = _caller()
+    created = client.post("/api/jobs", json={
+        "function": "matrix2map",
+        "from_token": parent["token"],
+        "params": {"title": "From parent"},
+    })
+    assert created.status_code == 200
+    body = created.get_json()
+    child = jobs.get_job(body["job_id"])
+    assert child["parent_job_id"] == parent_id
+    assert child["expires_at"] == EXPIRY
+    assert child["session_id"] == caller
+    assert child["session_id"] != PARENT_SESSION
+    assert child["params"] == {"title": "From parent", "csv_from_job": parent_id}
+    assert parent["token"] not in str(child["params"])
+
+    again = client.post("/api/jobs", json={
+        "function": "matrix2map",
+        "from_token": parent["token"],
+        "params": {"title": "Again"},
+    })
+    assert again.status_code == 409
+    assert again.get_json() == {
+        "error": "A continuation for this result already exists.",
+        "token": body["token"],
+    }
+
+    jobs.mark_failed(body["job_id"], "stopped")
+    replacement = client.post("/api/jobs", json={
+        "function": "matrix2map",
+        "from_token": parent["token"],
+        "params": {"title": "Replacement"},
+    })
+    assert replacement.status_code == 200
+    assert replacement.get_json()["token"] != body["token"]
+
+
+def test_a_map_child_and_a_shift_child_are_both_allowed():
+    from app import jobs
+
+    parent_id = _parent_matrix(expires_at=EXPIRY)
+    token = jobs.get_job(parent_id)["token"]
+    client, _caller_id = _caller()
+    shift_params = {
+        "res1": 1,
+        "res2": 1,
+        "time1": 2,
+        "time2": 3,
+        "title": "Shift graph",
+        "label": "region",
+        "roll_avg": 0,
+        "color": "black",
+    }
+    mapped = client.post("/api/jobs", json={
+        "function": "matrix2map",
+        "from_token": token,
+        "params": {"title": "Map"},
+    })
+    shifted = client.post("/api/jobs", json={
+        "function": "shift",
+        "from_token": token,
+        "params": shift_params,
+    })
+    assert mapped.status_code == 200
+    assert shifted.status_code == 200
+    stored = jobs.get_job(shifted.get_json()["job_id"])["params"]
+    assert stored["csv_from_job"] == parent_id
+    assert stored["res1"] == 1
+    assert stored["label"] == "region"
+    assert "results/" not in str(stored)
+
+
+def test_a_bad_parent_token_is_the_same_404():
+    from app import jobs
+
+    client, _caller_id = _caller()
+    unknown = client.post("/api/jobs", json={
+        "function": "matrix2map",
+        "from_token": "A" * 43,
+        "params": {},
+    })
+    _assert_missing(unknown)
+
+    queued = _parent_matrix(status="queued")
+    _assert_missing(client.post("/api/jobs", json={
+        "function": "shift",
+        "from_token": jobs.get_job(queued)["token"],
+        "params": {},
+    }))
+
+    other = _parent_matrix(function="matrix2map")
+    _assert_missing(client.post("/api/jobs", json={
+        "function": "shift",
+        "from_token": jobs.get_job(other)["token"],
+        "params": {},
+    }))
+
+    nameless = _parent_matrix(outputs=["other.csv"])
+    _assert_missing(client.post("/api/jobs", json={
+        "function": "matrix2map",
+        "from_token": jobs.get_job(nameless)["token"],
+        "params": {},
+    }))
+
+    expired = _parent_matrix(expires_at="1999-01-01T00:00:00+00:00")
+    _assert_missing(client.post("/api/jobs", json={
+        "function": "matrix2map",
+        "from_token": jobs.get_job(expired)["token"],
+        "params": {},
+    }))
+    assert jobs.effective_status(jobs.get_job(expired)) == "expired"
+
+
+def test_from_token_rejects_the_wrong_function_and_a_client_path():
+    from app import jobs
+
+    parent_id = _parent_matrix()
+    token = jobs.get_job(parent_id)["token"]
+    client, _caller_id = _caller()
+    wrong = client.post("/api/jobs", json={
+        "function": "preprocess",
+        "from_token": token,
+        "params": {"topology_path": "uploads/a.pdb", "trajectory_path": "uploads/a.pdb"},
+    })
+    assert wrong.status_code == 400
+
+    with_path = client.post("/api/jobs", json={
+        "function": "matrix2map",
+        "from_token": token,
+        "params": {"csv_path": "uploads/matrix.csv"},
+    })
+    assert with_path.status_code == 400
+
+    named = client.post("/api/jobs", json={
+        "function": "shift",
+        "from_token": token,
+        "params": {"csv_from_job": parent_id},
+    })
+    assert named.status_code == 400
+
+    direct = client.post("/api/jobs", json={
+        "function": "matrix2map",
+        "params": {"csv_from_job": parent_id},
+    })
+    assert direct.status_code == 400
+    assert direct.get_json()["error"] == "csv_from_job is not allowed."
+
+    ordinary = client.post("/api/jobs", json={
+        "function": "matrix2map",
+        "params": {"csv_path": "uploads/matrix.csv", "title": "Plain"},
+    })
+    assert ordinary.status_code == 200

@@ -6,6 +6,11 @@ GET /api/jobs/<id> returns result_view.build_result for a token and the
 same JSON 404 for anything else, including a 32-hex id. That response sets
 no cookie and sends the privacy headers.
 
+POST /api/jobs accepts from_token for matrix2map and shift. The child reads
+the parent's matrix and expires with the parent. A miss on that parent is
+the same 404 as an unknown job. A second live child of the same function
+is 409. A client-supplied csv_from_job is 400.
+
 GET /api/results/<token>/<name> sends one file of a finished job. Every
 miss is the same JSON 404, including an expired job and the old files URL.
 The response sets no cookie, sends the privacy headers, and sets
@@ -28,6 +33,8 @@ from ..core.sample_data import get_sample_csv_path
 from ..sessions import get_or_create_session_id
 
 api_bp = Blueprint("api", __name__)
+
+_CHILD_FUNCTIONS = {"matrix2map", "shift"}
 
 _DOWNLOAD_TYPES = {
     ".png": "image/png",
@@ -69,6 +76,22 @@ def upload():
     return jsonify({"path": f"uploads/{safe_name}"})
 
 
+def _has_output(job: dict, name: str) -> bool:
+    stored = job.get("outputs") or {}
+    names = stored.get("outputs") if isinstance(stored, dict) else None
+    return isinstance(names, list) and name in names
+
+
+def _usable_parent(parent: dict | None) -> bool:
+    """A finished preprocess job that still has matrix.csv listed."""
+    return (
+        parent is not None
+        and jobs.effective_status(parent) == jobs.STATUS_FINISHED
+        and parent.get("function") == "preprocess"
+        and _has_output(parent, "matrix.csv")
+    )
+
+
 @api_bp.route("/jobs", methods=["POST"])
 def create_job():
     session_id = get_or_create_session_id()
@@ -80,10 +103,39 @@ def create_job():
         return jsonify({"error": f"Unknown function: {function}"}), 400
     if not isinstance(params, dict):
         return jsonify({"error": "params must be an object."}), 400
+    if "from_token" not in payload:
+        if "csv_from_job" in params:
+            return jsonify({"error": "csv_from_job is not allowed."}), 400
+        job_id = jobs.create_job(session_id, function, params)
+        token = jobs.get_job(job_id)["token"]
+        return jsonify({"job_id": job_id, "status": "queued", "token": token})
 
-    job_id = jobs.create_job(session_id, function, params)
-    token = jobs.get_job(job_id)["token"]
-    return jsonify({"job_id": job_id, "status": "queued", "token": token})
+    if function not in _CHILD_FUNCTIONS:
+        return jsonify({"error": "from_token is only allowed for matrix2map and shift."}), 400
+    if "csv_path" in params or "csv_from_job" in params:
+        return jsonify({"error": "Do not send a matrix path with from_token."}), 400
+    parent = jobs.get_job_by_token(payload.get("from_token"))
+    if not _usable_parent(parent):
+        return _job_not_found()
+    child_params = dict(params)
+    child_params["csv_from_job"] = parent["id"]
+    result = jobs.create_child_job(
+        session_id,
+        function,
+        child_params,
+        parent_job_id=parent["id"],
+        expires_at=parent.get("expires_at"),
+    )
+    if not result["created"]:
+        return jsonify({
+            "error": "A continuation for this result already exists.",
+            "token": result["token"],
+        }), 409
+    return jsonify({
+        "job_id": result["job_id"],
+        "status": "queued",
+        "token": result["token"],
+    })
 
 
 def _job_not_found():

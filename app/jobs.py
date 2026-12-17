@@ -14,7 +14,9 @@ restart. Queued jobs stay queued. claim_next_job skips a queued job whose
 expiry has passed and leaves that row queued.
 
 result_view.build_result is the only public view of a job. Callers inside
-the app still receive the full row.
+the app still receive the full row. create_child_job inserts a map or a
+shift linked to a preprocess job. The lookup of an existing child and the
+insert are one transaction.
 """
 
 from __future__ import annotations
@@ -130,6 +132,71 @@ def create_job(
     finally:
         conn.close()
     return job_id
+
+
+def create_child_job(
+    session_id: str,
+    function: str,
+    params: dict,
+    *,
+    parent_job_id: str,
+    expires_at: str | None,
+) -> dict:
+    """Insert a child, or return the live child of the same function.
+
+    One immediate transaction covers the lookup and the insert, so two
+    requests cannot both create a child. A child whose effective status is
+    queued, running, or finished blocks another of that function. A failed,
+    timeout, interrupted, or resource_limit child does not. expires_at is
+    stored as given, which is the parent's stored value.
+    """
+    job_id = uuid.uuid4().hex
+    token = new_token()
+    created = datetime.now(timezone.utc)
+    conn = db_module.get_connection()
+    previous = conn.isolation_level
+    conn.isolation_level = None
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            rows = conn.execute(
+                "SELECT * FROM jobs WHERE parent_job_id = ? AND function = ?",
+                (parent_job_id, function),
+            ).fetchall()
+            for row in rows:
+                child = _row_to_dict(row)
+                if effective_status(child) in (
+                    STATUS_QUEUED,
+                    STATUS_RUNNING,
+                    STATUS_FINISHED,
+                ):
+                    conn.execute("COMMIT")
+                    return {"created": False, "token": child["token"]}
+            conn.execute(
+                "INSERT INTO jobs ("
+                "id, session_id, function, params_json, status, created_at, "
+                "token, expires_at, parent_job_id"
+                ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    job_id,
+                    session_id,
+                    function,
+                    json.dumps(params),
+                    STATUS_QUEUED,
+                    created.isoformat(),
+                    token,
+                    expires_at,
+                    parent_job_id,
+                ),
+            )
+            conn.execute("COMMIT")
+        except Exception:
+            conn.execute("ROLLBACK")
+            raise
+    finally:
+        conn.isolation_level = previous
+        conn.close()
+    return {"created": True, "job_id": job_id, "token": token}
 
 
 def get_job(job_id: str) -> Optional[dict]:
