@@ -220,7 +220,10 @@ def test_creating_a_job_returns_its_token():
     _ready()
     client = create_app().test_client()
     client.get("/")
-    response = client.post("/api/jobs", json={"function": "matrix2map", "params": {}})
+    response = client.post("/api/jobs", json={
+        "function": "matrix2map",
+        "params": {"csv_path": "uploads/matrix.csv"},
+    })
     assert response.status_code == 200
     body = response.get_json()
     assert body["status"] == "queued"

@@ -143,6 +143,29 @@ def test_a_job_body_that_is_not_an_object_is_rejected():
     assert response.get_json() == {"error": "Request body must be a JSON object."}
 
 
+def test_submit_rejects_a_bad_limit_without_storing_a_job():
+    import sqlite3
+
+    from app import config, create_app
+
+    client = create_app().test_client()
+
+    def count():
+        with sqlite3.connect(config.DB_PATH) as connection:
+            return connection.execute("select count(*) from jobs").fetchone()[0]
+
+    before = count()
+    response = client.post("/api/jobs", json={
+        "function": "matrix2map",
+        "params": {"csv_path": "uploads/a.csv", "vmin": 5, "vmax": 1},
+    })
+    assert response.status_code == 422
+    body = response.get_json()
+    assert body["error"] == "vmin must be less than vmax."
+    assert body["fields"]["vmin"] == body["error"]
+    assert count() == before
+
+
 def test_a_non_string_path_names_the_field():
     errors = validate_params("matrix2map", {"csv_path": 12})
     assert errors == {"csv_path": "csv_path must be a file path."}
