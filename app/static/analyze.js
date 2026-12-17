@@ -1,6 +1,8 @@
 // /analyze page: upload a file or pick a finished matrix from the result menus,
-// create a job, wait, then chain the next step. The browser polls
-// /api/jobs/<token> and opens /result/<token>. An input path
+// then create one job. The map and the shift graph open their result at once.
+// Preprocessing stays on this page. Average and difference select the new
+// matrix for the map. The browser polls /api/jobs/<token> while it waits
+// and opens /result/<token>. An input path
 // results/<job id>/<file> still uses the job id. Average is its own section
 // and can take up to eight matrices. Difference is a later section and always
 // uses exactly two, A minus B. While a job runs, the status line shows the
@@ -265,7 +267,7 @@ document.getElementById("map-run").addEventListener("click", () => {
     });
 });
 
-// --- 3) Shift graph (matrix2shift -> shift2graph) ---
+// --- 3) Shift graph ---
 document.getElementById("shift-run").addEventListener("click", () => {
     const button = document.getElementById("shift-run");
     const status = document.getElementById("shift-status");
@@ -276,22 +278,12 @@ document.getElementById("shift-run").addEventListener("click", () => {
                 document.getElementById("shift-csv-file"),
                 document.getElementById("shift-matrix"),
             );
-            const shiftJob = await createJob("matrix2shift", {
+            const params = {
                 csv_path: csvPath,
                 res1: parseInt(document.getElementById("res1").value, 10),
                 res2: parseInt(document.getElementById("res2").value, 10),
                 time1: parseInt(document.getElementById("time1").value, 10),
                 time2: parseInt(document.getElementById("time2").value, 10),
-            });
-            status.textContent = "Computing shift data...";
-            const shiftResult = await pollJob(shiftJob.token, status);
-            if (shiftResult.status !== "finished") { status.textContent = failureMessage(shiftResult); return; }
-
-            const shiftFile = (shiftResult.outputs || []).find((item) => item.id === "shift.csv");
-            if (!shiftFile) { status.textContent = "The shift file is missing."; return; }
-            const shiftCsvPath = `results/${shiftJob.job_id}/${shiftFile.id}`;
-            const graphParams = {
-                shift_csv_path: shiftCsvPath,
                 title: "Shift graph",
                 label: "region",
                 roll_avg: document.getElementById("roll-avg").value.trim() === ""
@@ -301,10 +293,10 @@ document.getElementById("shift-run").addEventListener("click", () => {
             };
             const yMin = document.getElementById("y-min").value;
             const yMax = document.getElementById("y-max").value;
-            if (yMin !== "") graphParams.y_min = parseFloat(yMin);
-            if (yMax !== "") graphParams.y_max = parseFloat(yMax);
-            const graphJob = await createJob("shift2graph", graphParams);
-            goToResults(graphJob.token);
+            if (yMin !== "") params.y_min = parseFloat(yMin);
+            if (yMax !== "") params.y_max = parseFloat(yMax);
+            const job = await createJob("shift", params);
+            goToResults(job.token);
         } catch (e) {
             status.textContent = e.message;
         }
