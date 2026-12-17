@@ -4,6 +4,8 @@ import os
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+import pytest
+
 
 def _point_data_at(monkeypatch, tmp_path):
     from app import config
@@ -651,3 +653,50 @@ def test_dry_run_reports_every_step_and_deletes_nothing(monkeypatch, tmp_path):
     assert abandoned.parent.is_dir()
     assert jobs.get_job(job_id) is not None
     assert jobs.is_tombstoned(token) is True
+
+
+def _symlink(link: Path, target: Path) -> None:
+    try:
+        link.symlink_to(target)
+    except OSError:
+        pytest.skip("this account cannot create a symlink")
+
+
+def test_an_old_symlink_named_by_a_live_job_is_kept(monkeypatch, tmp_path):
+    data = _ready(monkeypatch, tmp_path)
+    from app import jobs
+    from app.retention import run_cleanup
+
+    folder = _session(data, _SESSION_A)
+    real = folder / "uploads" / "real.csv"
+    real.write_text("r\n", encoding="utf-8")
+    named = folder / "uploads" / "link.csv"
+    _symlink(named, real)
+    _stamp(named, _NOW - timedelta(hours=48))
+    jobs.create_job(
+        _SESSION_A, "matrix2map", {"csv_path": "uploads/link.csv"}, expires_at=_FUTURE
+    )
+
+    target = folder / "uploads" / "named.csv"
+    target.write_text("n\n", encoding="utf-8")
+    alias = folder / "uploads" / "alias.csv"
+    _symlink(alias, target)
+    _stamp(alias, _NOW - timedelta(hours=48))
+    jobs.create_job(
+        _SESSION_A, "matrix2map", {"csv_path": "uploads/named.csv"}, expires_at=_FUTURE
+    )
+
+    orphan_target = folder / "uploads" / "kept-target.csv"
+    orphan_target.write_text("t\n", encoding="utf-8")
+    _stamp(orphan_target, _NOW)
+    orphan_link = folder / "uploads" / "orphan-link.csv"
+    _symlink(orphan_link, orphan_target)
+    _stamp(orphan_link, _NOW - timedelta(hours=48))
+
+    assert run_cleanup(_NOW) == []
+    assert named.is_symlink()
+    assert real.is_file()
+    assert alias.is_symlink()
+    assert target.is_file()
+    assert not orphan_link.exists()
+    assert orphan_target.is_file()

@@ -162,12 +162,8 @@ def _canonical_relative(session_id: str, raw: str) -> str | None:
     return relative or None
 
 
-def _input_paths(job: dict) -> list[str]:
-    """Paths this function reads, normalized. A bad path is logged and skipped.
-
-    One bad path does not drop the valid ones. A key the dispatcher does not
-    read for this function is ignored.
-    """
+def _raw_paths(job: dict) -> list[str]:
+    """Path strings this function reads, before they are normalized."""
     params = job.get("params") or {}
     raws: list[str] = []
     for key in _PATHS_BY_FUNCTION.get(job.get("function") or "", ()):
@@ -189,8 +185,35 @@ def _input_paths(job: dict) -> list[str]:
             raws.append(value)
         elif value is not None:
             logger.warning("Job %s has a %s value that is not a path.", job.get("id"), key)
+    return raws
+
+
+def _lexical_relative(raw: str) -> str | None:
+    """Session-relative path with `..` folded. Does not follow a symlink."""
+    if not isinstance(raw, str) or not raw.strip():
+        return None
+    parts: list[str] = []
+    for part in raw.strip().replace("\\", "/").split("/"):
+        if part in ("", "."):
+            continue
+        if part == "..":
+            if not parts:
+                return None
+            parts.pop()
+            continue
+        parts.append(part)
+    relative = "/".join(parts)
+    return relative or None
+
+
+def _input_paths(job: dict) -> list[str]:
+    """Paths this function reads, normalized. A bad path is logged and skipped.
+
+    One bad path does not drop the valid ones. A key the dispatcher does not
+    read for this function is ignored.
+    """
     relative: list[str] = []
-    for raw in raws:
+    for raw in _raw_paths(job):
         canonical = _canonical_relative(job["session_id"], raw)
         if canonical is None:
             logger.warning(
@@ -539,7 +562,12 @@ def _is_older_than(path: Path, now: datetime, hours: int) -> bool:
 
 
 def _upload_refs(now: datetime) -> set[tuple[str, str]]:
-    """Uploads named by a job this run will not delete."""
+    """Uploads named by a job this run will not delete.
+
+    Both the path as written, without following a symlink, and the resolved
+    target when it stays inside the session. A symlink then matches its own
+    name or the file it points to.
+    """
     refs: set[tuple[str, str]] = set()
     for job in _load_jobs():
         session_id = job.get("session_id") or ""
@@ -547,20 +575,24 @@ def _upload_refs(now: datetime) -> set[tuple[str, str]]:
             continue
         if jobs.effective_status(job, now=now) == jobs.STATUS_EXPIRED:
             continue
-        for relative in _input_paths(job):
-            if relative.startswith("uploads/"):
-                refs.add((session_id, relative))
+        for raw in _raw_paths(job):
+            lexical = _lexical_relative(raw)
+            if lexical and lexical.startswith("uploads/"):
+                refs.add((session_id, lexical))
+            canonical = _canonical_relative(session_id, raw)
+            if canonical and canonical.startswith("uploads/"):
+                refs.add((session_id, canonical))
     return refs
 
 
 def sweep_orphan_uploads(now=None, dry_run: bool = False) -> list[str]:
     """Delete upload files older than the TTL that no remaining job names.
 
-    A symlink is never followed. It is removed only when a regular file in
-    its place would be: older than the TTL and not referenced. A young or
-    referenced symlink stays. A path that resolves outside the session is
-    logged and left alone. Directory times are put back so this deletion is
-    not session activity.
+    A symlink is never followed, and its target is never deleted because of
+    the link. The link stays when a remaining job names that symlink path or
+    names the file it points to. A young link stays too. A path that resolves
+    outside the session is logged and left alone. Directory times are put
+    back so this deletion is not session activity.
     """
     moment = _as_utc(now)
     hours = config.ORPHAN_UPLOAD_TTL_HOURS
@@ -598,7 +630,12 @@ def sweep_orphan_uploads(now=None, dry_run: bool = False) -> list[str]:
                     logger.warning("%s is outside its session and was left alone.", path)
                     continue
             relative = path.relative_to(root).as_posix()
-            if (child.name, relative) in refs or not _is_older_than(path, moment, hours):
+            referenced = (child.name, relative) in refs
+            if path.is_symlink() and not referenced:
+                target = _canonical_relative(child.name, relative)
+                if target and (child.name, target) in refs:
+                    referenced = True
+            if referenced or not _is_older_than(path, moment, hours):
                 continue
             if dry_run:
                 doomed.append(relative)
