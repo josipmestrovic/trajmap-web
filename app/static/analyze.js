@@ -7,8 +7,8 @@
 // result stores a residue count and a frame count, the shift form uses them. The browser
 // polls /api/jobs/<token> while it waits and opens /result/<token>. Average
 // is its own section. Its cap comes from GET /api/limits and falls back to
-// eight. Difference is a
-// later section and always uses exactly two, A minus B. While a job runs,
+// eight. Difference is a later section and always uses exactly two, A minus B.
+// While a job runs,
 // the status line shows the elapsed time. Any status other than finished
 // shows error_message, or a fallback that names the status.
 
@@ -333,7 +333,29 @@ document.getElementById("shift-run").addEventListener("click", () => {
 });
 
 // --- 4) Average ---
-const AVERAGE_CAP = 8;
+let averageCap = 8;
+
+function applyAverageCap(count) {
+    averageCap = count;
+    document.getElementById("average-intro").textContent =
+        `Mean of two or more matrices of the same shape, up to ${count}.`;
+    document.getElementById("average-limit").textContent =
+        `You can average at most ${count} matrices.`;
+    updateAverageControls();
+}
+
+async function loadAverageCap() {
+    try {
+        const response = await fetch("/api/limits");
+        if (!response.ok) return;
+        const data = await response.json();
+        const count = data.max_average_matrices;
+        if (!Number.isInteger(count) || count < 2) return;
+        applyAverageCap(count);
+    } catch (e) {
+        // The page keeps the fallback of eight.
+    }
+}
 
 function matrixLetter(index) {
     return String.fromCharCode(65 + index);
@@ -356,13 +378,13 @@ function renumberAverageRows() {
 }
 
 function updateAverageControls() {
-    const atLimit = averageEntries().length >= AVERAGE_CAP;
+    const atLimit = averageEntries().length >= averageCap;
     document.getElementById("average-add").disabled = atLimit;
     document.getElementById("average-limit").hidden = !atLimit;
 }
 
 document.getElementById("average-add").addEventListener("click", () => {
-    if (averageEntries().length >= AVERAGE_CAP) return;
+    if (averageEntries().length >= averageCap) return;
     const letter = matrixLetter(averageEntries().length);
     const row = document.createElement("div");
     row.className = "average-row";
@@ -449,4 +471,5 @@ document.getElementById("subtract-run").addEventListener("click", () => {
 });
 
 updateAverageControls();
+loadAverageCap();
 applyFromMode();
