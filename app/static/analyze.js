@@ -3,7 +3,8 @@
 // result at once. Preprocessing stays on this page and links to its result.
 // Average and difference take uploaded CSVs and then open their result.
 // /analyze?from=<token> shows only the map and the shift graph, hides their
-// file pickers, and sends that token instead of a matrix path. The browser
+// file pickers, and sends that token instead of a matrix path. When that
+// result stores a residue count and a frame count, the shift form uses them. The browser
 // polls /api/jobs/<token> while it waits and opens /result/<token>. Average
 // is its own section and can take up to eight matrices. Difference is a
 // later section and always uses exactly two, A minus B. While a job runs,
@@ -70,8 +71,9 @@ function showStatusError(status, error) {
     status.appendChild(link);
 }
 
-function applyFromMode() {
-    if (!parentToken()) return;
+async function applyFromMode() {
+    const token = parentToken();
+    if (!token) return;
     for (const id of ["preprocess-section", "average-section", "difference-section"]) {
         document.getElementById(id).hidden = true;
     }
@@ -82,6 +84,19 @@ function applyFromMode() {
     note.id = "from-note";
     note.textContent = "The matrix comes from the finished preprocessing result.";
     document.getElementById("map-section").prepend(note);
+    try {
+        const res = await fetch(`/api/jobs/${encodeURIComponent(token)}`);
+        if (!res.ok) return;
+        const data = await res.json();
+        const meta = data.metadata || {};
+        if (!Number.isInteger(meta.n_residues) || !Number.isInteger(meta.n_frames)) return;
+        document.getElementById("res1").value = "1";
+        document.getElementById("res2").value = String(meta.n_residues);
+        document.getElementById("time1").value = "2";
+        document.getElementById("time2").value = String(meta.n_frames + 1);
+    } catch (e) {
+        // A bad token still submits as from_token. The server error is shown then.
+    }
 }
 
 async function whileRunning(button, action) {
