@@ -706,6 +706,45 @@ def test_an_old_symlink_named_by_a_live_job_is_kept(monkeypatch, tmp_path):
     assert orphan_target.is_file()
 
 
+def test_a_symlink_loop_does_not_stop_later_upload_cleanup(monkeypatch, tmp_path):
+    data = _ready(monkeypatch, tmp_path)
+    from app import jobs
+    from app.retention import run_cleanup
+
+    first_id = "00" * 16
+    later_id = "ff" * 16
+    first = _session(data, first_id)
+    loop = first / "uploads" / "loop.csv"
+    _symlink(loop, Path("loop.csv"))
+    _stamp(loop, _NOW - timedelta(hours=48))
+    live = first / "uploads" / "live.csv"
+    live.write_text("l\n", encoding="utf-8")
+    jobs.create_job(
+        first_id, "matrix2map", {"csv_path": "uploads/live.csv"}, expires_at=_FUTURE
+    )
+
+    later = _session(data, later_id)
+    old = later / "uploads" / "old.csv"
+    old.write_text("o\n", encoding="utf-8")
+    _stamp(old, _NOW - timedelta(hours=48))
+    kept = later / "uploads" / "kept.csv"
+    kept.write_text("k\n", encoding="utf-8")
+    jobs.create_job(
+        later_id, "matrix2map", {"csv_path": "uploads/kept.csv"}, expires_at=_FUTURE
+    )
+
+    report = run_cleanup(_NOW, dry_run=True)
+    assert "uploads/loop.csv" in report["uploads"]
+    assert "uploads/old.csv" in report["uploads"]
+    assert loop.is_symlink()
+    assert old.is_file()
+    assert run_cleanup(_NOW) == []
+    assert not loop.exists()
+    assert live.is_file()
+    assert not old.exists()
+    assert kept.is_file()
+
+
 def test_dry_run_lists_a_session_only_expired_jobs_would_empty(monkeypatch, tmp_path):
     data = _ready(monkeypatch, tmp_path)
     from app import db, jobs

@@ -127,7 +127,7 @@ def _session_root(session_id: str) -> Path | None:
         return folder
     try:
         resolved = folder.resolve()
-    except OSError:
+    except (OSError, RuntimeError):
         logger.exception("Could not resolve session %s.", session_id)
         return None
     if resolved.parent != base:
@@ -144,6 +144,7 @@ def _canonical_relative(session_id: str, raw: str) -> str | None:
     sessions.resolve_within_session: join onto the session directory and
     resolve. `uploads/x/../a.csv` stays inside and becomes `uploads/a.csv`.
     A path that resolves outside, or that cannot be resolved, is rejected.
+    A symlink loop raises RuntimeError and is rejected the same way.
     """
     root = _session_root(session_id)
     if root is None or not isinstance(raw, str) or not raw.strip():
@@ -151,7 +152,7 @@ def _canonical_relative(session_id: str, raw: str) -> str | None:
     text = raw.strip().replace("\\", "/")
     try:
         candidate = (root / text).resolve()
-    except (OSError, ValueError):
+    except (OSError, ValueError, RuntimeError):
         return None
     if root != candidate and root not in candidate.parents:
         return None
@@ -254,7 +255,7 @@ def _remove_file(path: Path, root: Path) -> bool:
         return False
     try:
         resolved = path.resolve()
-    except OSError:
+    except (OSError, RuntimeError):
         logger.exception("Could not resolve %s.", path)
         return False
     if root != resolved and root not in resolved.parents:
@@ -279,7 +280,7 @@ def _remove_empty_dir(folder: Path, root: Path) -> bool:
         return True
     try:
         resolved = folder.resolve()
-    except OSError:
+    except (OSError, RuntimeError):
         logger.exception("Could not resolve %s.", folder)
         return False
     if root != resolved and root not in resolved.parents:
@@ -590,10 +591,12 @@ def sweep_orphan_uploads(now=None, dry_run: bool = False) -> list[str]:
     """Delete upload files older than the TTL that no remaining job names.
 
     A symlink is never followed, and its target is never deleted because of
-    the link. The link stays when a remaining job names that symlink path or
-    names the file it points to. A young link stays too. A path that resolves
-    outside the session is logged and left alone. Directory times are put
-    back so this deletion is not session activity.
+    the link.     The link stays when a remaining job names that symlink path or
+    names the file it points to. A young link stays too. A symlink loop does
+    not stop the sweep: the link is removed when it is old and unnamed, and
+    kept when it is young or named. A path that resolves outside the session
+    is logged and left alone. Directory times are put back so this deletion
+    is not session activity.
     """
     moment = _as_utc(now)
     hours = config.ORPHAN_UPLOAD_TTL_HOURS
@@ -624,7 +627,7 @@ def sweep_orphan_uploads(now=None, dry_run: bool = False) -> list[str]:
             if not path.is_symlink():
                 try:
                     resolved = path.resolve()
-                except (OSError, ValueError):
+                except (OSError, ValueError, RuntimeError):
                     logger.warning("Could not resolve %s and it was left alone.", path)
                     continue
                 if root != resolved and root not in resolved.parents:
