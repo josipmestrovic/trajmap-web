@@ -416,6 +416,42 @@ def test_comparable_confirmed_is_stored_and_must_be_a_boolean():
     assert finished["outputs"] == ["average.csv"]
 
 
+def test_a_non_string_color_and_an_oversized_number_are_field_errors():
+    shift = {
+        "csv_path": "uploads/a.csv",
+        "res1": 1,
+        "res2": 1,
+        "time1": 2,
+        "time2": 4,
+    }
+    color = validate_params("shift", {**shift, "color": ["red"]})
+    assert color["color"].startswith("Color '")
+    assert "Allowed:" in color["color"]
+    assert not color["color"].endswith(".")
+    huge = 10 ** 400
+    cmap = validate_params("matrix2map", {"csv_path": "uploads/a.csv", "cmap": huge})
+    assert cmap["cmap"] == "cmap must be a whole number."
+    limits = validate_params("matrix2map", {"csv_path": "uploads/a.csv", "vmin": huge, "vmax": 1})
+    assert limits["vmin"] == "vmin must be a finite number."
+    client, _session_id, _root = _session_client()
+    response = client.post("/api/jobs", json={
+        "function": "shift",
+        "params": {**shift, "color": ["red"]},
+    })
+    assert response.status_code == 422
+    assert response.get_json()["fields"]["color"] == color["color"]
+
+
+def test_a_one_sided_seismic_limit_is_mirrored_before_the_symmetry_check():
+    base = {"csv_path": "uploads/a.csv", "cmap": 1}
+    assert "vmin" not in validate_params("matrix2map", {**base, "vmin": -5})
+    assert "vmax" not in validate_params("matrix2map", {**base, "vmax": 5})
+    low = validate_params("matrix2map", {**base, "vmin": 5})
+    assert low["vmin"] == "vmin and vmax must be symmetric around zero for a seismic map."
+    high = validate_params("matrix2map", {**base, "vmax": -1})
+    assert high["vmax"] == low["vmin"]
+
+
 def test_a_non_string_path_names_the_field():
     errors = validate_params("matrix2map", {"csv_path": 12})
     assert errors == {"csv_path": "csv_path must be a file path."}

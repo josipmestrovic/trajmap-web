@@ -26,7 +26,7 @@ def whole_number(value, label: str) -> int:
         raise TrajMapError(f"{label} must be a whole number.")
     try:
         number = float(value)
-    except (TypeError, ValueError) as exc:
+    except (TypeError, ValueError, OverflowError) as exc:
         raise TrajMapError(f"{label} must be a whole number.") from exc
     if not math.isfinite(number) or not number.is_integer():
         raise TrajMapError(f"{label} must be a whole number.")
@@ -38,7 +38,7 @@ def finite_number(value, label: str) -> float:
         raise TrajMapError(f"{label} must be a finite number.")
     try:
         number = float(value)
-    except (TypeError, ValueError) as exc:
+    except (TypeError, ValueError, OverflowError) as exc:
         raise TrajMapError(f"{label} must be a finite number.") from exc
     if not math.isfinite(number):
         raise TrajMapError(f"{label} must be a finite number.")
@@ -193,6 +193,21 @@ def _color_limits(params: dict, errors: dict[str, str], cmap: int | None) -> Non
         return
     seismic = cmap in (1, 3)
     if seismic and ("vmin" in params) != ("vmax" in params):
+        # The worker mirrors one limit. A negative vmin or a positive vmax
+        # becomes a symmetric pair. The other way fails the core's check.
+        if "vmin" in params:
+            mirrored_min, mirrored_max, field = vmin, -vmin, "vmin"
+        else:
+            mirrored_min, mirrored_max, field = -vmax, vmax, "vmax"
+        if not (
+            mirrored_max > 0
+            and math.isclose(mirrored_min, -mirrored_max, rel_tol=0, abs_tol=1e-9)
+        ):
+            _keep(
+                errors,
+                field,
+                "vmin and vmax must be symmetric around zero for a seismic map.",
+            )
         return
     if "vmin" not in params and "vmax" not in params:
         return
@@ -260,7 +275,7 @@ def _shift_graph(params: dict, errors: dict[str, str], times: dict) -> None:
                 f"{points - 1} (points: {points}).",
             )
     color = params.get("color", "black")
-    if color not in config.ALLOWED_GRAPH_COLORS:
+    if not isinstance(color, str) or color not in config.ALLOWED_GRAPH_COLORS:
         allowed = sorted(config.ALLOWED_GRAPH_COLORS)
         _keep(errors, "color", f"Color '{color}' is not allowed. Allowed: {allowed}")
     if "y_step" in params:
