@@ -28,7 +28,9 @@
 <p id="elapsed" data-started="{{ view.started_at or '' }}"></p>
 <p>Maximum run time: {{ view.max_runtime_minutes }} minutes.</p>
 {% elif view.status == "finished" %}
+{% if view.params.source %}
 <p>Source: {{ view.params.source }}</p>
+{% endif %}
 <p>Finished: <time datetime="{{ view.finished_at }}">{{ when(view.finished_at) }}</time></p>
 <ul>
 {% for item in view.outputs %}

@@ -99,7 +99,7 @@ def test_the_old_pdb_url_returns_no_bytes_even_to_the_owner(monkeypatch, tmp_pat
     [
         ("matrix2map", {"csv_path": "uploads/bad.csv", "title": "inf"}),
         (
-            "matrix2shift",
+            "shift",
             {"csv_path": "uploads/bad.csv", "res1": 1, "res2": 1, "time1": 2, "time2": 2},
         ),
         ("matrix_average", {"csv_paths": ["uploads/bad.csv", "uploads/ok.csv"]}),

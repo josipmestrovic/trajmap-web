@@ -155,9 +155,10 @@ def test_api_queues_preprocess_and_rejects_old_names(monkeypatch, tmp_path):
     assert body["job_id"]
     assert (data / "trajmap.db").is_file()
 
-    for name in ("traj2pdb", "pdb2csv"):
+    for name in ("traj2pdb", "pdb2csv", "matrix2shift", "shift2graph"):
         rejected = client.post("/api/jobs", json={"function": name, "params": {}})
         assert rejected.status_code == 400
+        assert rejected.get_json()["error"] == f"Unknown function: {name}"
 
 
 def test_dispatcher_sends_preprocess_into_the_job_directory(monkeypatch, tmp_path):

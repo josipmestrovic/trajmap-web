@@ -34,13 +34,15 @@ def test_shift_converts_core_numbers_to_indexes(monkeypatch, tmp_path):
     from app.core import dispatcher
 
     dispatcher.run_job(
-        "matrix2shift",
+        "shift",
         {
             "csv_path": _matrix(data),
             "res1": 1,
             "res2": 1,
             "time1": 2,
             "time2": 3,
+            "title": "Shift",
+            "label": "region",
         },
         "session-one",
         "job-start",
@@ -52,13 +54,15 @@ def test_shift_converts_core_numbers_to_indexes(monkeypatch, tmp_path):
     assert start["shift"].tolist() == [1, 2]
 
     dispatcher.run_job(
-        "matrix2shift",
+        "shift",
         {
             "csv_path": "uploads/matrix.csv",
             "res1": 3,
             "res2": 3,
             "time1": 5,
             "time2": 5,
+            "title": "Shift",
+            "label": "region",
         },
         "session-one",
         "job-edge",
@@ -85,7 +89,7 @@ def test_shift_rejects_numbers_outside_the_matrix(monkeypatch, tmp_path, params)
 
     with pytest.raises(TrajMapError, match=RANGE):
         dispatcher.run_job(
-            "matrix2shift",
+            "shift",
             {"csv_path": _matrix(data), **params},
             "session-one",
             "job-bad",
@@ -99,10 +103,10 @@ def test_shift_graph_axis_ends_at_the_last_frame(monkeypatch, tmp_path):
     session_id = "session-one"
     uploads = data / "sessions" / session_id / "uploads"
     uploads.mkdir(parents=True)
-    frames = list(range(2, 41))
-    pd.DataFrame({"frame": frames, "shift": [1.0] * len(frames)}).to_csv(
-        uploads / "shift.csv", index=False
-    )
+    columns = 39
+    header = ",".join(f"c{i}" for i in range(columns))
+    row = ",".join(["1"] * columns)
+    (uploads / "wide.csv").write_text(f"{header}\n{row}\n", encoding="utf-8")
     seen = []
 
     def fake_shift2graph(shift_data, output_path, title, label, **kwargs):
@@ -111,23 +115,22 @@ def test_shift_graph_axis_ends_at_the_last_frame(monkeypatch, tmp_path):
         return {"output_path": output_path}
 
     monkeypatch.setattr(dispatcher.core, "shift2graph", fake_shift2graph)
-    dispatcher.run_job(
-        "shift2graph",
-        {"shift_csv_path": "uploads/shift.csv", "title": "Shift", "label": "region"},
-        session_id,
-        "job-auto",
-    )
+    base = {
+        "csv_path": "uploads/wide.csv",
+        "res1": 1,
+        "res2": 1,
+        "time1": 2,
+        "time2": 40,
+        "title": "Shift",
+        "label": "region",
+    }
+    dispatcher.run_job("shift", base, session_id, "job-auto")
     assert seen[0]["x_min"] == 2.0
     assert seen[0]["x_max"] == 40.0
 
     dispatcher.run_job(
-        "shift2graph",
-        {
-            "shift_csv_path": "uploads/shift.csv",
-            "title": "Shift",
-            "label": "region",
-            "x_max": 80,
-        },
+        "shift",
+        {**base, "x_max": 80},
         session_id,
         "job-given",
     )
@@ -180,18 +183,15 @@ def test_shift_graph_rejects_a_reversed_axis_and_draws_one_frame(monkeypatch, tm
     from app.core import dispatcher
 
     session_id = "session-one"
-    uploads = data / "sessions" / session_id / "uploads"
-    uploads.mkdir(parents=True)
-    pd.DataFrame({"frame": [50], "shift": [1.0]}).to_csv(uploads / "one.csv", index=False)
-    pd.DataFrame({"frame": [50, 60], "shift": [1.0, 2.0]}).to_csv(
-        uploads / "two.csv", index=False
-    )
-
     with pytest.raises(TrajMapError, match="x_min must be less than x_max"):
         dispatcher.run_job(
-            "shift2graph",
+            "shift",
             {
-                "shift_csv_path": "uploads/two.csv",
+                "csv_path": _matrix(data),
+                "res1": 1,
+                "res2": 1,
+                "time1": 2,
+                "time2": 3,
                 "title": "Shift",
                 "label": "region",
                 "x_min": 12,
@@ -200,6 +200,15 @@ def test_shift_graph_rejects_a_reversed_axis_and_draws_one_frame(monkeypatch, tm
             session_id,
             "job-reversed",
         )
+
+    uploads = data / "sessions" / session_id / "uploads"
+    columns = 49
+    header = ",".join(f"c{index}" for index in range(columns))
+    values = ["0"] * (columns - 1) + ["1"]
+    (uploads / "long.csv").write_text(
+        f"{header}\n{','.join(values)}\n",
+        encoding="utf-8",
+    )
 
     from app.core import trajmap_core
 
@@ -213,8 +222,16 @@ def test_shift_graph_rejects_a_reversed_axis_and_draws_one_frame(monkeypatch, tm
 
     monkeypatch.setattr(trajmap_core.plt, "subplots", spy)
     dispatcher.run_job(
-        "shift2graph",
-        {"shift_csv_path": "uploads/one.csv", "title": "Shift", "label": "region"},
+        "shift",
+        {
+            "csv_path": "uploads/long.csv",
+            "res1": 1,
+            "res2": 1,
+            "time1": 50,
+            "time2": 50,
+            "title": "Shift",
+            "label": "region",
+        },
         session_id,
         "job-one",
     )
@@ -272,29 +289,21 @@ def test_sample_shift_axis_tops_out_at_seven(monkeypatch, tmp_path):
     uploads.mkdir(parents=True)
     sample = Path(get_sample_csv_path())
     (uploads / "sample_matrix.csv").write_bytes(sample.read_bytes())
+    captured = _drawn_axis(monkeypatch)
     dispatcher.run_job(
-        "matrix2shift",
+        "shift",
         {
             "csv_path": "uploads/sample_matrix.csv",
             "res1": 11,
             "res2": 11,
             "time1": 2,
             "time2": 101,
-        },
-        session_id,
-        "job-shift",
-    )
-    captured = _drawn_axis(monkeypatch)
-    dispatcher.run_job(
-        "shift2graph",
-        {
-            "shift_csv_path": "results/job-shift/shift.csv",
             "title": "Shift",
             "label": "region",
             "roll_avg": 10,
         },
         session_id,
-        "job-graph",
+        "job-shift",
     )
     ax = captured["ax"]
     assert ax.get_ylim()[1] == 7
@@ -373,22 +382,20 @@ def test_y_max_of_zero_is_rejected(monkeypatch, tmp_path):
     data = _point_data_at(monkeypatch, tmp_path)
     from app.core import dispatcher
 
-    session_id = "session-one"
-    uploads = data / "sessions" / session_id / "uploads"
-    uploads.mkdir(parents=True)
-    pd.DataFrame({"frame": [2, 3], "shift": [1.0, 2.0]}).to_csv(
-        uploads / "shift.csv", index=False
-    )
     with pytest.raises(TrajMapError, match="y_min must be less than y_max"):
         dispatcher.run_job(
-            "shift2graph",
+            "shift",
             {
-                "shift_csv_path": "uploads/shift.csv",
+                "csv_path": _matrix(data),
+                "res1": 1,
+                "res2": 1,
+                "time1": 2,
+                "time2": 3,
                 "title": "Shift",
                 "label": "region",
                 "y_max": 0,
             },
-            session_id,
+            "session-one",
             "job-zero",
         )
 
@@ -413,11 +420,6 @@ def test_dispatcher_defaults_the_rolling_average_to_off(monkeypatch, tmp_path):
     data = _point_data_at(monkeypatch, tmp_path)
     from app.core import dispatcher
 
-    uploads = data / "sessions" / "session-one" / "uploads"
-    uploads.mkdir(parents=True)
-    pd.DataFrame({"frame": [2, 3, 4], "shift": [1.0, 2.0, 3.0]}).to_csv(
-        uploads / "shift.csv", index=False
-    )
     seen = []
 
     def fake_shift2graph(shift_data, output_path, title, label, **kwargs):
@@ -427,8 +429,16 @@ def test_dispatcher_defaults_the_rolling_average_to_off(monkeypatch, tmp_path):
 
     monkeypatch.setattr(dispatcher.core, "shift2graph", fake_shift2graph)
     dispatcher.run_job(
-        "shift2graph",
-        {"shift_csv_path": "uploads/shift.csv", "title": "Shift", "label": "region"},
+        "shift",
+        {
+            "csv_path": _matrix(data),
+            "res1": 1,
+            "res2": 1,
+            "time1": 2,
+            "time2": 4,
+            "title": "Shift",
+            "label": "region",
+        },
         "session-one",
         "job-off",
     )
@@ -440,8 +450,7 @@ def test_dispatcher_defaults_the_rolling_average_to_off(monkeypatch, tmp_path):
     [
         ("validate_csv", {}, "csv_path is required."),
         ("matrix2map", {}, "csv_path is required."),
-        ("matrix2shift", {}, "csv_path is required."),
-        ("shift2graph", {}, "shift_csv_path is required."),
+        ("shift", {}, "csv_path is required."),
         ("matrix_average", {}, "csv_paths is required."),
         ("matrix_subtract", {}, "csv_path_a is required."),
         ("matrix_subtract", {"csv_path_a": "uploads/a.csv"}, "csv_path_b is required."),
@@ -500,15 +509,70 @@ def test_a_non_string_entry_in_a_path_list_names_the_parameter(monkeypatch, tmp_
         )
 
 
-def test_a_missing_shift_csv_does_not_leak_a_server_error(monkeypatch, tmp_path):
+def test_one_shift_job_matches_the_csv_and_writes_the_graph(monkeypatch, tmp_path):
+    data = _point_data_at(monkeypatch, tmp_path)
+    from app.core import dispatcher, trajmap_core
+
+    relative = _matrix(data)
+    matrix = trajmap_core.csv2matrix(
+        str(data / "sessions" / "session-one" / "uploads" / "matrix.csv")
+    )
+    expected = trajmap_core.matrix2shift(matrix, res1=0, res2=1, time1=0, time2=2)
+    expected = expected.copy()
+    expected["frame"] = expected["frame"] + 2
+    expected_file = tmp_path / "expected.csv"
+    expected.to_csv(expected_file, index=False)
+
+    params = {
+        "csv_path": relative,
+        "res1": 1,
+        "res2": 2,
+        "time1": 2,
+        "time2": 4,
+        "title": "Shift graph",
+        "label": "region",
+        "roll_avg": 0,
+        "color": "black",
+    }
+    drawn = []
+    real_draw = dispatcher.core.shift2graph
+    real_read = pd.read_csv
+
+    def spy(shift_data, output_path, title, label, **kwargs):
+        drawn.append(shift_data.copy())
+        return real_draw(shift_data, output_path, title, label, **kwargs)
+
+    def read_csv(path, *args, **kwargs):
+        if str(path).replace("\\", "/").endswith("shift.csv"):
+            raise AssertionError("shift must not read shift.csv back")
+        return real_read(path, *args, **kwargs)
+
+    monkeypatch.setattr(dispatcher.core, "shift2graph", spy)
+    monkeypatch.setattr(pd, "read_csv", read_csv)
+    new = dispatcher.run_job("shift", params, "session-one", "job-new")
+    assert new["outputs"] == ["shift.csv", "graph.png"]
+    new_csv = data / "sessions" / "session-one" / "results" / "job-new" / "shift.csv"
+    assert new_csv.read_bytes() == expected_file.read_bytes()
+    graph = data / "sessions" / "session-one" / "results" / "job-new" / "graph.png"
+    assert graph.is_file() and graph.stat().st_size > 0
+    assert len(drawn) == 1
+    assert drawn[0]["frame"].tolist() == expected["frame"].tolist()
+    assert drawn[0]["shift"].tolist() == expected["shift"].tolist()
+
+
+def test_cleanup_keeps_shift_inputs_including_the_old_names():
+    from app.retention import _PATHS_BY_FUNCTION
+
+    assert _PATHS_BY_FUNCTION["shift"] == ("csv_path",)
+    assert _PATHS_BY_FUNCTION["matrix2shift"] == ("csv_path",)
+    assert _PATHS_BY_FUNCTION["shift2graph"] == ("shift_csv_path",)
+
+
+def test_old_shift_names_are_unknown(monkeypatch, tmp_path):
     _point_data_at(monkeypatch, tmp_path)
     from app.core import dispatcher
 
-    with pytest.raises(TrajMapError, match="^The shift CSV was not found.$"):
-        dispatcher.run_job(
-            "shift2graph",
-            {"shift_csv_path": "uploads/missing.csv"},
-            "session-one",
-            "job-missing-shift",
-        )
+    for name in ("matrix2shift", "shift2graph"):
+        with pytest.raises(TrajMapError, match=rf"^Unknown function: {name}$"):
+            dispatcher.run_job(name, {}, "session-one", "job-old")
 

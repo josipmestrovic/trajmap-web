@@ -2,9 +2,10 @@
 resolves every path inside the session directory. Preprocessing calls Matej
 Kožić's traj2pdb2csv, and the trajectory map calls his matrix2map. Average
 and difference go through the adapter into matrix_average and matrix_diff.
-The shift graph stays in trajmap_core. Its x-axis follows the frames in its
-CSV unless the caller sets the limits. The y-axis fits the data unless y_max
-is set."""
+The shift job calls trajmap_core.matrix2shift and trajmap_core.shift2graph.
+It writes shift.csv and draws graph.png from that same series. The x-axis
+follows the frames unless the caller sets the limits. The y-axis fits the
+data unless y_max is set."""
 
 from __future__ import annotations
 
@@ -22,8 +23,7 @@ FUNCTION_NAMES = {
     "preprocess",
     "validate_csv",
     "matrix2map",
-    "matrix2shift",
-    "shift2graph",
+    "shift",
     "matrix_average",
     "matrix_subtract",
 }
@@ -238,11 +238,16 @@ def _shift_range_error(n_residues: int, n_frames: int) -> TrajMapError:
     )
 
 
-def _handle_matrix2shift(params: dict, session_id: str, job_id: str) -> dict:
+def _adjusted_shift(params: dict, session_id: str) -> pd.DataFrame:
+    """Validate the range once and return the series with frames increased by 2.
+
+    The form uses the core's numbers: residue 1 is row 0, frame 2 is column 0.
+    The extra 2 is the empty reference frame. Callers write shift.csv from this
+    series and draw the graph from it, without reading that file back.
+    """
     csv_path = _session_path(session_id, params, "csv_path")
     matrix = core.csv2matrix(csv_path)
     n_residues, n_frames = matrix.shape
-    # The form uses the core's numbers: residue 1 is row 0, frame 2 is column 0.
     res1 = _whole_number(params.get("res1"), "res1")
     res2 = _whole_number(params.get("res2"), "res2")
     frame1 = _whole_number(params.get("time1"), "time1")
@@ -263,19 +268,18 @@ def _handle_matrix2shift(params: dict, session_id: str, job_id: str) -> dict:
     )
     shift_data = shift_data.copy()
     shift_data["frame"] = shift_data["frame"] + 2
-    output_path = _out_path(session_id, job_id, "shift.csv")
-    shift_data.to_csv(output_path, index=False)
-    return {"outputs": ["shift.csv"], "metadata": {"n_points": len(shift_data)}}
+    return shift_data
 
 
-def _handle_shift2graph(params: dict, session_id: str, job_id: str) -> dict:
-    shift_csv_path = _session_path(session_id, params, "shift_csv_path")
-    try:
-        shift_data = pd.read_csv(shift_csv_path)
-    except FileNotFoundError as exc:
-        raise TrajMapError("The shift CSV was not found.") from exc
+def _write_shift_csv(shift_data: pd.DataFrame, session_id: str, job_id: str) -> None:
+    shift_data.to_csv(_out_path(session_id, job_id, "shift.csv"), index=False)
+
+
+def _draw_shift_graph(
+    shift_data: pd.DataFrame, params: dict, session_id: str, job_id: str
+) -> dict:
+    """Draw graph.png from the series already in memory."""
     output_path = _out_path(session_id, job_id, "graph.png")
-
     x_min_given = "x_min" in params
     x_max_given = "x_max" in params
     x_min = (
@@ -302,7 +306,7 @@ def _handle_shift2graph(params: dict, session_id: str, job_id: str) -> dict:
     else:
         y_max = None
 
-    meta = core.shift2graph(
+    return core.shift2graph(
         shift_data,
         output_path,
         title=params.get("title", ""),
@@ -319,7 +323,16 @@ def _handle_shift2graph(params: dict, session_id: str, job_id: str) -> dict:
         color=params.get("color", "black"),
         dpi=_whole_number(params.get("dpi", 300), "dpi"),
     )
-    return {"outputs": ["graph.png"], "metadata": meta}
+
+
+def _handle_shift(params: dict, session_id: str, job_id: str) -> dict:
+    shift_data = _adjusted_shift(params, session_id)
+    _write_shift_csv(shift_data, session_id, job_id)
+    _draw_shift_graph(shift_data, params, session_id, job_id)
+    return {
+        "outputs": ["shift.csv", "graph.png"],
+        "metadata": {"n_points": len(shift_data)},
+    }
 
 
 def _handle_matrix_average(params: dict, session_id: str, job_id: str) -> dict:
@@ -346,8 +359,7 @@ _HANDLERS: dict[str, Callable[[dict, str, str], dict]] = {
     "preprocess": _handle_preprocess,
     "validate_csv": _handle_validate_csv,
     "matrix2map": _handle_matrix2map,
-    "matrix2shift": _handle_matrix2shift,
-    "shift2graph": _handle_shift2graph,
+    "shift": _handle_shift,
     "matrix_average": _handle_matrix_average,
     "matrix_subtract": _handle_matrix_subtract,
 }
