@@ -1,7 +1,9 @@
 """Read-only view of the limits the app can show.
 
 Nothing here enforces a limit. File limits are enforced from PR 8.
-The average cap is enforced from PR 7.
+The average cap is enforced when a job is submitted and again in the worker.
+TRAJMAP_MAX_TICKS is not included. Explicit map tick steps are checked
+on the map job, not on the shift graph.
 """
 
 from . import config

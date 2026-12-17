@@ -7,11 +7,11 @@ his matrix2map. Average and difference go through the adapter into
 matrix_average and matrix_diff. The shift job calls trajmap_core.matrix2shift
 and trajmap_core.shift2graph. It writes shift.csv and draws graph.png from
 that same series. The x-axis follows the frames unless the caller sets the
-limits. The y-axis fits the data unless y_max is set."""
+limits. The y-axis fits the data unless y_max is set. Number checks
+live in app/validation.py. The private names below are aliases."""
 
 from __future__ import annotations
 
-import math
 from typing import Callable
 
 import pandas as pd
@@ -20,6 +20,16 @@ from . import trajmap_core as core
 from .core_adapter import average, difference, preprocess, render_map
 from .errors import TrajMapError
 from .. import config, jobs, sessions
+from ..validation import (
+    NICE_STEPS as _NICE_STEPS,
+    axis_ticks as _axis_ticks,
+    finite_number as _finite_number,
+    major_step as _major_step,
+    map_color_limits as _map_color_limits,
+    capped_tick_errors,
+    minor_step as _minor_step,
+    whole_number as _whole_number,
+)
 
 FUNCTION_NAMES = {
     "preprocess",
@@ -118,94 +128,6 @@ def _handle_validate_csv(params: dict, session_id: str, job_id: str) -> dict:
     }
 
 
-def _whole_number(value, label: str) -> int:
-    if isinstance(value, bool) or value is None:
-        raise TrajMapError(f"{label} must be a whole number.")
-    try:
-        number = float(value)
-    except (TypeError, ValueError) as exc:
-        raise TrajMapError(f"{label} must be a whole number.") from exc
-    if not math.isfinite(number) or not number.is_integer():
-        raise TrajMapError(f"{label} must be a whole number.")
-    return int(number)
-
-
-def _finite_number(value, label: str) -> float:
-    if isinstance(value, bool) or value is None:
-        raise TrajMapError(f"{label} must be a finite number.")
-    try:
-        number = float(value)
-    except (TypeError, ValueError) as exc:
-        raise TrajMapError(f"{label} must be a finite number.") from exc
-    if not math.isfinite(number):
-        raise TrajMapError(f"{label} must be a finite number.")
-    return number
-
-
-_NICE_STEPS = (
-    1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500,
-    1000, 2000, 5000, 10000, 20000, 25000, 50000, 100000,
-)
-
-
-def _major_step(span: int) -> int:
-    """Nice step that puts about five major ticks across the axis."""
-    span = max(int(span), 1)
-    steps = [step for step in _NICE_STEPS if step <= span] or [1]
-
-    def tick_count(step: int) -> int:
-        return (span // step) + 1
-
-    in_band = [step for step in steps if 4 <= tick_count(step) <= 6]
-    pool = in_band or steps
-    return min(pool, key=lambda step: (abs(tick_count(step) - 5), -step))
-
-
-def _minor_step(major: int) -> int:
-    """Largest nice step below the major step that divides it."""
-    if major <= 1:
-        return 1
-    for step in reversed(_NICE_STEPS):
-        if step < major and major % step == 0:
-            return step
-    return 1
-
-
-def _axis_ticks(params: dict, major_key: str, minor_key: str, span: int) -> tuple[int, int]:
-    """Use requested tick steps, or choose them from the matrix size."""
-    if major_key in params:
-        major = _whole_number(params[major_key], major_key)
-    else:
-        major = _major_step(span)
-    if minor_key in params:
-        minor = _whole_number(params[minor_key], minor_key)
-    else:
-        minor = _minor_step(major)
-    return major, minor
-
-
-def _map_color_limits(params: dict, cmap: int) -> tuple[float, float]:
-    """Range for matrix2map.
-
-    The core draws whatever vmin and vmax it is given. Seismic maps (1 and 3)
-    stay symmetric around zero here, including when only one limit was sent.
-    """
-    seismic = cmap in (1, 3)
-    has_min = "vmin" in params
-    has_max = "vmax" in params
-    if seismic and has_min != has_max:
-        if has_min:
-            vmin = _finite_number(params["vmin"], "vmin")
-            return vmin, -vmin
-        vmax = _finite_number(params["vmax"], "vmax")
-        return -vmax, vmax
-    if not has_min and not has_max:
-        return (-7.0, 7.0) if seismic else (0.0, 7.0)
-    vmin = _finite_number(params["vmin"], "vmin") if has_min else 0.0
-    vmax = _finite_number(params["vmax"], "vmax") if has_max else 7.0
-    return vmin, vmax
-
-
 _SOURCE_MATRIX = "The source matrix is not available."
 
 
@@ -269,6 +191,10 @@ def _handle_matrix2map(params: dict, session_id: str, job_id: str) -> dict:
     n_residues, n_frames = matrix.shape
     x_major, x_minor = _axis_ticks(params, "x_major", "x_minor", n_frames)
     y_major, y_minor = _axis_ticks(params, "y_major", "y_minor", n_residues)
+    # Automatic ticks stay as axis_ticks chose them. An explicit major step
+    # also caps the minor step derived from it. A non-positive step is still
+    # reported by render_map.
+    _reject_dense_map_ticks(params, n_residues, n_frames)
     meta = render_map(
         matrix,
         output_path,
@@ -283,6 +209,21 @@ def _handle_matrix2map(params: dict, session_id: str, job_id: str) -> dict:
         aspect=_whole_number(params.get("aspect", 0), "aspect"),
     )
     return {"outputs": ["map.png"], "metadata": meta}
+
+
+def _reject_dense_map_ticks(params: dict, n_residues: int, n_frames: int) -> None:
+    """Fail a map job whose tick step would draw too many marks.
+
+    The x count includes the reference column and the core's pad column,
+    because those are in the row matplotlib labels. A minor mark that sits
+    on a major mark is not counted. A minor step derived from an explicit
+    major step is counted too.
+    """
+    found = capped_tick_errors(
+        params, x_span=n_frames + 2, y_span=n_residues,
+    )
+    if found:
+        raise TrajMapError(next(iter(found.values())))
 
 
 def _shift_range_error(n_residues: int, n_frames: int) -> TrajMapError:
@@ -394,6 +335,12 @@ def _handle_shift(params: dict, session_id: str, job_id: str) -> dict:
 def _handle_matrix_average(params: dict, session_id: str, job_id: str) -> dict:
     csv_paths = _session_paths(session_id, params, "csv_paths")
     matrices = [core.csv2matrix(p) for p in csv_paths]
+    # average() still rejects one matrix. The cap is read here, so a job
+    # queued under a higher setting fails when that setting is lowered.
+    if len(matrices) > config.MAX_AVERAGE_MATRICES:
+        raise TrajMapError(
+            f"You can average at most {config.MAX_AVERAGE_MATRICES} matrices."
+        )
     result = average(matrices)
     output_path = _out_path(session_id, job_id, "average.csv")
     result.to_csv(output_path, index=False)

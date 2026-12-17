@@ -9,7 +9,10 @@ no cookie and sends the privacy headers.
 POST /api/jobs accepts from_token for matrix2map and shift. The child reads
 the parent's matrix and expires with the parent. A miss on that parent is
 the same 404 as an unknown job. A second live child of the same function
-is 409. A client-supplied csv_from_job is 400.
+is 409. A client-supplied csv_from_job is 400. A parameter that fails a
+known rule is 422: the body has the first message as error and every
+message under fields. A path that leaves the session, or a file that is
+missing, a directory, or a symlink, is the same 422. No job row is stored.
 
 GET /api/results/<token>/<name> sends one file of a finished job. Every
 miss is the same JSON 404, including an expired job and the old files URL.
@@ -27,6 +30,7 @@ from flask import Blueprint, jsonify, request, send_from_directory
 
 from .. import config, jobs, sessions
 from ..limits import current_limits
+from ..validation import check_input_files, validate_params
 from ..result_view import build_result, output_file
 from ..core.dispatcher import FUNCTION_NAMES
 from ..core.sample_data import get_sample_csv_path
@@ -45,7 +49,11 @@ _DOWNLOAD_TYPES = {
 
 @api_bp.route("/limits", methods=["GET"])
 def limits():
-    """Numbers for the limits panel. File limits and the average cap are not enforced yet."""
+    """Numbers for the limits panel. File limits are not enforced yet.
+
+    The average cap is enforced when a job is submitted and in the worker.
+    TRAJMAP_MAX_TICKS is not in this response.
+    """
     return jsonify(current_limits())
 
 
@@ -95,7 +103,9 @@ def _usable_parent(parent: dict | None) -> bool:
 @api_bp.route("/jobs", methods=["POST"])
 def create_job():
     session_id = get_or_create_session_id()
-    payload = request.get_json(silent=True) or {}
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        return jsonify({"error": "Request body must be a JSON object."}), 400
     function = payload.get("function")
     params = payload.get("params", {})
 
@@ -106,6 +116,12 @@ def create_job():
     if "from_token" not in payload:
         if "csv_from_job" in params:
             return jsonify({"error": "csv_from_job is not allowed."}), 400
+        errors = validate_params(function, params)
+        if errors:
+            return _invalid_params(errors)
+        errors = check_input_files(function, params, session_id)
+        if errors:
+            return _invalid_params(errors)
         job_id = jobs.create_job(session_id, function, params)
         token = jobs.get_job(job_id)["token"]
         return jsonify({"job_id": job_id, "status": "queued", "token": token})
@@ -117,6 +133,14 @@ def create_job():
     parent = jobs.get_job_by_token(payload.get("from_token"))
     if not _usable_parent(parent):
         return _job_not_found()
+    errors = validate_params(function, params, matrix_from_parent=True)
+    if errors:
+        return _invalid_params(errors)
+    errors = check_input_files(
+        function, params, session_id, matrix_from_parent=True,
+    )
+    if errors:
+        return _invalid_params(errors)
     child_params = dict(params)
     child_params["csv_from_job"] = parent["id"]
     result = jobs.create_child_job(
@@ -136,6 +160,14 @@ def create_job():
         "status": "queued",
         "token": result["token"],
     })
+
+
+def _invalid_params(errors: dict[str, str]):
+    """422 with the first message and the full field map. Nothing is stored."""
+    return jsonify({
+        "error": next(iter(errors.values())),
+        "fields": errors,
+    }), 422
 
 
 def _job_not_found():

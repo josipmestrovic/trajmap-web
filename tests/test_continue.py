@@ -336,7 +336,11 @@ def test_from_token_rejects_the_wrong_function_and_a_client_path():
 
     parent_id = _parent_matrix()
     token = jobs.get_job(parent_id)["token"]
-    client, _caller_id = _caller()
+    client, caller = _caller()
+    from app import sessions
+
+    uploads = sessions.session_dir(caller) / "uploads"
+    (uploads / "matrix.csv").write_text("a,b\n1,2\n", encoding="utf-8")
     wrong = client.post("/api/jobs", json={
         "function": "preprocess",
         "from_token": token,

@@ -1,4 +1,8 @@
-"""The read-only limits view. Enforcement arrives in later pull requests."""
+"""The read-only limits view. It does not enforce a limit.
+
+The average cap is enforced when a job is submitted and in the worker.
+TRAJMAP_MAX_TICKS is not part of this view.
+"""
 
 from app.core.dispatcher import FUNCTION_NAMES
 from app.limits import analysis_names, current_limits

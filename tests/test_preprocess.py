@@ -140,6 +140,14 @@ def test_api_queues_preprocess_and_rejects_old_names(monkeypatch, tmp_path):
     from app import create_app
 
     client = create_app().test_client()
+    client.get("/")
+    with client.session_transaction() as flask_session:
+        session_id = flask_session["sid"]
+    from app import sessions
+
+    uploads = sessions.session_dir(session_id) / "uploads"
+    (uploads / "topology.pdb").write_bytes(b"ATOM\n")
+    (uploads / "trajectory.pdb").write_bytes(b"ATOM\n")
     accepted = client.post("/api/jobs", json={
         "function": "preprocess",
         "params": {
