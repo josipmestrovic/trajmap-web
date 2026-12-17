@@ -789,28 +789,94 @@ def remove_empty_sessions(now=None, dry_run: bool = False) -> list[str]:
     return removed
 
 
-def run_cleanup(now=None, dry_run: bool = False) -> list[str]:
+def _expired_upload_paths(now: datetime) -> list[str]:
+    """Upload paths of jobs this run would delete. Age does not matter."""
+    found: list[str] = []
+    seen: set[tuple[str, str]] = set()
+    for job in _load_jobs():
+        session_id = job.get("session_id") or ""
+        if not sessions.is_hex_id(job.get("id") or "") or not sessions.is_hex_id(session_id):
+            continue
+        if jobs.effective_status(job, now=now) != jobs.STATUS_EXPIRED:
+            continue
+        for relative in _input_paths(job):
+            if not relative.startswith("uploads/"):
+                continue
+            key = (session_id, relative)
+            if key in seen:
+                continue
+            seen.add(key)
+            found.append(relative)
+    return found
+
+
+def _old_tombstone_hashes(cutoff: datetime) -> list[str]:
+    """Hashes whose deleted_at is strictly before cutoff. Nothing is deleted."""
+    conn = db.get_connection()
+    try:
+        rows = conn.execute("SELECT token_hash, deleted_at FROM tombstones").fetchall()
+    finally:
+        conn.close()
+    found = []
+    for row in rows:
+        try:
+            deleted = jobs._parse_utc(row["deleted_at"])
+        except (TypeError, ValueError):
+            continue
+        if deleted < cutoff:
+            found.append(row["token_hash"])
+    return found
+
+
+def run_cleanup(now=None, dry_run: bool = False):
     """Delete expired jobs, then idle sessions. A failed step does not stop the next.
 
-    dry_run lists the expired job ids and does not call the session cleanup,
-    because that cleanup has no dry run and would delete.
+    dry_run reports the jobs, uploads, sessions, and tombstones a real run
+    would delete, and deletes nothing. A real run returns the expired job ids.
+    The session cleanup has no dry run, so it runs only for a real cleanup.
     """
+    moment = _as_utc(now)
     deleted: list[str] = []
+    expired_uploads = _expired_upload_paths(moment) if dry_run else []
     try:
         deleted = expire_jobs(now, dry_run=dry_run)
     except Exception:
         logger.exception("Could not delete expired jobs.")
+    swept: list[str] = []
     try:
-        sweep_orphan_uploads(now, dry_run=dry_run)
+        swept = sweep_orphan_uploads(now, dry_run=dry_run)
     except Exception:
         logger.exception("Could not delete unused uploads.")
+    emptied: list[str] = []
     try:
-        remove_empty_sessions(now, dry_run=dry_run)
+        emptied = remove_empty_sessions(now, dry_run=dry_run)
     except Exception:
         logger.exception("Could not delete empty sessions.")
+    tombstones: list[str] = []
+    try:
+        cutoff = moment - timedelta(days=config.TOMBSTONE_DAYS)
+        tombstones = _old_tombstone_hashes(cutoff)
+        if not dry_run and tombstones:
+            jobs.purge_tombstones(cutoff)
+    except Exception:
+        logger.exception("Could not forget old tombstones.")
     if not dry_run:
         try:
             cleanup_expired_sessions(now if isinstance(now, datetime) else None)
         except Exception:
             logger.exception("Session cleanup failed.")
-    return deleted
+    if not dry_run:
+        return deleted
+    uploads: list[str] = []
+    seen_uploads: set[str] = set()
+    for relative in expired_uploads + swept:
+        if relative in seen_uploads:
+            continue
+        seen_uploads.add(relative)
+        uploads.append(relative)
+    return {
+        "jobs": deleted,
+        "uploads": uploads,
+        "sessions": emptied,
+        "tombstones": tombstones,
+    }

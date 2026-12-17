@@ -230,7 +230,9 @@ def test_dry_run_lists_the_job_and_deletes_nothing(monkeypatch, tmp_path):
     )
     upload = folder / "uploads" / "a.csv"
     upload.write_text("a\n", encoding="utf-8")
-    assert run_cleanup(_NOW, dry_run=True) == [job_id]
+    report = run_cleanup(_NOW, dry_run=True)
+    assert report["jobs"] == [job_id]
+    assert "uploads/a.csv" in report["uploads"]
     assert upload.is_file()
     assert jobs.get_job(job_id) is not None
     assert run_cleanup(_NOW) == [job_id]
@@ -546,3 +548,132 @@ def test_a_session_with_a_fresh_upload_and_no_job_is_kept(monkeypatch, tmp_path)
     assert run_cleanup(_NOW) == []
     assert folder.is_dir()
     assert fresh.is_file()
+
+
+def _drop_job_keep_tombstone(job_id: str, deleted_at: str) -> str:
+    from app import db, jobs
+
+    token = jobs.get_job(job_id)["token"]
+    jobs.add_tombstone(token, _PAST)
+    conn = db.get_connection()
+    try:
+        conn.execute(
+            "UPDATE tombstones SET deleted_at = ? WHERE token_hash = ?",
+            (deleted_at, jobs.token_hash(token)),
+        )
+        conn.execute("DELETE FROM jobs WHERE id = ?", (job_id,))
+        conn.commit()
+    finally:
+        conn.close()
+    return token
+
+
+def test_a_young_tombstone_still_answers_expired(monkeypatch, tmp_path):
+    _ready(monkeypatch, tmp_path)
+    from app import create_app, jobs
+    from app.retention import run_cleanup
+
+    job_id = jobs.create_job(_SESSION_A, "matrix2map", {}, expires_at=_FUTURE)
+    deleted_at = (_NOW - timedelta(days=1)).isoformat()
+    token = _drop_job_keep_tombstone(job_id, deleted_at)
+    assert run_cleanup(_NOW) == []
+    app = create_app()
+    api = app.test_client().get("/api/jobs/" + token)
+    assert api.status_code == 200
+    assert api.get_json() == {"status": "expired", "outputs": []}
+    page = app.test_client().get("/result/" + token)
+    assert page.status_code == 200
+    assert "Session expired" in page.get_data(as_text=True)
+
+
+def test_an_old_tombstone_is_purged_and_the_token_is_a_404(monkeypatch, tmp_path):
+    _ready(monkeypatch, tmp_path)
+    from app import create_app, jobs
+    from app.retention import run_cleanup
+
+    job_id = jobs.create_job(_SESSION_A, "matrix2map", {}, expires_at=_FUTURE)
+    token = _drop_job_keep_tombstone(job_id, "1999-01-01T00:00:00+00:00")
+    app = create_app()
+    client = app.test_client()
+    unknown_api = client.get("/api/jobs/" + ("A" * 43))
+    unknown_page = client.get("/result/" + ("B" * 43))
+    assert run_cleanup(_NOW) == []
+    assert jobs.is_tombstoned(token) is False
+    api = client.get("/api/jobs/" + token)
+    assert api.status_code == 404
+    assert api.get_json() == unknown_api.get_json()
+    assert api.headers.getlist("Set-Cookie") == []
+    for name in ("X-Robots-Tag", "Referrer-Policy", "Cache-Control"):
+        assert api.headers[name] == unknown_api.headers[name]
+    page = client.get("/result/" + token)
+    assert page.status_code == 404
+    assert page.get_data() == unknown_page.get_data()
+    assert page.headers.getlist("Set-Cookie") == []
+
+
+def test_a_failed_step_does_not_stop_the_next(monkeypatch, tmp_path):
+    _ready(monkeypatch, tmp_path)
+    from app import jobs
+    from app import retention
+
+    job_id = jobs.create_job(_SESSION_A, "matrix2map", {}, expires_at=_FUTURE)
+    token = _drop_job_keep_tombstone(job_id, "1999-01-01T00:00:00+00:00")
+
+    def explode(*_args, **_kwargs):
+        raise RuntimeError("sweep exploded")
+
+    monkeypatch.setattr(retention, "sweep_orphan_uploads", explode)
+    assert retention.run_cleanup(_NOW) == []
+    assert jobs.is_tombstoned(token) is False
+
+
+def test_a_second_cleanup_changes_nothing(monkeypatch, tmp_path):
+    data = _ready(monkeypatch, tmp_path)
+    from app.retention import run_cleanup
+
+    folder = _session(data, _SESSION_A)
+    old = folder / "uploads" / "old.csv"
+    old.write_text("o\n", encoding="utf-8")
+    _stamp(old, _NOW - timedelta(hours=48))
+    assert run_cleanup(_NOW) == []
+    assert not old.exists()
+    assert run_cleanup(_NOW) == []
+    assert not old.exists()
+
+
+def test_dry_run_reports_every_step_and_deletes_nothing(monkeypatch, tmp_path):
+    data = _ready(monkeypatch, tmp_path)
+    from app import jobs
+    from app.retention import run_cleanup
+
+    folder = _session(data, _SESSION_A)
+    job_id = jobs.create_job(
+        _SESSION_A, "matrix2map", {"csv_path": "uploads/a.csv"}, expires_at=_PAST
+    )
+    upload = folder / "uploads" / "a.csv"
+    upload.write_text("a\n", encoding="utf-8")
+    extra = folder / "uploads" / "old.csv"
+    extra.write_text("o\n", encoding="utf-8")
+    _stamp(extra, _NOW - timedelta(hours=48))
+    abandoned_id = "ef" * 16
+    abandoned = data / "sessions" / abandoned_id / "uploads"
+    abandoned.mkdir(parents=True)
+    leftover = abandoned / "abandoned.csv"
+    leftover.write_text("x\n", encoding="utf-8")
+    _stamp(leftover, _NOW - timedelta(hours=48))
+    other = jobs.create_job("cd" * 16, "matrix2map", {}, expires_at=_FUTURE)
+    token = _drop_job_keep_tombstone(other, "1999-01-01T00:00:00+00:00")
+
+    report = run_cleanup(_NOW, dry_run=True)
+    assert report["jobs"] == [job_id]
+    assert "uploads/a.csv" in report["uploads"]
+    assert "uploads/old.csv" in report["uploads"]
+    assert "uploads/abandoned.csv" in report["uploads"]
+    assert abandoned_id in report["sessions"]
+    assert jobs.token_hash(token) in report["tombstones"]
+    assert upload.is_file()
+    assert extra.is_file()
+    assert leftover.is_file()
+    assert abandoned.parent.is_dir()
+    assert jobs.get_job(job_id) is not None
+    assert jobs.is_tombstoned(token) is True
