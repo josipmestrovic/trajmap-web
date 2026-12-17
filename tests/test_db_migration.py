@@ -10,13 +10,10 @@ from app.db import SCHEMA, init_db
 
 
 def _point_at(monkeypatch, tmp_path):
+    """The database path the autouse fixture already pointed at this test."""
     from app import config
 
-    data = tmp_path / "data"
-    monkeypatch.setattr(config, "DATA_DIR", data)
-    monkeypatch.setattr(config, "SESSIONS_DIR", data / "sessions")
-    monkeypatch.setattr(config, "DB_PATH", data / "trajmap.db")
-    return data / "trajmap.db"
+    return config.DB_PATH
 
 
 def _user_version(path) -> int:
