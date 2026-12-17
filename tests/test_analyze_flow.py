@@ -116,44 +116,19 @@ def test_matrix_jobs_reject_infinity(monkeypatch, tmp_path, function, params):
         dispatcher.run_job(function, params, "session-one", "job-inf")
 
 
-def test_matrices_are_the_callers_finished_csvs_newest_first(monkeypatch, tmp_path):
-    data = _point_data_at(monkeypatch, tmp_path)
-    from app import create_app, jobs
+def test_the_matrices_endpoint_is_gone():
+    from app import create_app
 
     app = create_app()
-    owner = app.test_client()
-    owner.get("/")
-    with owner.session_transaction() as sess:
-        session_id = sess["sid"]
+    response = app.test_client().get("/api/matrices")
+    assert response.status_code == 404
 
-    older = jobs.create_job(session_id, "preprocess", {})
-    jobs.mark_finished(older, ["matrix.csv"], {"n_residues": 3, "n_frames": 4})
-    shift = jobs.create_job(session_id, "matrix2shift", {})
-    jobs.mark_finished(shift, ["shift.csv"], {"n_points": 3})
-    queued = jobs.create_job(session_id, "matrix_average", {})
-    newer = jobs.create_job(session_id, "matrix_subtract", {})
-    jobs.mark_finished(newer, ["difference.csv"], {})
 
-    body = owner.get("/api/matrices").get_json()
-    matrices = body["matrices"]
-    assert [item["job_id"] for item in matrices] == [newer, older]
-    assert matrices[0]["label"] == "Difference"
-    assert matrices[0]["path"] == f"results/{newer}/difference.csv"
-    assert "n_residues" not in matrices[0]
-    assert matrices[1]["label"] == "Preprocess"
-    assert matrices[1]["n_residues"] == 3
-    assert matrices[1]["n_frames"] == 4
-    assert matrices[1]["path"] == f"results/{older}/matrix.csv"
+def _source(client, job_id):
+    from app import jobs
 
-    token = jobs.get_job(older)["token"]
-    status = owner.get(f"/api/jobs/{token}").get_json()
-    assert "session_id" not in status
-
-    other = app.test_client()
-    other.get("/")
-    assert other.get("/api/matrices").get_json() == {"matrices": []}
-    assert other.get(f"/api/jobs/{older}").status_code == 404
-    assert queued
+    token = jobs.get_job(job_id)["token"]
+    return client.get("/api/jobs/" + token).get_json()["params"]["source"]
 
 
 def test_preprocess_labels_include_the_trajectory_name(monkeypatch, tmp_path):
@@ -176,11 +151,9 @@ def test_preprocess_labels_include_the_trajectory_name(monkeypatch, tmp_path):
     })
     jobs.mark_finished(second, ["matrix.csv"], {"n_residues": 40, "n_frames": 50})
 
-    labels = [item["label"] for item in client.get("/api/matrices").get_json()["matrices"]]
-    assert "op_30223_m1.xtc" in labels[0]
-    assert "op_30223_m0.xtc" in labels[1]
-    assert labels[0] != labels[1]
-    assert "40" not in labels[0]
+    assert _source(client, second) == "op_30223_m1.xtc"
+    assert _source(client, first) == "op_30223_m0.xtc"
+    assert "40" not in _source(client, second)
 
     averaged = jobs.create_job(session_id, "matrix_average", {
         "csv_paths": [
@@ -189,9 +162,7 @@ def test_preprocess_labels_include_the_trajectory_name(monkeypatch, tmp_path):
         ],
     })
     jobs.mark_finished(averaged, ["average.csv"], {"n_matrices": 2})
-    newest = client.get("/api/matrices").get_json()["matrices"][0]
-    assert newest["label"] == "Average op_30223_m0.csv + op_30223_m1.csv"
-    assert newest["created_at"]
+    assert _source(client, averaged) == "op_30223_m0.csv + op_30223_m1.csv"
 
 
 def test_combined_results_name_the_source_trajectories(monkeypatch, tmp_path):
@@ -244,19 +215,14 @@ def test_combined_results_name_the_source_trajectories(monkeypatch, tmp_path):
     })
     jobs.mark_finished(hidden, ["average.csv"], {})
 
-    by_id = {
-        item["job_id"]: item["label"]
-        for item in client.get("/api/matrices").get_json()["matrices"]
-    }
-    assert by_id[pair] == "Average op_30223_m0.xtc + op_30223_m1.xtc"
-    assert by_id[other] == "Average op_30223_m0.xtc + op_30223_m2.xtc"
-    assert by_id[pair] != by_id[other]
-    assert "op_30223_m0.xtc" in by_id[difference]
-    assert "op_30223_m1.xtc" in by_id[difference]
-    assert by_id[difference] == "Difference op_30223_m0.xtc - op_30223_m1.xtc"
-    assert by_id[wide] == "Average op_30223_m0.xtc + op_30223_m1.xtc + 2 more"
-    assert "secret_other.xtc" not in by_id[hidden]
-    assert by_id[hidden] == "Average matrix.csv + op_30223_m0.xtc"
+    assert _source(client, pair) == "op_30223_m0.xtc + op_30223_m1.xtc"
+    assert _source(client, other) == "op_30223_m0.xtc + op_30223_m2.xtc"
+    assert _source(client, pair) != _source(client, other)
+    assert _source(client, difference) == "op_30223_m0.xtc - op_30223_m1.xtc"
+    assert _source(client, wide) == "op_30223_m0.xtc + op_30223_m1.xtc + 2 more"
+    hidden_source = _source(client, hidden)
+    assert "secret_other.xtc" not in hidden_source
+    assert hidden_source == "matrix.csv + op_30223_m0.xtc"
 
 
 def test_a_listed_matrix_can_be_averaged_and_drawn(monkeypatch, tmp_path):

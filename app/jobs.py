@@ -7,16 +7,17 @@ expired for queued and every terminal status, including finished, once the
 expiry has passed. A running job does not expire. expired is never stored.
 A tombstone keeps the hash of a deleted token, not the token.
 
-list_matrices is the session's finished matrix CSVs, newest first, for the
-analyze page to reuse without a new upload. interrupt_jobs_left_running
-marks every running job interrupted when the single worker starts after a
-restart. Queued jobs stay queued. claim_next_job skips a queued job whose
-expiry has passed and leaves that row queued.
+interrupt_jobs_left_running marks every running job interrupted when the
+single worker starts after a restart. Queued jobs stay queued.
+claim_next_job skips a queued job whose expiry has passed and leaves that
+row queued.
 
 result_view.build_result is the only public view of a job. Callers inside
 the app still receive the full row. create_child_job inserts a map or a
 shift linked to a preprocess job. The lookup of an existing child and the
-insert are one transaction.
+insert are one transaction. The analyze page does not reuse an earlier
+matrix; a new analysis uploads its CSVs, or a map or shift reads the
+parent matrix through from_token.
 """
 
 from __future__ import annotations
@@ -434,59 +435,6 @@ def purge_tombstones(older_than: datetime) -> int:
     finally:
         conn.close()
     return len(doomed)
-
-
-_MATRIX_OUTPUTS = {
-    "preprocess": ("matrix.csv", "Preprocess"),
-    "matrix_average": ("average.csv", "Average"),
-    "matrix_subtract": ("difference.csv", "Difference"),
-}
-
-
-def list_matrices(session_id: str) -> list[dict]:
-    """Finished matrix CSVs for one session, newest first.
-
-    The label names the trajectory. An average or a difference of files
-    under results/<job_id>/ uses that job's own source, so two combined
-    results are not the same line. More than three inputs keep the first
-    two names. The page turns created_at into the local clock time.
-    shift.csv is a series, not a matrix, so a shift job is not included.
-    """
-    conn = db_module.get_connection()
-    try:
-        rows = conn.execute(
-            "SELECT * FROM jobs WHERE session_id = ? AND status = 'finished' "
-            "ORDER BY created_at DESC",
-            (session_id,),
-        ).fetchall()
-    finally:
-        conn.close()
-
-    items = []
-    for row in rows:
-        job = _row_to_dict(row)
-        spec = _MATRIX_OUTPUTS.get(job["function"])
-        stored = job.get("outputs") or {}
-        filenames = stored.get("outputs") or []
-        if spec is None or spec[0] not in filenames:
-            continue
-        metadata = stored.get("metadata") or {}
-        source = _job_source(job)
-        label = spec[1] if not source else f"{spec[1]} {source}"
-        item = {
-            "job_id": job["id"],
-            "function": job["function"],
-            "label": label,
-            "source_name": source,
-            "path": f"results/{job['id']}/{spec[0]}",
-            "created_at": job["created_at"],
-        }
-        if "n_residues" in metadata:
-            item["n_residues"] = metadata["n_residues"]
-        if "n_frames" in metadata:
-            item["n_frames"] = metadata["n_frames"]
-        items.append(item)
-    return items
 
 
 def _file_label(path: str) -> str:
