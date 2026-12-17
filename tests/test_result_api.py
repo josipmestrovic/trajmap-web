@@ -327,8 +327,6 @@ def test_pages_still_refresh_the_cookie_and_a_hex_job_url_does_not():
 
 
 def test_a_token_request_does_not_create_or_touch_last_seen():
-    import os
-
     from app import create_app
 
     _ready()
@@ -342,13 +340,9 @@ def test_a_token_request_does_not_create_or_touch_last_seen():
         session_id = flask_session["sid"]
     folder = config.SESSIONS_DIR / session_id
     folder.mkdir()
-    marker = folder / ".last_seen"
-    marker.write_text("old", encoding="utf-8")
-    previous = marker.stat().st_mtime - 3600
-    os.utime(marker, (previous, previous))
-    stamped = marker.stat().st_mtime
+    client.get("/")
     client.get("/api/jobs/" + token)
-    assert marker.stat().st_mtime == stamped
+    assert not (folder / ".last_seen").exists()
 
 
 def test_token_responses_carry_the_privacy_headers():

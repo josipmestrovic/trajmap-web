@@ -1,12 +1,11 @@
 """Flask app factory. No ORM and no frontend build step, so the project stays small.
 
-The permanent cookie lasts as long as session retention. A page request
-slides it. A token request does not set one, even when the browser already
-has one. Static files do not set or refresh the cookie. A token lookup that has
-failed too often gets 429 and no cookie. The count is kept in this process.
-SESSION_COOKIE_SECURE follows
+The permanent cookie lasts as long as a submitted job's files are kept.
+A page request slides it. A token request does not set one, even when the
+browser already has one. Static files do not set or refresh the cookie.
+A token lookup that has failed too often gets 429 and no cookie. The count
+is kept in this process. SESSION_COOKIE_SECURE follows
 TRAJMAP_COOKIE_SECURE (default true) so plain HTTP can turn the flag off.
-An existing session directory gets a fresh .last_seen about every 10 minutes.
 The help page reads the retention setting from the app config.
 """
 
@@ -23,7 +22,6 @@ from .sessions import (
     TokenBypassSessionInterface,
     get_or_create_session_id,
     is_token_request,
-    touch_last_seen,
 )
 
 
@@ -60,9 +58,8 @@ def create_app(*, debug: bool = False) -> Flask:
         """Slide the cookie on an ordinary request. A token request is left alone."""
         if request.endpoint == "static" or is_token_request():
             return
-        session_id = get_or_create_session_id()
+        get_or_create_session_id()
         flask_session.modified = True
-        touch_last_seen(session_id)
 
     @app.before_request
     def _block_token_lookups():

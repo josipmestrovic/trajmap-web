@@ -72,30 +72,6 @@ def test_an_expired_queued_job_is_deleted_and_does_not_keep_the_session(monkeypa
     assert not folder.exists()
 
 
-def test_a_recent_last_seen_keeps_the_session_after_its_job_is_deleted(monkeypatch, tmp_path):
-    data = _ready(monkeypatch, tmp_path)
-    from app import jobs
-    from app.retention import run_cleanup
-
-    folder = _session(data, _SESSION_A)
-    job_id = jobs.create_job(
-        _SESSION_A, "matrix2map", {"csv_path": "uploads/a.csv"}, expires_at=_PAST
-    )
-    (folder / "uploads" / "a.csv").write_text("a\n", encoding="utf-8")
-    (folder / "session.json").write_text("{}\n", encoding="utf-8")
-    _age(folder, _NOW - timedelta(days=8))
-    seen = folder / ".last_seen"
-    seen.write_text("x", encoding="utf-8")
-    os.utime(seen, (_NOW.timestamp(), _NOW.timestamp()))
-
-    assert run_cleanup(_NOW) == [job_id]
-    assert jobs.get_job(job_id) is None
-    assert not (folder / "uploads" / "a.csv").exists()
-    assert folder.is_dir()
-    assert seen.is_file()
-    assert (folder / "session.json").is_file()
-
-
 def test_a_fractional_second_expiry_is_deleted(monkeypatch, tmp_path):
     _ready(monkeypatch, tmp_path)
     from app import jobs

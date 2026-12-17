@@ -1,19 +1,16 @@
 """Session handling: a UUID cookie with no login, a directory on disk,
 and a JSON log of calls so a run can be repeated.
 
-The cookie lifetime matches the retention period and slides on each ordinary
-request. A token request is skipped in the request hook and when the cookie
-is saved, so an existing cookie is not sent again.
-.last_seen is refreshed only when the session directory already exists, so a
-visit that never uploaded does not create folders. It is rewritten about
-every 10 minutes, and static files do not refresh it. Cleanup treats that
-file as activity.
+The cookie lifetime matches how long a submitted job's files are kept,
+and it slides on each ordinary request. A token request is skipped in the
+request hook and when the cookie is saved, so an existing cookie is not
+sent again. A visit that never uploaded does not create folders.
 """
 
 import json
 import re
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 
 from flask import session as flask_session
@@ -29,25 +26,6 @@ def get_or_create_session_id() -> str:
         flask_session["sid"] = sid
         flask_session.permanent = True
     return sid
-
-
-_LAST_SEEN_REFRESH = timedelta(minutes=10)
-
-
-def touch_last_seen(session_id: str) -> None:
-    """Update .last_seen when it is missing or older than about 10 minutes.
-
-    Do nothing when this session has no directory yet.
-    """
-    folder = config.SESSIONS_DIR / session_id
-    if not folder.is_dir():
-        return
-    marker = folder / ".last_seen"
-    if marker.is_file():
-        modified = datetime.fromtimestamp(marker.stat().st_mtime, timezone.utc)
-        if datetime.now(timezone.utc) - modified < _LAST_SEEN_REFRESH:
-            return
-    marker.write_text(datetime.now(timezone.utc).isoformat(), encoding="utf-8")
 
 
 def session_dir(session_id: str) -> Path:

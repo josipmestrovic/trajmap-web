@@ -683,53 +683,6 @@ def test_the_cookie_lifetime_matches_retention(monkeypatch, tmp_path):
     assert app.config["PERMANENT_SESSION_LIFETIME"] == timedelta(days=config.SESSION_RETENTION_DAYS)
 
 
-def test_a_request_touches_last_seen_only_when_the_directory_exists(monkeypatch, tmp_path):
-    data = _point_data_at(monkeypatch, tmp_path)
-    from app import create_app
-
-    client = create_app().test_client()
-    client.get("/")
-    with client.session_transaction() as sess:
-        session_id = sess["sid"]
-    folder = data / "sessions" / session_id
-    assert not folder.exists()
-
-    folder.mkdir(parents=True)
-    client.get("/")
-    assert (folder / ".last_seen").is_file()
-
-
-def test_last_seen_skips_static_files_and_a_fresh_marker(monkeypatch, tmp_path):
-    data = _point_data_at(monkeypatch, tmp_path)
-    from datetime import datetime, timedelta, timezone
-
-    from app import create_app
-
-    client = create_app().test_client()
-    client.get("/")
-    with client.session_transaction() as sess:
-        session_id = sess["sid"]
-    folder = data / "sessions" / session_id
-    folder.mkdir(parents=True)
-    marker = folder / ".last_seen"
-    marker.write_text("fresh", encoding="utf-8")
-    recent = datetime.now(timezone.utc) - timedelta(minutes=1)
-    _set_old(marker, recent)
-    recent_stamp = marker.stat().st_mtime
-
-    client.get("/static/style.css")
-    client.get("/")
-    assert marker.read_text(encoding="utf-8") == "fresh"
-    assert marker.stat().st_mtime == recent_stamp
-
-    stale = datetime.now(timezone.utc) - timedelta(minutes=11)
-    _set_old(marker, stale)
-    stale_stamp = marker.stat().st_mtime
-    client.get("/")
-    assert marker.read_text(encoding="utf-8") != "fresh"
-    assert marker.stat().st_mtime > stale_stamp
-
-
 def test_repeated_claim_errors_back_off_and_then_reset(monkeypatch, tmp_path):
     _point_data_at(monkeypatch, tmp_path)
     import sqlite3
