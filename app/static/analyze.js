@@ -162,6 +162,11 @@ document.getElementById("preproc-run").addEventListener("click", () => {
                 const label = item.id === "traj2pdb_output.pdb" ? "Aligned trajectory (PDB)" : item.id;
                 status.appendChild(resultFileLink(job.token, item.id, label));
             });
+            const openResult = document.createElement("a");
+            openResult.href = `/result/${encodeURIComponent(job.token)}`;
+            openResult.textContent = "Open the result";
+            status.appendChild(document.createTextNode(" "));
+            status.appendChild(openResult);
             const matrix = files.find((item) => item.id === "matrix.csv");
             try {
                 await refreshMatrices();
