@@ -3,7 +3,8 @@
 /result/<token> is the public result page. It does not look up a session.
 A miss and an extra path segment share one HTML 404. An expired job shows
 only the expiry sentence. A finished page links each output and shows the
-map and the shift graph.
+map and the shift graph. A finished preprocess job also links on to a map
+and a shift, or to the child that already exists.
 """
 
 from __future__ import annotations

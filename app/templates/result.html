@@ -32,6 +32,22 @@
 <p>Source: {{ view.params.source }}</p>
 {% endif %}
 <p>Finished: <time datetime="{{ view.finished_at }}">{{ when(view.finished_at) }}</time></p>
+{% if view.function == "preprocess" %}
+<p>
+{% if view.continuations and view.continuations.matrix2map %}
+<a href="{{ url_for('pages.result_page', token=view.continuations.matrix2map) }}">View trajectory map</a>
+{% else %}
+<a href="{{ url_for('pages.analyze') }}?from={{ token }}">Continue to trajectory map</a>
+{% endif %}
+</p>
+<p>
+{% if view.continuations and view.continuations.shift %}
+<a href="{{ url_for('pages.result_page', token=view.continuations.shift) }}">View shift graph</a>
+{% else %}
+<a href="{{ url_for('pages.analyze') }}?from={{ token }}">Continue to shift graph</a>
+{% endif %}
+</p>
+{% endif %}
 <ul>
 {% for item in view.outputs %}
 <li>
