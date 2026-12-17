@@ -27,7 +27,9 @@ def _source_label(job: dict) -> str:
     if named:
         return named
     params = job.get("params") or {}
-    for key in ("csv_path", "trajectory_path", "topology_path"):
+    # csv_path is the matrix for a shift job. shift_csv_path is the input a
+    # stored shift2graph row kept. The first name that is set is shown.
+    for key in ("csv_path", "shift_csv_path", "trajectory_path", "topology_path"):
         value = params.get(key)
         if isinstance(value, str) and value:
             return jobs._file_label(value)

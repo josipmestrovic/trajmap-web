@@ -298,6 +298,59 @@ def test_a_finished_graph_shows_the_shift_image():
     assert session_id not in text
 
 
+def test_a_finished_shift_names_the_matrix_file():
+    from app import create_app, jobs
+
+    _ready()
+    app = create_app()
+    session_id = "cd" * 16
+    prefix = "ab" * 16
+    job_id = jobs.create_job(
+        session_id,
+        "shift",
+        {"csv_path": f"uploads/{prefix}_sample_matrix.csv"},
+    )
+    jobs.mark_finished(job_id, ["shift.csv", "graph.png"], {"n_points": 3})
+    token = jobs.get_job(job_id)["token"]
+    text = app.test_client().get("/result/" + token).get_data(as_text=True)
+    assert "Function: shift" in text
+    assert "Source: sample_matrix.csv" in text
+
+
+def test_a_stored_shift_graph_names_its_csv():
+    from app import create_app, jobs
+
+    _ready()
+    app = create_app()
+    session_id = "cd" * 16
+    job_id = jobs.create_job(
+        session_id,
+        "shift2graph",
+        {"shift_csv_path": "results/oldjob/shift.csv"},
+    )
+    jobs.mark_finished(job_id, ["graph.png"], {})
+    token = jobs.get_job(job_id)["token"]
+    response = app.test_client().get("/result/" + token)
+    text = response.get_data(as_text=True)
+    assert response.status_code == 200
+    assert "Function: shift2graph" in text
+    assert "Source: shift.csv" in text
+
+
+def test_a_finished_job_with_no_input_name_omits_the_source_line():
+    from app import create_app, jobs
+
+    _ready()
+    app = create_app()
+    session_id = "cd" * 16
+    job_id = jobs.create_job(session_id, "matrix2map", {})
+    jobs.mark_finished(job_id, ["map.png"], {})
+    token = jobs.get_job(job_id)["token"]
+    text = app.test_client().get("/result/" + token).get_data(as_text=True)
+    assert "Function: matrix2map" in text
+    assert "Source:" not in text
+
+
 def test_a_finished_difference_has_a_link_and_no_image():
     from app import config, create_app, jobs
 
