@@ -15,6 +15,7 @@ async function uploadFile(inputElement) {
 // createJob returns {job_id, status, token}. The browser opens /result/<token>.
 // extra.fromToken is sent beside function and params. A 409 keeps that
 // existing child's token on the thrown error so the page can link to it.
+// A 422 keeps fields so the page can show each message beside its control.
 
 async function createJob(functionName, params, extra) {
     const body = { function: functionName, params };
@@ -30,7 +31,11 @@ async function createJob(functionName, params, extra) {
         error.token = data.token;
         throw error;
     }
-    if (!res.ok) throw new Error(data.error || "Could not create the job.");
+    if (!res.ok) {
+        const error = new Error(data.error || "Could not create the job.");
+        if (data.fields && typeof data.fields === "object") error.fields = data.fields;
+        throw error;
+    }
     return data;
 }
 

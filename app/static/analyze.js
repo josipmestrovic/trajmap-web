@@ -71,6 +71,45 @@ function showStatusError(status, error) {
     status.appendChild(link);
 }
 
+function sectionOf(element) {
+    return element.closest("section.workflow");
+}
+
+function clearFieldError(section, field) {
+    if (!section) return;
+    section.querySelectorAll(`[data-error-for="${field}"]`).forEach((slot) => {
+        slot.textContent = "";
+        slot.hidden = true;
+    });
+}
+
+function clearSectionErrors(section) {
+    section.querySelectorAll(".field-error").forEach((slot) => {
+        slot.textContent = "";
+        slot.hidden = true;
+    });
+}
+
+function showSectionErrors(section, fields) {
+    clearSectionErrors(section);
+    if (!fields) return;
+    Object.entries(fields).forEach(([field, message]) => {
+        section.querySelectorAll(`[data-error-for="${field}"]`).forEach((slot) => {
+            slot.textContent = message;
+            slot.hidden = false;
+        });
+    });
+}
+
+function onFieldEdited(event) {
+    const field = event.target.getAttribute("data-field");
+    if (!field) return;
+    clearFieldError(sectionOf(event.target), field);
+}
+
+document.addEventListener("input", onFieldEdited);
+document.addEventListener("change", onFieldEdited);
+
 async function applyFromMode() {
     const token = parentToken();
     if (!token) return;
@@ -112,7 +151,9 @@ async function whileRunning(button, action) {
 document.getElementById("preproc-run").addEventListener("click", () => {
     const button = document.getElementById("preproc-run");
     const status = document.getElementById("preproc-status");
+    const section = document.getElementById("preprocess-section");
     whileRunning(button, async () => {
+        clearSectionErrors(section);
         try {
             status.textContent = "Uploading files...";
             const topologyPath = await uploadFile(document.getElementById("topology-file"));
@@ -151,6 +192,7 @@ document.getElementById("preproc-run").addEventListener("click", () => {
             status.appendChild(openResult);
         } catch (e) {
             status.textContent = e.message;
+            showSectionErrors(section, e.fields);
         }
     });
 });
@@ -216,7 +258,9 @@ document.getElementById("map-vmax").addEventListener("input", onMapLimitInput);
 document.getElementById("map-run").addEventListener("click", () => {
     const button = document.getElementById("map-run");
     const status = document.getElementById("map-status");
+    const section = document.getElementById("map-section");
     whileRunning(button, async () => {
+        clearSectionErrors(section);
         try {
             const cmap = parseInt(document.getElementById("map-cmap").value, 10);
             const vmin = parseFloat(document.getElementById("map-vmin").value);
@@ -242,6 +286,7 @@ document.getElementById("map-run").addEventListener("click", () => {
             goToResults(job.token);
         } catch (e) {
             showStatusError(status, e);
+            showSectionErrors(section, e.fields);
         }
     });
 });
@@ -250,7 +295,9 @@ document.getElementById("map-run").addEventListener("click", () => {
 document.getElementById("shift-run").addEventListener("click", () => {
     const button = document.getElementById("shift-run");
     const status = document.getElementById("shift-status");
+    const section = document.getElementById("shift-section");
     whileRunning(button, async () => {
+        clearSectionErrors(section);
         try {
             status.textContent = "Reading the matrix...";
             const fromToken = parentToken();
@@ -279,6 +326,7 @@ document.getElementById("shift-run").addEventListener("click", () => {
             goToResults(job.token);
         } catch (e) {
             showStatusError(status, e);
+            showSectionErrors(section, e.fields);
         }
     });
 });
@@ -323,6 +371,7 @@ document.getElementById("average-add").addEventListener("click", () => {
     fileText.textContent = `Matrix ${letter} file`;
     const file = document.createElement("input");
     file.type = "file";
+    file.setAttribute("data-field", "csv_paths");
     fileLabel.append(fileText, file);
     const remove = document.createElement("button");
     remove.type = "button";
@@ -341,7 +390,9 @@ document.getElementById("average-add").addEventListener("click", () => {
 document.getElementById("average-run").addEventListener("click", () => {
     const button = document.getElementById("average-run");
     const status = document.getElementById("average-status");
+    const section = document.getElementById("average-section");
     whileRunning(button, async () => {
+        clearSectionErrors(section);
         try {
             status.textContent = "Reading matrices...";
             const paths = [];
@@ -356,7 +407,8 @@ document.getElementById("average-run").addEventListener("click", () => {
             if (!matrix) { status.textContent = "The average file is missing."; return; }
             goToResults(job.token);
         } catch (e) {
-            status.textContent = e.message;
+            showStatusError(status, e);
+            showSectionErrors(section, e.fields);
         }
     });
 });
@@ -365,7 +417,9 @@ document.getElementById("average-run").addEventListener("click", () => {
 document.getElementById("subtract-run").addEventListener("click", () => {
     const button = document.getElementById("subtract-run");
     const status = document.getElementById("difference-status");
+    const section = document.getElementById("difference-section");
     whileRunning(button, async () => {
+        clearSectionErrors(section);
         try {
             status.textContent = "Reading matrices...";
             const job = await createJob("matrix_subtract", {
@@ -379,7 +433,8 @@ document.getElementById("subtract-run").addEventListener("click", () => {
             if (!matrix) { status.textContent = "The difference file is missing."; return; }
             goToResults(job.token);
         } catch (e) {
-            status.textContent = e.message;
+            showStatusError(status, e);
+            showSectionErrors(section, e.fields);
         }
     });
 });
