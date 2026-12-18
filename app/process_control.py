@@ -12,15 +12,16 @@ import signal
 
 
 def terminate_group(proc, grace: float) -> None:
-    """SIGTERM, wait, then SIGKILL. Reap the child with join.
+    """SIGTERM the group, wait, then SIGKILL the group.
 
-    grace is JOB_KILL_GRACE_SECONDS. ProcessLookupError means the group is
-    already gone, so the child is stopped on its own.
+    The second signal is sent even when the leader has already exited, so a
+    descendant that ignored SIGTERM is still killed. grace is
+    JOB_KILL_GRACE_SECONDS. A missing group stops the child on its own.
     """
     _signal_group(proc, hard=False)
     proc.join(grace)
+    _signal_group(proc, hard=True)
     if proc.is_alive():
-        _signal_group(proc, hard=True)
         proc.join(grace)
 
 
@@ -35,6 +36,8 @@ def _signal_group(proc, *, hard: bool) -> None:
             pass
         except OSError:
             pass
+    if not proc.is_alive():
+        return
     if hard:
         proc.kill()
     else:

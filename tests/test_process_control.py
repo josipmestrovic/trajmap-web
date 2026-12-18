@@ -63,6 +63,26 @@ def test_terminate_group_falls_back_when_the_group_is_missing(monkeypatch):
     assert proc.joins == [1, 1]
 
 
+def test_terminate_group_kills_the_group_after_the_leader_exits(monkeypatch):
+    import app.process_control as process_control
+    from app.process_control import terminate_group
+
+    sent = []
+    proc = _Proc()
+
+    def killpg(pid, sig):
+        sent.append((pid, sig))
+        if sig == signal.SIGTERM:
+            proc.alive = False
+
+    monkeypatch.setattr(process_control.os, "killpg", killpg, raising=False)
+    monkeypatch.setattr(process_control.signal, "SIGKILL", 9, raising=False)
+    terminate_group(proc, 0.25)
+    assert sent == [(4321, signal.SIGTERM), (4321, 9)]
+    assert proc.calls == []
+    assert proc.joins == [0.25]
+
+
 def test_launch_calls_setsid_before_the_runner(monkeypatch):
     import app.job_runner as job_runner
 
@@ -79,35 +99,47 @@ def test_launch_calls_setsid_before_the_runner(monkeypatch):
 @pytest.mark.skipif(os.name == "nt", reason="process groups and /proc exist on Linux")
 def test_a_grandchild_dies_with_the_group(tmp_path):
     import multiprocessing
+    import sys
     import time
     from pathlib import Path
 
     from app.process_control import terminate_group
 
+    tests_dir = str(Path(__file__).resolve().parent)
+    if tests_dir not in sys.path:
+        sys.path.insert(0, tests_dir)
+    import worker_targets
+
     pid_file = tmp_path / "grandchild.pid"
-
-    def lead(path):
-        os.setsid()
-        child = os.fork()
-        if child == 0:
-            time.sleep(30)
-            os._exit(0)
-        Path(path).write_text(str(child), encoding="ascii")
-        time.sleep(30)
-
-    proc = multiprocessing.get_context("spawn").Process(target=lead, args=(str(pid_file),))
+    proc = multiprocessing.get_context("spawn").Process(
+        target=worker_targets.lead_group, args=(str(pid_file),)
+    )
     proc.start()
+    grandchild = None
     try:
-        for _ in range(50):
-            if pid_file.is_file():
-                break
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline and not pid_file.is_file():
             time.sleep(0.05)
+        assert pid_file.is_file()
         grandchild = int(pid_file.read_text(encoding="ascii"))
         terminate_group(proc, 1)
-        with pytest.raises(ProcessLookupError):
-            os.kill(grandchild, 0)
+        gone = False
+        deadline = time.monotonic() + 2
+        while time.monotonic() < deadline:
+            try:
+                os.kill(grandchild, 0)
+            except ProcessLookupError:
+                gone = True
+                break
+            time.sleep(0.05)
+        assert gone
         assert proc.is_alive() is False
     finally:
         if proc.is_alive():
             proc.kill()
             proc.join(2)
+        if grandchild is not None:
+            try:
+                os.kill(grandchild, signal.SIGKILL)
+            except OSError:
+                pass

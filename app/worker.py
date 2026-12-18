@@ -311,7 +311,10 @@ def timeout_for(function: str) -> int:
 
 
 def _stop_child(proc) -> None:
-    """SIGTERM the group, wait the grace period, then SIGKILL."""
+    """SIGTERM the group, wait the grace period, then SIGKILL the group.
+
+    The second signal is sent even when the leader has already exited.
+    """
     process_control.terminate_group(proc, config.JOB_KILL_GRACE_SECONDS)
 
 

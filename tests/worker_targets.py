@@ -11,6 +11,21 @@ import time
 from pathlib import Path
 
 
+def lead_group(path: str) -> None:
+    """Become a group leader and fork a sleeper that ignores SIGTERM.
+
+    Spawn can import this. The sleeper stays until the group is SIGKILLed.
+    """
+    os.setsid()
+    child = os.fork()
+    if child == 0:
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        time.sleep(30)
+        os._exit(0)
+    Path(path).write_text(str(child), encoding="ascii")
+    time.sleep(30)
+
+
 def _ignore_interrupt() -> None:
     signal.signal(signal.SIGINT, signal.SIG_IGN)
 
