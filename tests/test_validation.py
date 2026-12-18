@@ -233,6 +233,100 @@ def test_a_metadata_sidecar_cannot_be_a_job_input():
     assert response.get_json()["fields"]["csv_path"] == "A metadata file cannot be used as a job input."
 
 
+def _job_count():
+    import sqlite3
+
+    from app import config
+
+    with sqlite3.connect(config.DB_PATH) as connection:
+        return connection.execute("select count(*) from jobs").fetchone()[0]
+
+
+def test_too_many_distinct_files_is_422_and_stores_nothing(monkeypatch):
+    from app import config
+
+    monkeypatch.setattr(config, "MAX_FILES_PER_JOB", 1)
+    client, _session_id, root = _session_client()
+    (root / "uploads" / "a.pdb").write_bytes(b"A")
+    (root / "uploads" / "b.pdb").write_bytes(b"B")
+    before = _job_count()
+    response = client.post("/api/jobs", json={
+        "function": "preprocess",
+        "params": {
+            "topology_path": "uploads/a.pdb",
+            "trajectory_path": "uploads/b.pdb",
+            "stride": 1,
+            "molecule": "protein",
+        },
+    })
+    assert response.status_code == 422
+    body = response.get_json()
+    assert body["error"] == "This job uses 2 files. The maximum is 1."
+    assert body["fields"]["topology_path"] == body["error"]
+    assert body["fields"]["trajectory_path"] == body["error"]
+    assert _job_count() == before
+
+
+def test_a_reused_path_counts_once(monkeypatch):
+    from app import config
+
+    monkeypatch.setattr(config, "MAX_FILES_PER_JOB", 1)
+    client, _session_id, root = _session_client()
+    (root / "uploads" / "a.pdb").write_bytes(b"A")
+    response = client.post("/api/jobs", json={
+        "function": "preprocess",
+        "params": {
+            "topology_path": "uploads/a.pdb",
+            "trajectory_path": "uploads/a.pdb",
+            "stride": 1,
+            "molecule": "protein",
+        },
+    })
+    assert response.status_code == 200
+
+
+def test_a_job_over_the_input_total_is_422(monkeypatch):
+    from app import config
+
+    client, _session_id, root = _session_client()
+    monkeypatch.setattr(config, "MAX_JOB_INPUT_MIB", 1)
+    (root / "uploads" / "a.csv").write_bytes(b"x" * (1024 * 1024 + 1))
+    before = _job_count()
+    response = client.post("/api/jobs", json={
+        "function": "matrix2map",
+        "params": {"csv_path": "uploads/a.csv", "title": "Big"},
+    })
+    assert response.status_code == 422
+    assert response.get_json()["error"] == (
+        "This job's files are 2 MiB. The maximum is 1 MiB."
+    )
+    assert response.get_json()["fields"]["csv_path"] == response.get_json()["error"]
+    assert _job_count() == before
+
+
+def test_a_results_file_counts_toward_the_job(monkeypatch):
+    from app import config
+
+    monkeypatch.setattr(config, "MAX_FILES_PER_JOB", 1)
+    client, _session_id, root = _session_client()
+    folder = root / "results" / ("ab" * 16)
+    folder.mkdir(parents=True)
+    (folder / "matrix.csv").write_text("a,b\n1,2\n", encoding="utf-8")
+    (root / "uploads" / "b.csv").write_text("a,b\n3,4\n", encoding="utf-8")
+    response = client.post("/api/jobs", json={
+        "function": "matrix_subtract",
+        "params": {
+            "csv_path_a": "results/" + ("ab" * 16) + "/matrix.csv",
+            "csv_path_b": "uploads/b.csv",
+            "comparable_confirmed": True,
+        },
+    })
+    assert response.status_code == 422
+    assert response.get_json()["error"] == "This job uses 2 files. The maximum is 1."
+    assert response.get_json()["fields"]["csv_path_a"] == response.get_json()["error"]
+    assert response.get_json()["fields"]["csv_path_b"] == response.get_json()["error"]
+
+
 def test_a_missing_matrix_and_an_outside_path_are_rejected():
     client, _session_id, _root = _session_client()
     missing = client.post("/api/jobs", json={

@@ -9,7 +9,9 @@ The dispatcher keeps the old private names as aliases and calls them from the
 same places. validate_params collects the same messages without running a job.
 A later rule runs only after the values it depends on have passed.
 check_input_files then requires each named file to be a regular file inside
-the session. On an average or a difference, comparable_confirmed is required
+the session. check_job_budget then rejects too many distinct files or too
+large a total. The same resolved path counts once. On an average or a
+difference, comparable_confirmed is required
 and must be true. A non-boolean keeps its own message. The worker does not
 read the flag, so a job queued earlier still runs.
 """
@@ -17,6 +19,7 @@ read the flag, so a job queued earlier still runs.
 from __future__ import annotations
 
 import math
+from pathlib import Path
 
 from . import config, sessions
 from .core.errors import TrajMapError
@@ -555,3 +558,71 @@ def check_input_files(
         for key in ("csv_path_a", "csv_path_b"):
             _keep_file(errors, key, session_id, params[key], _CSV_MISSING)
     return errors
+
+
+def _budget_entries(function: str, params: dict, matrix_from_parent: bool):
+    """(field, relative path) pairs. A child matrix has none."""
+    if matrix_from_parent:
+        return []
+    if function == "preprocess":
+        return [
+            ("topology_path", params["topology_path"]),
+            ("trajectory_path", params["trajectory_path"]),
+        ]
+    if function in {"validate_csv", "matrix2map", "shift"}:
+        return [("csv_path", params["csv_path"])]
+    if function == "matrix_average":
+        return [("csv_paths", path) for path in params["csv_paths"]]
+    if function == "matrix_subtract":
+        return [
+            ("csv_path_a", params["csv_path_a"]),
+            ("csv_path_b", params["csv_path_b"]),
+        ]
+    return []
+
+
+def _whole_mib(nbytes: int) -> int:
+    """Whole MiB, rounded up, at least 1. Matches the upload 413 text."""
+    return max(1, (int(nbytes) + 1024 * 1024 - 1) // (1024 * 1024))
+
+
+def check_job_budget(
+    function: str,
+    params: dict,
+    session_id: str,
+    *,
+    matrix_from_parent: bool = False,
+) -> dict[str, str]:
+    """File-count and total-size messages. Empty means the job fits.
+
+    Call this only after check_input_files. Distinct resolved paths count
+    once, so a topology reused as the trajectory is one file. A results
+    file counts when it is a real file. The message is copied onto every
+    file field the request used.
+    """
+    fields: list[str] = []
+    sizes: dict[Path, int] = {}
+    for field, relative in _budget_entries(function, params, matrix_from_parent):
+        if field not in fields:
+            fields.append(field)
+        resolved = sessions.resolve_within_session(session_id, relative)
+        if resolved in sizes:
+            continue
+        sizes[resolved] = resolved.stat().st_size
+    if not fields:
+        return {}
+    count = len(sizes)
+    if count > config.MAX_FILES_PER_JOB:
+        message = (
+            f"This job uses {count} files. The maximum is {config.MAX_FILES_PER_JOB}."
+        )
+        return {field: message for field in fields}
+    total = sum(sizes.values())
+    limit = config.MAX_JOB_INPUT_MIB * 1024 * 1024
+    if total > limit:
+        message = (
+            f"This job's files are {_whole_mib(total)} MiB. "
+            f"The maximum is {config.MAX_JOB_INPUT_MIB} MiB."
+        )
+        return {field: message for field in fields}
+    return {}
