@@ -67,6 +67,41 @@ def run_job_child(job: dict, result_path: str, data_dir: str) -> None:
     })
 
 
+def run_render_child(payload: dict, result_path: str, data_dir: str) -> None:
+    """Draw one revision and write a result file. The parent records the row."""
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
+    apply_data_dir(data_dir)
+    from .core.dispatcher import draw_map_revision, draw_shift_revision
+
+    job = payload["job"]
+    revision = payload["revision"]
+    params = payload["params"]
+    path = Path(result_path)
+    try:
+        if job.get("function") == "matrix2map":
+            result = draw_map_revision(job, revision, params)
+        elif job.get("function") == "shift":
+            result = draw_shift_revision(job, revision, params)
+        else:
+            raise TrajMapError("This job does not support rendering.")
+    except TrajMapError as exc:
+        write_result(path, {"status": "failed", "kind": "trajmap", "error": str(exc)})
+        return
+    except Exception:
+        write_result(path, {
+            "status": "failed",
+            "kind": "unexpected",
+            "error": UNEXPECTED_MESSAGE,
+            "traceback": traceback.format_exc(),
+        })
+        return
+    write_result(path, {
+        "status": "finished",
+        "outputs": result.get("outputs", []),
+        "metadata": result.get("metadata", {}),
+    })
+
+
 def launch(runner, job: dict, result_path: str, data_dir: str) -> None:
     """Process target. On Linux, become a group leader, then ignore Ctrl+C.
 

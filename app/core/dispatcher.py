@@ -8,10 +8,13 @@ matrix_average and matrix_diff. The shift job calls trajmap_core.matrix2shift
 and trajmap_core.shift2graph. It writes shift.csv and draws graph.png from
 that same series. The x-axis follows the frames unless the caller sets the
 limits. The y-axis fits the data unless y_max is set. Number checks
-live in app/validation.py. The private names below are aliases."""
+live in app/validation.py. A later render draws into
+results/<job id>/render/<revision>/ and does not replace the first files.
+The private names below are aliases."""
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Callable
 
 import pandas as pd
@@ -28,6 +31,7 @@ from ..validation import (
     map_color_limits as _map_color_limits,
     capped_tick_errors,
     minor_step as _minor_step,
+    validate_params,
     whole_number as _whole_number,
 )
 
@@ -45,7 +49,10 @@ def _in_path(session_id: str, relative_path: str) -> str:
     return str(sessions.resolve_within_session(session_id, relative_path))
 
 
-def _out_path(session_id: str, job_id: str, filename: str) -> str:
+def _out_path(session_id: str, job_id: str, filename: str, output_dir=None) -> str:
+    """A file under the job results, or under output_dir for one render revision."""
+    if output_dir is not None:
+        return str(Path(output_dir) / filename)
     return str(sessions.job_results_dir(session_id, job_id) / filename)
 
 
@@ -181,10 +188,10 @@ def _analysis_csv(params: dict, session_id: str) -> str:
     return _session_path(session_id, params, "csv_path")
 
 
-def _handle_matrix2map(params: dict, session_id: str, job_id: str) -> dict:
+def _handle_matrix2map(params: dict, session_id: str, job_id: str, output_dir=None) -> dict:
     csv_path = _analysis_csv(params, session_id)
     matrix = core.csv2matrix(csv_path)
-    output_path = _out_path(session_id, job_id, "map.png")
+    output_path = _out_path(session_id, job_id, "map.png", output_dir)
     cmap = _whole_number(params.get("cmap", 0), "cmap")
     vmin, vmax = _map_color_limits(params, cmap)
 
@@ -268,15 +275,17 @@ def _adjusted_shift(params: dict, session_id: str) -> pd.DataFrame:
     return shift_data
 
 
-def _write_shift_csv(shift_data: pd.DataFrame, session_id: str, job_id: str) -> None:
-    shift_data.to_csv(_out_path(session_id, job_id, "shift.csv"), index=False)
+def _write_shift_csv(
+    shift_data: pd.DataFrame, session_id: str, job_id: str, output_dir=None
+) -> None:
+    shift_data.to_csv(_out_path(session_id, job_id, "shift.csv", output_dir), index=False)
 
 
 def _draw_shift_graph(
-    shift_data: pd.DataFrame, params: dict, session_id: str, job_id: str
+    shift_data: pd.DataFrame, params: dict, session_id: str, job_id: str, output_dir=None
 ) -> dict:
     """Draw graph.png from the series already in memory."""
-    output_path = _out_path(session_id, job_id, "graph.png")
+    output_path = _out_path(session_id, job_id, "graph.png", output_dir)
     x_min_given = "x_min" in params
     x_max_given = "x_max" in params
     x_min = (
@@ -322,10 +331,10 @@ def _draw_shift_graph(
     )
 
 
-def _handle_shift(params: dict, session_id: str, job_id: str) -> dict:
+def _handle_shift(params: dict, session_id: str, job_id: str, output_dir=None) -> dict:
     shift_data = _adjusted_shift(params, session_id)
-    _write_shift_csv(shift_data, session_id, job_id)
-    _draw_shift_graph(shift_data, params, session_id, job_id)
+    _write_shift_csv(shift_data, session_id, job_id, output_dir)
+    _draw_shift_graph(shift_data, params, session_id, job_id, output_dir)
     return {
         "outputs": ["shift.csv", "graph.png"],
         "metadata": {"n_points": len(shift_data)},
@@ -366,3 +375,55 @@ _HANDLERS: dict[str, Callable[[dict, str, str], dict]] = {
     "matrix_average": _handle_matrix_average,
     "matrix_subtract": _handle_matrix_subtract,
 }
+
+_RENDER_PATH_KEYS = {"csv_path", "csv_from_job", "topology_path", "trajectory_path"}
+
+
+def _merged_render_params(job_params: dict, render_params: dict) -> dict:
+    """Job params overlaid by the request. Path keys in the request are ignored.
+
+    The stored request stays the caller's dict. This dict is only what is drawn.
+    """
+    merged = dict(job_params or {})
+    if isinstance(render_params, dict):
+        for key, value in render_params.items():
+            if key in _RENDER_PATH_KEYS:
+                continue
+            merged[key] = value
+    return merged
+
+
+def _require_renderable(job: dict, function: str) -> None:
+    if job.get("function") not in ("matrix2map", "shift") or job.get("function") != function:
+        raise TrajMapError("This job does not support rendering.")
+    if job.get("status") != jobs.STATUS_FINISHED:
+        raise TrajMapError("Only a finished job can be rendered.")
+
+
+def _revision_dir(session_id: str, job_id: str, revision: int) -> Path:
+    folder = sessions.job_results_dir(session_id, job_id) / "render" / str(int(revision))
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder
+
+
+def _draw_revision(job: dict, revision: int, params: dict, function: str) -> dict:
+    _require_renderable(job, function)
+    merged = _merged_render_params(job.get("params") or {}, params)
+    matrix = core.csv2matrix(_analysis_csv(job.get("params") or {}, job["session_id"]))
+    errors = validate_params(function, merged, dims=matrix.shape, matrix_from_parent=True)
+    if errors:
+        raise TrajMapError(next(iter(errors.values())))
+    dest = _revision_dir(job["session_id"], job["id"], revision)
+    if function == "matrix2map":
+        return _handle_matrix2map(merged, job["session_id"], job["id"], dest)
+    return _handle_shift(merged, job["session_id"], job["id"], dest)
+
+
+def draw_map_revision(job: dict, revision: int, params: dict) -> dict:
+    """Draw map.png for one revision. The original map.png is not replaced."""
+    return _draw_revision(job, revision, params, "matrix2map")
+
+
+def draw_shift_revision(job: dict, revision: int, params: dict) -> dict:
+    """Draw shift.csv and graph.png for one revision."""
+    return _draw_revision(job, revision, params, "shift")

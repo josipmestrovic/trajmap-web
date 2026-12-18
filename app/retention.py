@@ -4,9 +4,11 @@ The worker calls run_cleanup at start and on an interval. That deletes
 expired jobs first, then uploads no remaining job uses, then a session
 folder with no job row and no file younger than the upload TTL, then
 tombstones older than the configured number of days. A queued or running
-job is kept, including one that becomes queued or running while cleanup
-is looking. A job queued in the milliseconds between that second check
-and rmtree can keep its row after the files are gone; that window is accepted.
+job is kept, and so is a job whose render is still running, along with
+the files that render reads. That includes one that becomes queued or
+running while cleanup is looking. A job queued in the milliseconds
+between that second check and rmtree can keep its row after the files
+are gone; that window is accepted.
 Each run also deletes rows whose session folder is already missing, except
 queued and running. A database error is logged and tried again next time.
 A session that cannot be deleted is logged and skipped.
@@ -61,11 +63,17 @@ def _restore_directory_times(recorded: list[tuple[Path, float, float]]) -> None:
 
 
 def delete_session_jobs(session_id: str) -> None:
-    """Drop every row except queued and running. A queued or running job stays."""
+    """Drop every row except queued and running. A queued or running job stays.
+
+    A finished job with a render still running stays too, so cleanup does not
+    remove the matrix while that render is drawing it.
+    """
     conn = db.get_connection()
     try:
         conn.execute(
-            "DELETE FROM jobs WHERE session_id = ? AND status NOT IN ('queued', 'running')",
+            "DELETE FROM jobs WHERE session_id = ? AND status NOT IN ('queued', 'running') "
+            "AND id NOT IN (SELECT job_id FROM renders WHERE status = 'running' "
+            "AND job_id IS NOT NULL)",
             (session_id,),
         )
         conn.commit()
@@ -474,7 +482,8 @@ def _delete_job_files(
 def _drop_row(job: dict) -> bool:
     """Delete the job row. A token is hashed in the same transaction.
 
-    A row with no token is still deleted. There is nothing to hash, so no
+    A row with no token is still deleted. A job whose render is still running
+    is not deleted. There is nothing to hash, so no
     tombstone is written. Migration backfills a token, and create_job always
     writes one. The column is nullable, so a row inserted past create_job can
     still have none.
@@ -501,6 +510,14 @@ def _drop_row(job: dict) -> bool:
                     "Job %s has no token. Its row is deleted and no tombstone is written.",
                     job["id"],
                 )
+            drawing = conn.execute(
+                "SELECT 1 FROM renders WHERE job_id = ? AND status = 'running'",
+                (job["id"],),
+            ).fetchone()
+            if drawing is not None:
+                conn.execute("ROLLBACK")
+                logger.info("Job %s was kept because a render is still running.", job["id"])
+                return False
             deleted = conn.execute("DELETE FROM jobs WHERE id = ?", (job["id"],))
             if deleted.rowcount != 1:
                 conn.execute("ROLLBACK")
@@ -530,7 +547,9 @@ def _child_still_needs_parent(job: dict, children: dict[str, list[dict]], now) -
     """True when a child that has not expired still reads this job's matrix.
 
     Queued, running, and finished count. A running child stays in that set
-    after the shared expiry, because a running job is never expired.
+    after the shared expiry, because a running job is never expired. An
+    expired child whose render is still drawing counts too, so its parent's
+    matrix stays.
     """
     for child in children.get(job["id"], ()):
         if jobs.effective_status(child, now=now) in (
@@ -539,7 +558,22 @@ def _child_still_needs_parent(job: dict, children: dict[str, list[dict]], now) -
             jobs.STATUS_FINISHED,
         ):
             return True
+        if _render_still_running(child["id"]):
+            return True
     return False
+
+
+def _render_still_running(job_id: str) -> bool:
+    """True when this job has a render the render worker is still drawing."""
+    conn = db.get_connection()
+    try:
+        row = conn.execute(
+            "SELECT 1 FROM renders WHERE job_id = ? AND status = 'running'",
+            (job_id,),
+        ).fetchone()
+    finally:
+        conn.close()
+    return row is not None
 
 
 def expire_jobs(now=None, dry_run: bool = False) -> list[str]:
@@ -548,9 +582,11 @@ def expire_jobs(now=None, dry_run: bool = False) -> list[str]:
     The decision is made in Python. A missing expiry is not expired, and a
     running job is never expired. A parent whose child is queued, running,
     or finished is left for this pass, so its matrix.csv is still there
-    while that child reads it. dry_run deletes nothing and returns the
-    same ids a real run would try. A path outside the session does not keep
-    the row. A file that cannot be deleted does. Directory times are put
+    while that child reads it. A job with a render still running is left
+    too, and so are the files that render reads, including a parent matrix.
+    dry_run deletes nothing and returns the same ids a real run would try.
+    A path outside the session does not keep the row. A file that cannot
+    be deleted does. Directory times are put
     back after the deletes, so this pass is not session activity.
     """
     loaded = _load_jobs()
@@ -567,12 +603,18 @@ def expire_jobs(now=None, dry_run: bool = False) -> list[str]:
             continue
         remaining.add(job["id"])
         if jobs.effective_status(job, now=now) == jobs.STATUS_EXPIRED:
-            expired.append(job)
+            if _render_still_running(job["id"]):
+                for relative in _input_paths(job):
+                    live.add((job["session_id"], relative))
+            else:
+                expired.append(job)
             continue
         for relative in _input_paths(job):
             live.add((job["session_id"], relative))
     expired = [
-        job for job in expired if not _child_still_needs_parent(job, children, now)
+        job for job in expired
+        if not _child_still_needs_parent(job, children, now)
+        and not _render_still_running(job["id"])
     ]
     if dry_run:
         return [job["id"] for job in expired]
@@ -630,7 +672,10 @@ def _upload_refs(now: datetime) -> tuple[set[tuple[str, str]], set[tuple[str, st
         session_id = job.get("session_id") or ""
         if not sessions.is_hex_id(job.get("id") or "") or not sessions.is_hex_id(session_id):
             continue
-        if jobs.effective_status(job, now=now) == jobs.STATUS_EXPIRED:
+        if (
+            jobs.effective_status(job, now=now) == jobs.STATUS_EXPIRED
+            and not _render_still_running(job["id"])
+        ):
             continue
         for raw in _raw_paths(job):
             written = _lexical_relative(raw)
@@ -755,10 +800,15 @@ def _has_young_file(root: Path, now: datetime, hours: int) -> bool:
 
 
 def _expire_jobs_would_delete(job: dict, now: datetime) -> bool:
-    """True when expire_jobs would drop this row. A running job never qualifies."""
+    """True when expire_jobs would drop this row. A running job never qualifies.
+
+    A job whose render is still running does not qualify, and neither does a
+    parent whose matrix that render still reads. The answer is the dry run of
+    expire_jobs, so this check cannot drift from the real delete.
+    """
     if not sessions.is_hex_id(job.get("id") or "") or not sessions.is_hex_id(job.get("session_id") or ""):
         return False
-    return jobs.effective_status(job, now=now) == jobs.STATUS_EXPIRED
+    return job["id"] in set(expire_jobs(now, dry_run=True))
 
 
 def _session_jobs(session_id: str) -> list[dict]:
@@ -768,8 +818,8 @@ def _session_jobs(session_id: str) -> list[dict]:
 def _dry_run_rows_keep_session(session_id: str, now: datetime) -> bool:
     """A row this run would leave behind keeps the session.
 
-    An expired row does not, because expire_jobs deletes it first. A running
-    job past its expiry is not expired, so it still keeps the session.
+    An expired row does not, unless expire_jobs would keep it. A running job
+    past its expiry is not expired, so it still keeps the session.
     """
     for job in _session_jobs(session_id):
         if not _expire_jobs_would_delete(job, now):

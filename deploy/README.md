@@ -73,7 +73,7 @@ cp /home/trajmap-web/trajmap-web/deploy/trajmap.env.example /home/trajmap-web/tr
 chmod 600 /home/trajmap-web/trajmap.env
 ```
 
-Open `/home/trajmap-web/trajmap.env` and set `TRAJMAP_SECRET_KEY` to the string you just printed. Leave `TRAJMAP_COOKIE_SECURE=false` until the site has HTTPS. `TRAJMAP_MAX_FILE_MIB`, `TRAJMAP_MAX_JOB_INPUT_MIB`, `TRAJMAP_MAX_FILES_PER_JOB`, and `TRAJMAP_MAX_AVERAGE_MATRICES` are placeholders until the client gives values. `GET /api/limits` shows those four. `TRAJMAP_MAX_TICKS` is a placeholder and is not shown there. An explicit map tick step that would draw more marks than that is rejected, including a minor step derived from an explicit major step. The x count includes the reference column and the pad column the picture adds. The size comes from the upload sidecar, or from the parent's stored counts for a child. A shift range outside that size is rejected. The shift graph is not capped. File size is enforced on upload. The job's file count and total input size are enforced when a job is submitted. `TRAJMAP_MAX_AVERAGE_MATRICES` is enforced when a job is submitted and again in the worker. Lowering it fails a job already queued with more matrices. The analyze page reads this limit from `GET /api/limits` and falls back to eight if that request fails. Do not commit this file. `TRAJMAP_JOB_MEMORY_LIMIT_MIB` and `TRAJMAP_MAX_JOB_WORKSPACE_MIB` both default to 8192. They are placeholders until the client confirms the server's RAM and disk, and `GET /api/limits` does not show them. The memory limit is Linux resident memory for the job's process group and must stay below the server's RAM minus room for the web process.
+Open `/home/trajmap-web/trajmap.env` and set `TRAJMAP_SECRET_KEY` to the string you just printed. Leave `TRAJMAP_COOKIE_SECURE=false` until the site has HTTPS. `TRAJMAP_MAX_FILE_MIB`, `TRAJMAP_MAX_JOB_INPUT_MIB`, `TRAJMAP_MAX_FILES_PER_JOB`, and `TRAJMAP_MAX_AVERAGE_MATRICES` are placeholders until the client gives values. `GET /api/limits` shows those four. `TRAJMAP_MAX_TICKS` is a placeholder and is not shown there. An explicit map tick step that would draw more marks than that is rejected, including a minor step derived from an explicit major step. The x count includes the reference column and the pad column the picture adds. The size comes from the upload sidecar, or from the parent's stored counts for a child. A shift range outside that size is rejected. The shift graph is not capped. File size is enforced on upload. The job's file count and total input size are enforced when a job is submitted. `TRAJMAP_MAX_AVERAGE_MATRICES` is enforced when a job is submitted and again in the worker. Lowering it fails a job already queued with more matrices. The analyze page reads this limit from `GET /api/limits` and falls back to eight if that request fails. Do not commit this file. `TRAJMAP_JOB_MEMORY_LIMIT_MIB` and `TRAJMAP_MAX_JOB_WORKSPACE_MIB` both default to 8192. They are placeholders until the client confirms the server's RAM and disk, and `GET /api/limits` does not show them. The memory limit is Linux resident memory for one process group and must stay below the server's RAM minus room for the web process. The job worker and the render worker can each run a heavy process at the same time, so the limit has to leave room for both.
 
 Create the temp directory named in `TMPDIR` (the example uses `data/tmp` inside the checkout). It must exist before the services start, or Python quietly uses `/tmp` instead.
 
@@ -88,14 +88,16 @@ A large upload is written to `TMPDIR` and then copied into `data/sessions/.../up
 
 ## 5. systemd
 
-You are the admin user again. Both units use the same `WorkingDirectory` and the same `EnvironmentFile`, so the worker sees the same timeouts, retention, and data directory as the web app. There must be exactly one job worker.
+You are the admin user again. The three units use the same `WorkingDirectory` and the same `EnvironmentFile`, so both workers see the same timeouts, retention, and data directory as the web app. There must be exactly one job worker and exactly one render worker. They can run a heavy process at the same time.
 
 ```bash
 sudo cp /home/trajmap-web/trajmap-web/deploy/trajmap-web.service /etc/systemd/system/trajmap-web.service
 sudo cp /home/trajmap-web/trajmap-web/deploy/trajmap-worker.service /etc/systemd/system/trajmap-worker.service
+sudo cp /home/trajmap-web/trajmap-web/deploy/trajmap-render-worker.service /etc/systemd/system/trajmap-render-worker.service
 sudo systemctl daemon-reload
 sudo systemctl enable --now trajmap-web.service
 sudo systemctl enable --now trajmap-worker.service
+sudo systemctl enable --now trajmap-render-worker.service
 ```
 
 The example units expect the paths in section 3. Edit the copies under `/etc/systemd/system/` if your checkout lives somewhere else, then run `daemon-reload` again.
@@ -105,7 +107,8 @@ The example units expect the paths in section 3. Edit the copies under `/etc/sys
 ```bash
 sudo systemctl status trajmap-web.service
 sudo systemctl status trajmap-worker.service
-sudo journalctl -u trajmap-web.service -u trajmap-worker.service -f
+sudo systemctl status trajmap-render-worker.service
+sudo journalctl -u trajmap-web.service -u trajmap-worker.service -u trajmap-render-worker.service -f
 ```
 
 The page is `http://<this-machine>:8000` when you keep the bind address in `gunicorn.conf.py`. Port 8000 is the example. It is not 80 and not 443. Gunicorn stays at one process because failed token lookups are counted in that process's memory. Do not raise `workers` in `gunicorn.conf.py` until that counter moves to SQLite or nginx. `threads` is `TRAJMAP_MAX_CONCURRENT_UPLOADS_GLOBAL` plus eight. There is no proxy, so the client address is the connecting address. When nginx is added, set `ProxyFix(x_for=1)` before trusting `X-Forwarded-For`, and give its access log the same omission as gunicorn: no path, query, request line, or referer, because a token is in the path and in the referer of a download. Gunicorn's own access log already leaves those four out and records the client, time, method, protocol, status, size, duration, and user agent. `TRAJMAP_LOOKUP_FAILURE_MAX` (default 20) and `TRAJMAP_LOOKUP_WINDOW_SECONDS` (default 600) are placeholders in the env file.
@@ -125,7 +128,7 @@ The server runs a tag, not whatever `main` happens to be. The first planned tag 
 You are the admin user. Stop the services first:
 
 ```bash
-sudo systemctl stop trajmap-web.service trajmap-worker.service
+sudo systemctl stop trajmap-web.service trajmap-worker.service trajmap-render-worker.service
 ```
 
 Back up the database before the update. The backup runs as `trajmap-web`, from the checkout (the folder that contains `data/`). `sqlite3.connect` creates an empty file if the source is missing, so check that `data/trajmap.db` exists first.
@@ -137,7 +140,7 @@ sudo -u trajmap-web -H bash -c 'cd /home/trajmap-web/trajmap-web && test -f data
 To restore, stop both services again, copy the backup over the database, and delete the WAL files if they are there:
 
 ```bash
-sudo systemctl stop trajmap-web.service trajmap-worker.service
+sudo systemctl stop trajmap-web.service trajmap-worker.service trajmap-render-worker.service
 sudo -u trajmap-web -H bash -c 'cd /home/trajmap-web/trajmap-web && cp data/trajmap.db.bak data/trajmap.db && rm -f data/trajmap.db-wal data/trajmap.db-shm'
 ```
 
@@ -147,36 +150,36 @@ Git and pip run as `trajmap-web`, inside the app directory. If root runs them, g
 sudo -u trajmap-web -H bash -c 'cd /home/trajmap-web/trajmap-web && git fetch origin && git checkout v0.1.0 && . .venv/bin/activate && pip install -r requirements.txt'
 ```
 
-You are the admin user again. Start both services:
+You are the admin user again. Start the three services:
 
 ```bash
-sudo systemctl start trajmap-worker.service trajmap-web.service
+sudo systemctl start trajmap-render-worker.service trajmap-worker.service trajmap-web.service
 ```
 
-Replace `v0.1.0` with the tag you are deploying. To go back, check out the previous tag the same way and start both services again.
+Replace `v0.1.0` with the tag you are deploying. To go back, check out the previous tag the same way and start the three services again.
 
 After updating, run [Check the installation](#check-the-installation).
 
 ## 8. Stop
 
 ```bash
-sudo systemctl stop trajmap-web.service trajmap-worker.service
+sudo systemctl stop trajmap-web.service trajmap-worker.service trajmap-render-worker.service
 ```
 
-Stopping the worker sends SIGTERM. It stops the job it is running, records that the job was stopped, and exits. `TimeoutStopSec` is 30 seconds, which is longer than the 5 second kill grace.
+Stopping a worker sends SIGTERM. The job worker stops the job it is running and records that the job was stopped. The render worker stops the render it is running and records that the render failed. Each exits. `TimeoutStopSec` is 30 seconds, which is longer than the 5 second kill grace.
 
 <a id="check-the-installation"></a>
 
 ## 9. Check the installation
 
-Run this once after the first install, and again after every update. You are the admin user. The commands use the units `trajmap-web` and `trajmap-worker`, and the env file `/home/trajmap-web/trajmap.env`.
+Run this once after the first install, and again after every update. You are the admin user. The commands use the units `trajmap-web`, `trajmap-worker`, and `trajmap-render-worker`, and the env file `/home/trajmap-web/trajmap.env`. The job worker and the render worker can run a heavy process at the same time, so `TRAJMAP_JOB_MEMORY_LIMIT_MIB` must leave room for the web process and both.
 
 Steps 3 to 6 interrupt running jobs, so run them before real users arrive or announce the downtime.
 
 ### 1. Services up
 
 ```bash
-sudo systemctl status trajmap-web trajmap-worker
+sudo systemctl status trajmap-web trajmap-worker trajmap-render-worker
 ```
 
 Both units show `Active: active (running)`.
@@ -293,16 +296,17 @@ sudo reboot
 The connection closes. Log in again, then:
 
 ```bash
-sudo systemctl status trajmap-web trajmap-worker
+sudo systemctl status trajmap-web trajmap-worker trajmap-render-worker
 ```
 
-Both units show `Active: active (running)`. You did not start them by hand.
+The three units show `Active: active (running)`. You did not start them by hand.
 
 ### 7. When something fails
 
 ```bash
 sudo journalctl -u trajmap-worker -n 100
+sudo journalctl -u trajmap-render-worker -n 100
 sudo journalctl -u trajmap-web -n 100
 ```
 
-In steps 1 to 6, neither log should contain `Traceback`. `timeout` means the job hit its time limit. `interrupted` means the worker stopped or restarted while the job was running. `failed` means the analysis failed, or the child exited with no result. `resource_limit` means the job was stopped because it used too much memory or storage, or because less than `TRAJMAP_MIN_FREE_DISK_GIB` was free. The stored code is `memory`, `workspace`, or `disk`. A stop and a kill use the sentences above and store `interrupted`.
+In steps 1 to 6, none of these logs should contain `Traceback`. `timeout` means the job hit its time limit. `interrupted` means the worker stopped or restarted while the job was running. `failed` means the analysis failed, or the child exited with no result. `resource_limit` means the job was stopped because it used too much memory or storage, or because less than `TRAJMAP_MIN_FREE_DISK_GIB` was free. The stored code is `memory`, `workspace`, or `disk`. A stop and a kill use the sentences above and store `interrupted`.
