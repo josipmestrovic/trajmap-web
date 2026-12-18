@@ -82,10 +82,8 @@ def env_flag(name: str, default: bool) -> bool:
     raise RuntimeError(f"{name} must be 1, true, yes, 0, false, or no.")
 
 
-MAX_CONTENT_LENGTH = 5 * 1024 * 1024 * 1024  # 5 GB, single request, no chunked upload
-
 # Placeholder until the client gives values. Shown by GET /api/limits.
-# File limits are enforced from PR 8.
+# Enforced on upload. The request cap is one MiB above this, for multipart overhead.
 MAX_FILE_MIB = env_int("TRAJMAP_MAX_FILE_MIB", 2048, minimum=1)
 MAX_JOB_INPUT_MIB = env_int("TRAJMAP_MAX_JOB_INPUT_MIB", 4096, minimum=1)
 MAX_FILES_PER_JOB = env_int("TRAJMAP_MAX_FILES_PER_JOB", 20, minimum=1)
@@ -176,6 +174,11 @@ def check_settings() -> None:
             "TRAJMAP_CSV_INSPECT_MAX_MIB must not be greater than "
             "TRAJMAP_MAX_FILE_MIB."
         )
+
+
+def content_length_bytes() -> int:
+    """Request cap, read when the app is built so a patched file limit applies."""
+    return (MAX_FILE_MIB + 1) * 1024 * 1024
 
 
 def ensure_directories() -> None:

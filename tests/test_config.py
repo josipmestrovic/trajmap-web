@@ -145,7 +145,7 @@ def test_placeholder_limits_keep_their_defaults(monkeypatch):
     assert config.MAX_TOTAL_DATA_GIB == 50
     assert config.MIN_FREE_DISK_GIB == 2
     assert config.CSV_INSPECT_MAX_MIB == 200
-    assert config.MAX_CONTENT_LENGTH == 5 * 1024 * 1024 * 1024
+    assert config.content_length_bytes() == (2048 + 1) * 1024 * 1024
 
 
 def test_lookup_limit_defaults_are_twenty_and_six_hundred(monkeypatch):

@@ -49,12 +49,35 @@ _DOWNLOAD_TYPES = {
 
 @api_bp.route("/limits", methods=["GET"])
 def limits():
-    """Numbers for the limits panel. File limits are not enforced yet.
+    """Numbers for the limits panel.
 
-    The average cap is enforced when a job is submitted and in the worker.
-    TRAJMAP_MAX_TICKS is not in this response.
+    File size is enforced on upload. The average cap is enforced when a job
+    is submitted and in the worker. TRAJMAP_MAX_TICKS is not in this response.
     """
     return jsonify(current_limits())
+
+
+def file_too_large_message(nbytes: int) -> str:
+    """Whole MiB, rounded up, for the 413 body."""
+    mib = max(1, (int(nbytes) + 1024 * 1024 - 1) // (1024 * 1024))
+    return f"File is {mib} MiB. The maximum file size is {config.MAX_FILE_MIB} MiB."
+
+
+def _read_upload():
+    """Read the uploaded file. Call this only after the admission checks.
+
+    Accessing request.files makes Werkzeug read the body. A disconnect while
+    that happens leaves no file under uploads/. The spooled temp file in
+    TMPDIR is removed when the request closes.
+    """
+    from werkzeug.exceptions import ClientDisconnected, RequestEntityTooLarge
+
+    try:
+        return request.files.get("file"), None
+    except RequestEntityTooLarge:
+        raise
+    except ClientDisconnected:
+        return None, (jsonify({"error": "The upload was interrupted."}), 400)
 
 
 @api_bp.route("/upload", methods=["POST"])
@@ -64,9 +87,16 @@ def upload():
     save() copies that file in 16 KB pieces, so the body is not held in RAM.
     The temp file lives in TMPDIR (otherwise /tmp) until the copy finishes,
     so the disk needs room for the temp copy and the saved file together.
+    Size is checked from Content-Length before the body is read.
     """
     session_id = get_or_create_session_id()
-    file = request.files.get("file")
+    limit = config.MAX_FILE_MIB * 1024 * 1024
+    declared = request.content_length
+    if declared is not None and declared > limit:
+        return jsonify({"error": file_too_large_message(declared)}), 413
+    file, early = _read_upload()
+    if early is not None:
+        return early
     if file is None or file.filename == "":
         return jsonify({"error": "No file was attached."}), 400
 
@@ -79,7 +109,14 @@ def upload():
 
     safe_name = f"{uuid.uuid4().hex}_{Path(file.filename).name}"
     dest = sessions.session_dir(session_id) / "uploads" / safe_name
-    file.save(dest)
+    try:
+        file.save(dest)
+    except Exception:
+        dest.unlink(missing_ok=True)
+        raise
+    if dest.stat().st_size > limit:
+        dest.unlink(missing_ok=True)
+        return jsonify({"error": file_too_large_message(dest.stat().st_size)}), 413
 
     return jsonify({"path": f"uploads/{safe_name}"})
 
