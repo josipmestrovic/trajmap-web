@@ -32,3 +32,19 @@ def test_help_lists_the_current_limits_and_the_chain_hint(monkeypatch):
         assert label in page
     assert _CHAIN in page
     assert _CHAIN in client.get("/analyze").get_data(as_text=True)
+
+
+def test_help_says_a_job_can_be_stopped_for_memory_or_storage():
+    from app import create_app
+
+    client = create_app().test_client()
+    page = client.get("/help").get_data(as_text=True)
+    assert (
+        "A running job that uses too much memory or storage, or runs while "
+        "the server disk is nearly full, is stopped and shows status "
+        "resource_limit with the reason."
+    ) in page
+    assert "Maximum memory" not in page
+    body = client.get("/api/limits").get_json()
+    assert "max_memory_mib" not in body
+    assert "max_job_workspace_mib" not in body

@@ -24,6 +24,15 @@ def sleep_past_timeout(job: dict, result_path: str, data_dir: str) -> None:
     time.sleep(30)
 
 
+def hold_memory(job: dict, result_path: str, data_dir: str) -> None:
+    """Keep a few megabytes, then sleep so a memory check can see them."""
+    _ignore_interrupt()
+    _write_partial(job, data_dir)
+    held = bytearray(8 * 1024 * 1024)
+    held[0] = 1
+    time.sleep(30)
+
+
 def finish_ok(job: dict, result_path: str, data_dir: str) -> None:
     """Write a finished result and return."""
     _ignore_interrupt()

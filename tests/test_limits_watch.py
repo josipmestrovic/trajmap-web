@@ -5,6 +5,7 @@ are not counted. The same resolved path counts once. A parent matrix counts
 when the child names that job.
 """
 
+import os
 import sys
 from pathlib import Path
 
@@ -171,6 +172,80 @@ def test_a_disk_check_that_raises_is_not_an_event(monkeypatch):
 
     monkeypatch.setattr("app.limits_watch.free_disk_bytes", broken)
     assert disk_watcher() is None
+
+
+def test_rss_sums_one_process_group(monkeypatch, tmp_path):
+    from app import config
+    from app.limits_watch import memory_watcher, rss_bytes
+
+    root = tmp_path / "proc"
+    (root / "10").mkdir(parents=True)
+    (root / "10" / "status").write_text("Name:\tchild\nVmRSS:\t2048 kB\n", encoding="utf-8")
+    (root / "11").mkdir()
+    (root / "11" / "status").write_text("VmRSS:\t50 kB\n", encoding="utf-8")
+    (root / "12").mkdir()
+    (root / "12" / "status").write_text("VmRSS:\t999 kB\n", encoding="utf-8")
+    (root / "note").mkdir()
+
+    def fake_getpgid(pid):
+        if pid == 11:
+            raise ProcessLookupError
+        if pid == 12:
+            return 99
+        return 10
+
+    monkeypatch.setattr("app.limits_watch.os.getpgid", fake_getpgid, raising=False)
+    assert rss_bytes(10, root) == 2048 * 1024
+    monkeypatch.setattr(config, "JOB_MEMORY_LIMIT_MIB", 1)
+
+    class Proc:
+        pid = 10
+
+    event = memory_watcher(Proc(), proc_root=root)
+    assert event is not None
+    assert event.kind == "memory"
+    assert event.limit_value == 1
+
+
+def test_memory_watcher_is_quiet_without_proc(tmp_path):
+    from app.limits_watch import memory_watcher, rss_bytes
+
+    class Proc:
+        pid = 10
+
+    missing = tmp_path / "missing"
+    assert rss_bytes(10, missing) is None
+    assert memory_watcher(Proc(), proc_root=missing) is None
+
+
+@pytest.mark.skipif(os.name == "nt", reason="process groups and /proc exist on Linux")
+def test_a_job_over_the_memory_limit_is_resource_limit(monkeypatch, tmp_path):
+    from app import config, db, jobs
+    from app.worker import execute_job
+
+    data = tmp_path / "data"
+    monkeypatch.setattr(config, "DATA_DIR", data)
+    monkeypatch.setattr(config, "SESSIONS_DIR", data / "sessions")
+    monkeypatch.setattr(config, "DB_PATH", data / "trajmap.db")
+    monkeypatch.setattr(config, "JOB_MEMORY_LIMIT_MIB", 1)
+    db.init_db()
+    session_id = "session-one"
+    job_id = jobs.create_job(session_id, "matrix2map", {"csv_path": "uploads/a.csv"})
+    jobs.claim_next_job()
+    job = jobs.get_job(job_id)
+    tests_dir = str(Path(__file__).resolve().parent)
+    if tests_dir not in sys.path:
+        sys.path.insert(0, tests_dir)
+    import worker_targets
+
+    execute_job(job, runner=worker_targets.hold_memory, timeout_seconds=30)
+    stored = jobs.get_job(job_id)
+    assert stored["status"] == "resource_limit"
+    assert stored["error_code"] == "memory"
+    assert stored["error_message"] == (
+        "The job exceeded the memory limit of 1 MiB and was stopped."
+    )
+    assert not (data / "sessions" / session_id / "results" / job_id).exists()
 
 
 def test_a_workspace_cap_at_or_below_the_job_input_cap_refuses_to_start(monkeypatch):

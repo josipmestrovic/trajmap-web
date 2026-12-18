@@ -128,6 +128,7 @@ def test_placeholder_limits_keep_their_defaults(monkeypatch):
         "TRAJMAP_MIN_FREE_DISK_GIB",
         "TRAJMAP_CSV_INSPECT_MAX_MIB",
         "TRAJMAP_MAX_JOB_WORKSPACE_MIB",
+        "TRAJMAP_JOB_MEMORY_LIMIT_MIB",
     ):
         monkeypatch.delenv(name, raising=False)
     importlib.reload(config)
@@ -147,6 +148,7 @@ def test_placeholder_limits_keep_their_defaults(monkeypatch):
     assert config.MIN_FREE_DISK_GIB == 2
     assert config.CSV_INSPECT_MAX_MIB == 200
     assert config.MAX_JOB_WORKSPACE_MIB == 8192
+    assert config.JOB_MEMORY_LIMIT_MIB == 8192
     assert config.content_length_bytes() == (2048 + 1) * 1024 * 1024
 
 

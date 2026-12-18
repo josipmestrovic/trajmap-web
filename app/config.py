@@ -161,6 +161,9 @@ CSV_INSPECT_MAX_MIB = env_int("TRAJMAP_CSV_INSPECT_MAX_MIB", 200, minimum=1)
 # Placeholder until the client gives a value. Not shown by GET /api/limits.
 # Inputs plus this job's results. Must be greater than the job input cap.
 MAX_JOB_WORKSPACE_MIB = env_int("TRAJMAP_MAX_JOB_WORKSPACE_MIB", 8192, minimum=1)
+# Placeholder until the client gives a value. Not shown by GET /api/limits.
+# Linux only: resident memory of the job's process group.
+JOB_MEMORY_LIMIT_MIB = env_int("TRAJMAP_JOB_MEMORY_LIMIT_MIB", 8192, minimum=1)
 
 
 def check_settings() -> None:

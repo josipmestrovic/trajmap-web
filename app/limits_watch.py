@@ -7,6 +7,7 @@ None. The worker stores resource_limit only when the child is still alive.
 from __future__ import annotations
 
 import logging
+import os
 from pathlib import Path
 
 from . import admission, config, jobs, sessions
@@ -124,6 +125,71 @@ def disk_watcher():
     limit = config.MIN_FREE_DISK_GIB
     if free < limit * _GIB:
         return LimitEvent("disk", limit)
+    return None
+
+
+def _vm_rss_bytes(status: str) -> int | None:
+    """VmRSS from a /proc status file, or None when that line is missing."""
+    for line in status.splitlines():
+        if not line.startswith("VmRSS:"):
+            continue
+        parts = line.split()
+        if len(parts) >= 3 and parts[1].isdigit() and parts[2] == "kB":
+            return int(parts[1]) * 1024
+        return None
+    return None
+
+
+def rss_bytes(group_id: int, proc_root: Path | None = None) -> int | None:
+    """Sum VmRSS for processes whose process group is group_id.
+
+    None when /proc cannot be read, including on Windows. Shared pages can
+    be counted more than once. A process that disappears is skipped.
+    """
+    root = Path("/proc") if proc_root is None else proc_root
+    if not root.is_dir() or not hasattr(os, "getpgid"):
+        return None
+    total = 0
+    try:
+        names = list(root.iterdir())
+    except OSError:
+        logger.exception("Could not read process memory.")
+        return None
+    for entry in names:
+        if not entry.name.isdigit():
+            continue
+        try:
+            group = os.getpgid(int(entry.name))
+        except (ProcessLookupError, PermissionError, OSError):
+            continue
+        if group != group_id:
+            continue
+        try:
+            text = (entry / "status").read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        rss = _vm_rss_bytes(text)
+        if rss is None:
+            continue
+        total += rss
+    return total
+
+
+def memory_watcher(proc, proc_root: Path | None = None):
+    """None, or a memory event. Quiet when memory cannot be measured."""
+    pid = getattr(proc, "pid", None)
+    if not pid:
+        return None
+    try:
+        used = rss_bytes(pid, proc_root)
+    except Exception:
+        logger.exception("Could not read process memory.")
+        return None
+    if used is None:
+        return None
+    limit = config.JOB_MEMORY_LIMIT_MIB
+    if used > limit * _MIB:
+        return LimitEvent("memory", limit)
     return None
 
 

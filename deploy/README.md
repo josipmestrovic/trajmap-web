@@ -73,7 +73,7 @@ cp /home/trajmap-web/trajmap-web/deploy/trajmap.env.example /home/trajmap-web/tr
 chmod 600 /home/trajmap-web/trajmap.env
 ```
 
-Open `/home/trajmap-web/trajmap.env` and set `TRAJMAP_SECRET_KEY` to the string you just printed. Leave `TRAJMAP_COOKIE_SECURE=false` until the site has HTTPS. `TRAJMAP_MAX_FILE_MIB`, `TRAJMAP_MAX_JOB_INPUT_MIB`, `TRAJMAP_MAX_FILES_PER_JOB`, and `TRAJMAP_MAX_AVERAGE_MATRICES` are placeholders until the client gives values. `GET /api/limits` shows those four. `TRAJMAP_MAX_TICKS` is a placeholder and is not shown there. An explicit map tick step that would draw more marks than that is rejected, including a minor step derived from an explicit major step. The x count includes the reference column and the pad column the picture adds. The size comes from the upload sidecar, or from the parent's stored counts for a child. A shift range outside that size is rejected. The shift graph is not capped. File size is enforced on upload. The job's file count and total input size are enforced when a job is submitted. `TRAJMAP_MAX_AVERAGE_MATRICES` is enforced when a job is submitted and again in the worker. Lowering it fails a job already queued with more matrices. The analyze page reads this limit from `GET /api/limits` and falls back to eight if that request fails. Do not commit this file.
+Open `/home/trajmap-web/trajmap.env` and set `TRAJMAP_SECRET_KEY` to the string you just printed. Leave `TRAJMAP_COOKIE_SECURE=false` until the site has HTTPS. `TRAJMAP_MAX_FILE_MIB`, `TRAJMAP_MAX_JOB_INPUT_MIB`, `TRAJMAP_MAX_FILES_PER_JOB`, and `TRAJMAP_MAX_AVERAGE_MATRICES` are placeholders until the client gives values. `GET /api/limits` shows those four. `TRAJMAP_MAX_TICKS` is a placeholder and is not shown there. An explicit map tick step that would draw more marks than that is rejected, including a minor step derived from an explicit major step. The x count includes the reference column and the pad column the picture adds. The size comes from the upload sidecar, or from the parent's stored counts for a child. A shift range outside that size is rejected. The shift graph is not capped. File size is enforced on upload. The job's file count and total input size are enforced when a job is submitted. `TRAJMAP_MAX_AVERAGE_MATRICES` is enforced when a job is submitted and again in the worker. Lowering it fails a job already queued with more matrices. The analyze page reads this limit from `GET /api/limits` and falls back to eight if that request fails. Do not commit this file. `TRAJMAP_JOB_MEMORY_LIMIT_MIB` and `TRAJMAP_MAX_JOB_WORKSPACE_MIB` both default to 8192. They are placeholders until the client confirms the server's RAM and disk, and `GET /api/limits` does not show them. The memory limit is Linux resident memory for the job's process group and must stay below the server's RAM minus room for the web process.
 
 Create the temp directory named in `TMPDIR` (the example uses `data/tmp` inside the checkout). It must exist before the services start, or Python quietly uses `/tmp` instead.
 
@@ -266,7 +266,7 @@ On Analyze, start preprocessing on a large trajectory. Wait until the line says 
 sudo systemctl kill -s KILL trajmap-worker
 ```
 
-Do not start the worker yourself. `Restart=on-failure` and `RestartSec=5` start it after about 5 seconds. Wait those 5 seconds, then:
+Do not start the worker yourself. `Restart=on-failure` and `RestartSec=5` start it after about 5 seconds. This kill stops the job because the unit uses `KillMode=mixed`. A SIGKILL sent only to the worker process does not stop the job child, because the child is in its own process group. Stop that child with SIGTERM or Ctrl+C. Wait those 5 seconds, then:
 
 ```bash
 sudo systemctl status trajmap-worker
@@ -305,4 +305,4 @@ sudo journalctl -u trajmap-worker -n 100
 sudo journalctl -u trajmap-web -n 100
 ```
 
-In steps 1 to 6, neither log should contain `Traceback`. `timeout` means the job hit its time limit. `interrupted` means the worker stopped or restarted while the job was running. `failed` means the analysis failed, or the child exited with no result. A stop and a kill use the sentences above and store `interrupted`.
+In steps 1 to 6, neither log should contain `Traceback`. `timeout` means the job hit its time limit. `interrupted` means the worker stopped or restarted while the job was running. `failed` means the analysis failed, or the child exited with no result. `resource_limit` means the job was stopped because it used too much memory or storage, or because less than `TRAJMAP_MIN_FREE_DISK_GIB` was free. The stored code is `memory`, `workspace`, or `disk`. A stop and a kill use the sentences above and store `interrupted`.
