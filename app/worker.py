@@ -14,7 +14,8 @@ job is not expired, so its files stay. Keep one worker.
 Each job runs in a spawned child. This process is the only writer of job
 status. The child writes data/job-results/<job_id>.json. A job that runs
 longer than its timeout is stored as timeout and its partial results are
-deleted. Preprocess uses the longer timeout. A child that exits with no
+deleted. A limit hit while the child is still alive is resource_limit.
+A child that has already exited keeps the result it wrote. Preprocess uses the longer timeout. A child that exits with no
 result stays failed, with the memory message and error code crash. An
 ordinary exception stays the generic message, and its traceback is logged
 here. Both of those failures, and an expected TrajMapError, stay failed,
@@ -54,7 +55,7 @@ import signal
 import time
 from pathlib import Path
 
-from . import config, db, job_runner, jobs, process_control, retention, sessions
+from . import config, db, job_runner, jobs, limits_watch, process_control, retention, sessions
 from .job_runner import CRASH_MESSAGE, UNEXPECTED_MESSAGE
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -310,10 +311,12 @@ def _stop_child(proc) -> None:
     process_control.terminate_group(proc, config.JOB_KILL_GRACE_SECONDS)
 
 
-def _wait_for_child(proc, timeout_seconds: float | None) -> str:
-    """"finished", "timeout", or "stopped".
+def _wait_for_child(proc, timeout_seconds: float | None, watchers=()):
+    """"finished", "timeout", "stopped", or a LimitEvent.
 
     join is sliced so a shutdown flag is noticed within about a second.
+    Stop wins, then the time limit, then a watcher. A watcher that fires
+    after the child has already exited is ignored.
     """
     deadline = None if timeout_seconds is None else time.monotonic() + timeout_seconds
     while proc.is_alive():
@@ -323,9 +326,28 @@ def _wait_for_child(proc, timeout_seconds: float | None) -> str:
         if deadline is not None and time.monotonic() >= deadline:
             _stop_child(proc)
             return "timeout"
+        event = _first_limit(watchers)
+        if event is not None:
+            if not proc.is_alive():
+                return "finished"
+            _stop_child(proc)
+            return event
         remaining = 1.0 if deadline is None else deadline - time.monotonic()
         proc.join(min(1.0, max(remaining, 0.0)))
     return "finished"
+
+
+def _first_limit(watchers):
+    """The first watcher event, or None. A broken watcher is not an event."""
+    for watcher in watchers:
+        try:
+            event = watcher()
+        except Exception:
+            logger.exception("A job limit check failed.")
+            continue
+        if event is not None:
+            return event
+    return None
 
 
 def _fail_and_clean(
@@ -346,7 +368,13 @@ def _fail_and_clean(
     logger.warning("Job %s %s: %s", job["id"], status, message)
 
 
-def execute_job(job: dict, *, runner=None, timeout_seconds: float | None = None) -> None:
+def execute_job(
+    job: dict,
+    *,
+    runner=None,
+    timeout_seconds: float | None = None,
+    watchers=(),
+) -> None:
     """Run one job in a spawned child and record the result in this process.
 
     runner defaults to the production job. Tests pass an importable function.
@@ -364,7 +392,7 @@ def execute_job(job: dict, *, runner=None, timeout_seconds: float | None = None)
     )
     proc.start()
     try:
-        outcome = _wait_for_child(proc, timeout_seconds)
+        outcome = _wait_for_child(proc, timeout_seconds, watchers)
     except KeyboardInterrupt:
         request_stop()
         if not proc.is_alive() and _valid_result(result_file) is not None:
@@ -378,6 +406,16 @@ def execute_job(job: dict, *, runner=None, timeout_seconds: float | None = None)
         stop_requested() or proc.exitcode == -signal.SIGTERM
     ):
         outcome = "stopped"
+    if isinstance(outcome, limits_watch.LimitEvent):
+        _code, message = limits_watch.limit_message(outcome.kind, outcome.limit_value)
+        _fail_and_clean(
+            job,
+            message,
+            result_file,
+            status=jobs.STATUS_RESOURCE_LIMIT,
+            error_code=_code,
+        )
+        return
     if outcome == "timeout":
         _fail_and_clean(
             job,

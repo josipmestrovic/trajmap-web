@@ -452,7 +452,7 @@ def test_keyboard_interrupt_stops_the_child(monkeypatch, tmp_path):
     job_id, job = _claimed_job("session-one", "matrix2map")
     partial = data / "sessions" / "session-one" / "results" / job_id / "partial.txt"
 
-    def interrupt(proc, timeout_seconds):
+    def interrupt(proc, timeout_seconds, watchers=()):
         for _ in range(100):
             if partial.is_file():
                 break
@@ -519,7 +519,7 @@ def test_a_finished_result_is_kept_when_stop_is_requested(monkeypatch, tmp_path)
     db.init_db()
     job_id, job = _claimed_job("session-one", "validate_csv")
 
-    def wait(proc, timeout_seconds):
+    def wait(proc, timeout_seconds, watchers=()):
         proc.join(timeout_seconds)
         request_stop()
         return "finished"
@@ -882,3 +882,84 @@ def test_a_cleanup_failure_is_logged_and_the_worker_continues(monkeypatch, caplo
     worker.cleanup_if_due(force=True)
     assert "Cleanup failed." in caplog.text
     assert worker.run_once() is False
+
+
+def _limit_after_exit():
+    import multiprocessing
+
+    from app.limits_watch import LimitEvent
+
+    def watch():
+        children = multiprocessing.active_children()
+        if not children:
+            return None
+        children[0].join(15)
+        return LimitEvent("workspace", 4)
+
+    return watch
+
+
+def test_a_limit_event_while_the_child_is_alive_stores_resource_limit(monkeypatch, tmp_path):
+    data = _point_data_at(monkeypatch, tmp_path)
+    from app import db, jobs
+    from app.limits_watch import LimitEvent
+    from app.worker import execute_job
+
+    db.init_db()
+    job_id, job = _claimed_job("session-one", "matrix2map")
+    upload = data / "sessions" / "session-one" / "uploads"
+    upload.mkdir(parents=True)
+    (upload / "a.csv").write_text("a,b\n1,2\n", encoding="utf-8")
+    execute_job(
+        job,
+        runner=_worker_targets().sleep_past_timeout,
+        timeout_seconds=30,
+        watchers=(lambda: LimitEvent("workspace", 1),),
+    )
+    stored = jobs.get_job(job_id)
+    assert stored["status"] == "resource_limit"
+    assert stored["error_code"] == "workspace"
+    assert stored["error_message"] == (
+        "The job exceeded its storage limit of 1 MiB and was stopped."
+    )
+    assert not (data / "sessions" / "session-one" / "results" / job_id).exists()
+    assert (upload / "a.csv").is_file()
+
+
+def test_a_finished_child_is_kept_when_a_limit_fires(monkeypatch, tmp_path):
+    _point_data_at(monkeypatch, tmp_path)
+    from app import db, jobs
+    from app.worker import execute_job
+
+    db.init_db()
+    job_id, job = _claimed_job("session-one", "validate_csv")
+    execute_job(
+        job,
+        runner=_worker_targets().finish_ok,
+        timeout_seconds=30,
+        watchers=(_limit_after_exit(),),
+    )
+    stored = jobs.get_job(job_id)
+    assert stored["status"] == "finished"
+    assert stored["error_code"] is None
+
+
+def test_a_core_error_in_the_same_poll_as_a_limit_stays_a_normal_failure(monkeypatch, tmp_path):
+    _point_data_at(monkeypatch, tmp_path)
+    from app import db, jobs
+    from app.worker import execute_job
+
+    db.init_db()
+    job_id, job = _claimed_job("session-one", "preprocess")
+    execute_job(
+        job,
+        runner=_worker_targets().raise_trajmap,
+        timeout_seconds=30,
+        watchers=(_limit_after_exit(),),
+    )
+    stored = jobs.get_job(job_id)
+    assert stored["status"] == "failed"
+    assert stored["error_code"] is None
+    assert stored["error_message"] == (
+        "The file has no protein atoms. Check the molecule type."
+    )
