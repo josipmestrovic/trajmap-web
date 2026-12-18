@@ -26,7 +26,7 @@ from __future__ import annotations
 import uuid
 from pathlib import Path
 
-from flask import Blueprint, jsonify, request, send_from_directory
+from flask import Blueprint, current_app, jsonify, request, send_from_directory
 
 from .. import config, jobs, sessions
 from .. import admission
@@ -102,6 +102,35 @@ def upload():
         return jsonify({
             "error": "The server is temporarily out of storage. Please try again later.",
         }), 503
+    limiter = current_app.extensions["trajmap_upload_limiter"]
+    blocked, retry_after = limiter.check(
+        request.remote_addr or "unknown",
+        config.UPLOAD_RATE_MAX,
+        config.UPLOAD_RATE_WINDOW_SECONDS,
+    )
+    if blocked:
+        response = jsonify({
+            "error": f"Too many uploads in a short time. Please wait {retry_after} s.",
+        })
+        response.status_code = 429
+        response.headers["Retry-After"] = str(retry_after)
+        return response
+    if not admission.slots.try_acquire(session_id):
+        return jsonify({
+            "error": "Too many uploads at once. Please wait for one to finish.",
+        }), 429
+    limiter.record(
+        request.remote_addr or "unknown",
+        config.UPLOAD_RATE_WINDOW_SECONDS,
+    )
+    try:
+        return _save_upload(session_id, limit)
+    finally:
+        admission.slots.release(session_id)
+
+
+def _save_upload(session_id: str, limit: int):
+    """Read and store the file. The caller holds the concurrency slot."""
     file, early = _read_upload()
     if early is not None:
         return early

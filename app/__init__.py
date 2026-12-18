@@ -52,6 +52,8 @@ def create_app(*, debug: bool = False) -> Flask:
     app.register_blueprint(api_bp, url_prefix="/api")
     app.session_interface = TokenBypassSessionInterface()
     app.extensions["trajmap_lookup_limiter"] = SlidingWindow()
+    app.extensions["trajmap_upload_limiter"] = SlidingWindow()
+    app.extensions["trajmap_submit_limiter"] = SlidingWindow()
 
     @app.before_request
     def _ensure_session():

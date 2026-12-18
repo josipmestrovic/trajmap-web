@@ -54,6 +54,53 @@ def test_low_storage_is_503_before_the_body_is_saved(monkeypatch):
     )
 
 
+def test_a_failed_save_releases_the_upload_slot(monkeypatch):
+    from werkzeug.datastructures import FileStorage
+
+    from app.admission import slots
+
+    app, client = _client(monkeypatch, 20)
+    app.config["PROPAGATE_EXCEPTIONS"] = False
+
+    def boom(self, destination, buffer_size=16384):
+        from pathlib import Path
+
+        Path(destination).write_bytes(b"partial")
+        raise OSError("disk full")
+
+    monkeypatch.setattr(FileStorage, "save", boom)
+    response = client.post(
+        "/api/upload",
+        data={"file": (io.BytesIO(b"a,b\n1,2\n"), "a.csv")},
+        content_type="multipart/form-data",
+    )
+    assert response.status_code == 500
+    assert slots.counts() == (0, 0)
+
+
+def test_a_full_slot_does_not_consume_a_rate_event(monkeypatch):
+    from app import config
+    from app.admission import slots
+
+    app, client = _client(monkeypatch, 20)
+    monkeypatch.setattr(config, "MAX_CONCURRENT_UPLOADS", 1)
+    monkeypatch.setattr(config, "MAX_CONCURRENT_UPLOADS_GLOBAL", 1)
+    with client.session_transaction() as flask_session:
+        session_id = flask_session["sid"]
+    assert slots.try_acquire(session_id) is True
+    response = client.post(
+        "/api/upload",
+        data={"file": (io.BytesIO(b"a,b\n1,2\n"), "a.csv")},
+        content_type="multipart/form-data",
+    )
+    assert response.status_code == 429
+    assert "at once" in response.get_json()["error"]
+    blocked, _wait = app.extensions["trajmap_upload_limiter"].check("127.0.0.1", 1, 60)
+    assert blocked is False
+    slots.release(session_id)
+    assert slots.counts() == (0, 0)
+
+
 def test_content_length_uses_the_patched_file_limit(monkeypatch):
     from app import config, create_app
 
