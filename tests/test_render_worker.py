@@ -65,7 +65,7 @@ def test_a_shift_render_writes_shift_csv_and_graph():
         "time2": 4,
     }
     job = _finish(session_id, "shift", params, ["shift.csv", "graph.png"])
-    draw_shift_revision(job, 1, {"title": "Shift"})
+    draw_shift_revision(job, 1, {"title": "Shift", "label": "A"})
     folder = config.SESSIONS_DIR / session_id / "results" / job["id"] / "render" / "1"
     assert (folder / "shift.csv").is_file()
     assert (folder / "graph.png").is_file()
