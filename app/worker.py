@@ -22,7 +22,7 @@ delete the job's partial results, and are written to the session log. The
 TrajMapError text is what the user sees. If the partial folder cannot be
 deleted, that message stays. A failed session log still deletes the folder.
 A failed status write still deletes the folder.
-On Ctrl+C or SIGTERM the current job's process is stopped, then the
+On Ctrl+C or SIGTERM the current job's process group is stopped, then the
 job is marked interrupted and is not put back on the queue. The child ignores Ctrl+C,
 so the worker has to stop it. A SIGTERM that kills the child first, as a
 process-group stop does, is the same shutdown, not the memory failure.
@@ -54,7 +54,7 @@ import signal
 import time
 from pathlib import Path
 
-from . import config, db, job_runner, jobs, retention, sessions
+from . import config, db, job_runner, jobs, process_control, retention, sessions
 from .job_runner import CRASH_MESSAGE, UNEXPECTED_MESSAGE
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -306,12 +306,8 @@ def timeout_for(function: str) -> int:
 
 
 def _stop_child(proc) -> None:
-    """terminate, wait the grace period, then kill if it is still alive."""
-    proc.terminate()
-    proc.join(config.JOB_KILL_GRACE_SECONDS)
-    if proc.is_alive():
-        proc.kill()
-        proc.join(config.JOB_KILL_GRACE_SECONDS)
+    """SIGTERM the group, wait the grace period, then SIGKILL."""
+    process_control.terminate_group(proc, config.JOB_KILL_GRACE_SECONDS)
 
 
 def _wait_for_child(proc, timeout_seconds: float | None) -> str:

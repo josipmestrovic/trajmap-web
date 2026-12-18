@@ -1,6 +1,9 @@
 """Stopping a job process group. The Windows path is the fallback."""
 
+import os
 import signal
+
+import pytest
 
 
 class _Proc:
@@ -71,3 +74,40 @@ def test_launch_calls_setsid_before_the_runner(monkeypatch):
 
     job_runner.launch(runner, {}, "unused", "unused")
     assert order == ["setsid", "runner"]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="process groups and /proc exist on Linux")
+def test_a_grandchild_dies_with_the_group(tmp_path):
+    import multiprocessing
+    import time
+    from pathlib import Path
+
+    from app.process_control import terminate_group
+
+    pid_file = tmp_path / "grandchild.pid"
+
+    def lead(path):
+        os.setsid()
+        child = os.fork()
+        if child == 0:
+            time.sleep(30)
+            os._exit(0)
+        Path(path).write_text(str(child), encoding="ascii")
+        time.sleep(30)
+
+    proc = multiprocessing.get_context("spawn").Process(target=lead, args=(str(pid_file),))
+    proc.start()
+    try:
+        for _ in range(50):
+            if pid_file.is_file():
+                break
+            time.sleep(0.05)
+        grandchild = int(pid_file.read_text(encoding="ascii"))
+        terminate_group(proc, 1)
+        with pytest.raises(ProcessLookupError):
+            os.kill(grandchild, 0)
+        assert proc.is_alive() is False
+    finally:
+        if proc.is_alive():
+            proc.kill()
+            proc.join(2)
