@@ -58,3 +58,16 @@ def test_terminate_group_falls_back_when_the_group_is_missing(monkeypatch):
     terminate_group(proc, 1)
     assert proc.calls == ["terminate", "kill"]
     assert proc.joins == [1, 1]
+
+
+def test_launch_calls_setsid_before_the_runner(monkeypatch):
+    import app.job_runner as job_runner
+
+    order = []
+    monkeypatch.setattr(job_runner.os, "setsid", lambda: order.append("setsid"), raising=False)
+
+    def runner(*_args):
+        order.append("runner")
+
+    job_runner.launch(runner, {}, "unused", "unused")
+    assert order == ["setsid", "runner"]

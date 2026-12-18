@@ -9,6 +9,7 @@ parent passes the data directory and the child points config at it.
 from __future__ import annotations
 
 import json
+import os
 import signal
 import traceback
 from pathlib import Path
@@ -67,12 +68,17 @@ def run_job_child(job: dict, result_path: str, data_dir: str) -> None:
 
 
 def launch(runner, job: dict, result_path: str, data_dir: str) -> None:
-    """Process target. Ignore Ctrl+C before the runner does any work.
+    """Process target. On Linux, become a group leader, then ignore Ctrl+C.
 
     A TrajMapError keeps its own message. An ordinary exception becomes the
     generic failure and a traceback in the result file. os._exit and a kill
     skip this and leave no file.
     """
+    if hasattr(os, "setsid"):
+        try:
+            os.setsid()
+        except OSError:
+            pass
     signal.signal(signal.SIGINT, signal.SIG_IGN)
     try:
         runner(job, result_path, data_dir)
