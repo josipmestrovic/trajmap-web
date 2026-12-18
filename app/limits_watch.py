@@ -6,6 +6,24 @@ None. The worker stores resource_limit only when the child is still alive.
 
 from __future__ import annotations
 
+from pathlib import Path
+
+from . import config, jobs, sessions
+
+_MIB = 1024 * 1024
+
+# csv_from_job is a parent id, handled separately. The session log is not here.
+_INPUT_KEYS = {
+    "preprocess": ("topology_path", "trajectory_path"),
+    "validate_csv": ("csv_path",),
+    "matrix2map": ("csv_path",),
+    "matrix2shift": ("csv_path",),
+    "shift2graph": ("shift_csv_path",),
+    "shift": ("csv_path",),
+    "matrix_average": ("csv_paths",),
+    "matrix_subtract": ("csv_path_a", "csv_path_b"),
+}
+
 
 class LimitEvent:
     """One limit that was crossed. limit_value is MiB, or GiB for disk."""
@@ -13,6 +31,80 @@ class LimitEvent:
     def __init__(self, kind: str, limit_value: int):
         self.kind = kind
         self.limit_value = int(limit_value)
+
+
+def _file_size(path: Path) -> int:
+    try:
+        if path.is_symlink() or not path.is_file():
+            return 0
+        return path.stat().st_size
+    except OSError:
+        return 0
+
+
+def _directory_size(folder: Path) -> int:
+    if folder.is_symlink() or not folder.is_dir():
+        return 0
+    total = 0
+    try:
+        children = list(folder.rglob("*"))
+    except OSError:
+        return 0
+    for path in children:
+        total += _file_size(path)
+    return total
+
+
+def workspace_bytes(job: dict) -> int:
+    """Bytes in this job's results plus each distinct input file once."""
+    total = _directory_size(
+        config.SESSIONS_DIR / job["session_id"] / "results" / job["id"]
+    )
+    seen: set[Path] = set()
+    params = job.get("params") or {}
+    for key in _INPUT_KEYS.get(job.get("function") or "", ()):
+        value = params.get(key)
+        relatives = value if isinstance(value, list) else [value]
+        for relative in relatives:
+            if not isinstance(relative, str):
+                continue
+            named = config.SESSIONS_DIR / job["session_id"] / relative
+            try:
+                if named.is_symlink():
+                    continue
+                resolved = sessions.resolve_within_session(job["session_id"], relative)
+            except (ValueError, OSError):
+                continue
+            if resolved in seen or resolved.is_symlink():
+                continue
+            seen.add(resolved)
+            total += _file_size(resolved)
+    parent_id = params.get("csv_from_job")
+    if isinstance(parent_id, str):
+        parent = jobs.get_job(parent_id)
+        if parent is not None:
+            matrix = (
+                config.SESSIONS_DIR
+                / parent["session_id"]
+                / "results"
+                / parent["id"]
+                / "matrix.csv"
+            )
+            if matrix not in seen:
+                total += _file_size(matrix)
+    return total
+
+
+def workspace_watcher(job: dict):
+    """None, or a workspace event. The limit is read on each call."""
+    try:
+        used = workspace_bytes(job)
+    except OSError:
+        return None
+    limit = config.MAX_JOB_WORKSPACE_MIB
+    if used > limit * _MIB:
+        return LimitEvent("workspace", limit)
+    return None
 
 
 def limit_message(kind: str, limit_value: int) -> tuple[str, str]:

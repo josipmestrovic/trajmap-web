@@ -158,6 +158,9 @@ MIN_FREE_DISK_GIB = env_int("TRAJMAP_MIN_FREE_DISK_GIB", 2, minimum=1)
 # Placeholder until the client gives a value. Not shown by GET /api/limits.
 # A larger matrix CSV is stored without counting residues and frames.
 CSV_INSPECT_MAX_MIB = env_int("TRAJMAP_CSV_INSPECT_MAX_MIB", 200, minimum=1)
+# Placeholder until the client gives a value. Not shown by GET /api/limits.
+# Inputs plus this job's results. Must be greater than the job input cap.
+MAX_JOB_WORKSPACE_MIB = env_int("TRAJMAP_MAX_JOB_WORKSPACE_MIB", 8192, minimum=1)
 
 
 def check_settings() -> None:
@@ -179,6 +182,11 @@ def check_settings() -> None:
         raise RuntimeError(
             "TRAJMAP_CSV_INSPECT_MAX_MIB must not be greater than "
             "TRAJMAP_MAX_FILE_MIB."
+        )
+    if MAX_JOB_WORKSPACE_MIB <= MAX_JOB_INPUT_MIB:
+        raise RuntimeError(
+            "TRAJMAP_MAX_JOB_WORKSPACE_MIB must be greater than "
+            "TRAJMAP_MAX_JOB_INPUT_MIB."
         )
 
 

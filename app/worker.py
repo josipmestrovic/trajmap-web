@@ -15,6 +15,7 @@ Each job runs in a spawned child. This process is the only writer of job
 status. The child writes data/job-results/<job_id>.json. A job that runs
 longer than its timeout is stored as timeout and its partial results are
 deleted. A limit hit while the child is still alive is resource_limit.
+The workspace check runs unless a caller passes its own watchers.
 A child that has already exited keeps the result it wrote. Preprocess uses the longer timeout. A child that exits with no
 result stays failed, with the memory message and error code crash. An
 ordinary exception stays the generic message, and its traceback is logged
@@ -373,13 +374,14 @@ def execute_job(
     *,
     runner=None,
     timeout_seconds: float | None = None,
-    watchers=(),
+    watchers=None,
 ) -> None:
     """Run one job in a spawned child and record the result in this process.
 
     runner defaults to the production job. Tests pass an importable function.
     Spawn does not see a monkeypatch made in this process. The data directory
-    is an argument so the child uses the same files.
+    is an argument so the child uses the same files. watchers default to the
+    workspace check. Tests pass their own tuple.
     """
     job_id = job["id"]
     logger.info("Starting job %s (%s) for session %s", job_id, job["function"], job["session_id"])
@@ -391,6 +393,8 @@ def execute_job(
         args=(target, job, str(result_file), str(config.DATA_DIR)),
     )
     proc.start()
+    if watchers is None:
+        watchers = (lambda: limits_watch.workspace_watcher(job),)
     try:
         outcome = _wait_for_child(proc, timeout_seconds, watchers)
     except KeyboardInterrupt:
