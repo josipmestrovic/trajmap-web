@@ -196,6 +196,61 @@ def test_a_running_job_past_expiry_is_kept(monkeypatch, tmp_path):
     assert (folder / "uploads" / "a.csv").is_file()
 
 
+def test_a_running_render_keeps_the_matrix_and_the_upload(monkeypatch, tmp_path):
+    data = _ready(monkeypatch, tmp_path)
+    from app import db, jobs
+    from app.renders import claim_next_render, request_render
+    from app.retention import expire_jobs, sweep_orphan_uploads
+
+    folder = _session(data, _SESSION_A)
+    parent = jobs.create_job(_SESSION_A, "preprocess", {}, expires_at=_PAST)
+    matrix = folder / "results" / parent
+    matrix.mkdir()
+    (matrix / "matrix.csv").write_text("m\n", encoding="utf-8")
+    jobs.mark_finished(parent, ["matrix.csv"], {})
+    child = jobs.create_job(
+        _SESSION_A,
+        "shift",
+        {"csv_from_job": parent},
+        parent_job_id=parent,
+        expires_at=_FUTURE,
+    )
+    jobs.mark_finished(child, ["shift.csv", "graph.png"], {})
+    upload = folder / "uploads" / "own.csv"
+    upload.write_text("c\n", encoding="utf-8")
+    direct = jobs.create_job(
+        _SESSION_A, "matrix2map", {"csv_path": "uploads/own.csv"}, expires_at=_FUTURE
+    )
+    jobs.mark_finished(direct, ["map.png"], {})
+    other = jobs.create_job(
+        _SESSION_A, "matrix2map", {"csv_path": "uploads/own.csv"}, expires_at=_PAST
+    )
+    jobs.mark_finished(other, ["map.png"], {})
+    request_render(child, {"title": "Child"})
+    request_render(direct, {"title": "Direct"})
+    assert claim_next_render()["job_id"] == child
+    assert claim_next_render()["job_id"] == direct
+    conn = db.get_connection()
+    try:
+        conn.execute(
+            "UPDATE jobs SET expires_at = ? WHERE id IN (?, ?)",
+            (_PAST, child, direct),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    _age(upload, datetime(2000, 1, 1, tzinfo=timezone.utc))
+
+    assert expire_jobs(_NOW) == [other]
+    assert sweep_orphan_uploads(_NOW) == []
+    assert jobs.get_job(parent) is not None
+    assert jobs.get_job(child) is not None
+    assert jobs.get_job(direct) is not None
+    assert jobs.get_job(other) is None
+    assert (matrix / "matrix.csv").is_file()
+    assert upload.is_file()
+
+
 def test_dry_run_lists_the_job_and_deletes_nothing(monkeypatch, tmp_path):
     data = _ready(monkeypatch, tmp_path)
     from app import jobs

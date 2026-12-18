@@ -4,10 +4,11 @@ The worker calls run_cleanup at start and on an interval. That deletes
 expired jobs first, then uploads no remaining job uses, then a session
 folder with no job row and no file younger than the upload TTL, then
 tombstones older than the configured number of days. A queued or running
-job is kept, and so is a job whose render is still running, including one
-that becomes queued or running while cleanup is looking. A job queued in
-the milliseconds between that second check
-and rmtree can keep its row after the files are gone; that window is accepted.
+job is kept, and so is a job whose render is still running, along with
+the files that render reads. That includes one that becomes queued or
+running while cleanup is looking. A job queued in the milliseconds
+between that second check and rmtree can keep its row after the files
+are gone; that window is accepted.
 Each run also deletes rows whose session folder is already missing, except
 queued and running. A database error is logged and tried again next time.
 A session that cannot be deleted is logged and skipped.
@@ -546,7 +547,9 @@ def _child_still_needs_parent(job: dict, children: dict[str, list[dict]], now) -
     """True when a child that has not expired still reads this job's matrix.
 
     Queued, running, and finished count. A running child stays in that set
-    after the shared expiry, because a running job is never expired.
+    after the shared expiry, because a running job is never expired. An
+    expired child whose render is still drawing counts too, so its parent's
+    matrix stays.
     """
     for child in children.get(job["id"], ()):
         if jobs.effective_status(child, now=now) in (
@@ -554,6 +557,8 @@ def _child_still_needs_parent(job: dict, children: dict[str, list[dict]], now) -
             jobs.STATUS_RUNNING,
             jobs.STATUS_FINISHED,
         ):
+            return True
+        if _render_still_running(child["id"]):
             return True
     return False
 
@@ -578,9 +583,10 @@ def expire_jobs(now=None, dry_run: bool = False) -> list[str]:
     running job is never expired. A parent whose child is queued, running,
     or finished is left for this pass, so its matrix.csv is still there
     while that child reads it. A job with a render still running is left
-    too. dry_run deletes nothing and returns the same ids a real run would
-    try. A path outside the session does not keep
-    the row. A file that cannot be deleted does. Directory times are put
+    too, and so are the files that render reads, including a parent matrix.
+    dry_run deletes nothing and returns the same ids a real run would try.
+    A path outside the session does not keep the row. A file that cannot
+    be deleted does. Directory times are put
     back after the deletes, so this pass is not session activity.
     """
     loaded = _load_jobs()
@@ -597,7 +603,11 @@ def expire_jobs(now=None, dry_run: bool = False) -> list[str]:
             continue
         remaining.add(job["id"])
         if jobs.effective_status(job, now=now) == jobs.STATUS_EXPIRED:
-            expired.append(job)
+            if _render_still_running(job["id"]):
+                for relative in _input_paths(job):
+                    live.add((job["session_id"], relative))
+            else:
+                expired.append(job)
             continue
         for relative in _input_paths(job):
             live.add((job["session_id"], relative))
@@ -662,7 +672,10 @@ def _upload_refs(now: datetime) -> tuple[set[tuple[str, str]], set[tuple[str, st
         session_id = job.get("session_id") or ""
         if not sessions.is_hex_id(job.get("id") or "") or not sessions.is_hex_id(session_id):
             continue
-        if jobs.effective_status(job, now=now) == jobs.STATUS_EXPIRED:
+        if (
+            jobs.effective_status(job, now=now) == jobs.STATUS_EXPIRED
+            and not _render_still_running(job["id"])
+        ):
             continue
         for raw in _raw_paths(job):
             written = _lexical_relative(raw)
