@@ -18,6 +18,7 @@ read the flag, so a job queued earlier still runs.
 
 from __future__ import annotations
 
+import json
 import math
 from pathlib import Path
 
@@ -309,11 +310,46 @@ def _shift_graph(params: dict, errors: dict[str, str], times: dict) -> None:
         _whole(errors, "dpi", params["dpi"])
 
 
-def _shift(params: dict, errors: dict[str, str], *, matrix_from_parent: bool) -> None:
+def _shift(
+    params: dict,
+    errors: dict[str, str],
+    *,
+    matrix_from_parent: bool,
+    dims=None,
+) -> None:
     if not matrix_from_parent:
         _path(errors, params, "csv_path")
     times = _shift_numbers(params, errors)
     _shift_graph(params, errors, times)
+    if dims is not None:
+        _shift_range(errors, times, dims)
+
+
+def _shift_range(errors: dict[str, str], times: dict, dims) -> None:
+    """Reject a residue or frame range outside the known matrix.
+
+    A bad residue range is on res1 and res2. A bad frame range is on
+    time1 and time2. Both pairs are set when both ranges fail. A value
+    that already failed its type check keeps that message. The shift
+    graph's tick marks are not capped here.
+    """
+    n_residues, n_frames = dims
+    message = (
+        f"This matrix has frames 2-{n_frames + 1} and residues 1-{n_residues} "
+        "(frame 1 is the empty reference)."
+    )
+    res1, res2 = times.get("res1"), times.get("res2")
+    if type(res1) is int and type(res2) is int and not (1 <= res1 <= res2 <= n_residues):
+        _keep(errors, "res1", message)
+        _keep(errors, "res2", message)
+    frame1, frame2 = times.get("time1"), times.get("time2")
+    if (
+        type(frame1) is int
+        and type(frame2) is int
+        and not (n_frames >= 1 and 2 <= frame1 <= frame2 <= n_frames + 1)
+    ):
+        _keep(errors, "time1", message)
+        _keep(errors, "time2", message)
 
 
 def too_many_ticks(span: int, step: int) -> str | None:
@@ -469,7 +505,7 @@ def validate_params(
     elif function == "matrix2map":
         _map(params, errors, dims=dims, matrix_from_parent=matrix_from_parent)
     elif function == "shift":
-        _shift(params, errors, matrix_from_parent=matrix_from_parent)
+        _shift(params, errors, matrix_from_parent=matrix_from_parent, dims=dims)
     elif function == "matrix_average":
         if _path_list(errors, params, "csv_paths"):
             count = len(params["csv_paths"])
@@ -525,6 +561,59 @@ def _keep_file(
     message = _existing_file(session_id, relative, missing)
     if message:
         errors[key] = message
+
+
+def _whole_pair(value) -> int | None:
+    """An int that is not a bool. JSON true must not count as a dimension."""
+    if type(value) is int:
+        return value
+    return None
+
+
+def dims_for(session_id: str, relative) -> tuple[int, int] | None:
+    """Residues and frames stored beside an upload, or None.
+
+    A missing file, a path outside the session, unreadable JSON, or
+    detected null returns None and does not raise. The worker checks
+    the matrix itself in that case.
+    """
+    if not isinstance(relative, str):
+        return None
+    try:
+        path = sessions.resolve_within_session(session_id, relative)
+    except ValueError:
+        return None
+    sidecar = path.with_name(path.name + ".meta.json")
+    try:
+        payload = json.loads(sidecar.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        return None
+    if not isinstance(payload, dict):
+        return None
+    detected = payload.get("detected")
+    if not isinstance(detected, dict):
+        return None
+    rows = _whole_pair(detected.get("n_residues"))
+    frames = _whole_pair(detected.get("n_frames"))
+    if rows is None or frames is None:
+        return None
+    return rows, frames
+
+
+def dims_from_parent(parent: dict) -> tuple[int, int] | None:
+    """Integer residue and frame counts stored on a finished parent.
+
+    Anything else is None. The parent's matrix.csv is not read again.
+    """
+    stored = parent.get("outputs") if isinstance(parent, dict) else None
+    meta = stored.get("metadata") if isinstance(stored, dict) else None
+    if not isinstance(meta, dict):
+        return None
+    rows = _whole_pair(meta.get("n_residues"))
+    frames = _whole_pair(meta.get("n_frames"))
+    if rows is None or frames is None:
+        return None
+    return rows, frames
 
 
 def check_input_files(

@@ -633,3 +633,101 @@ def test_a_one_sided_seismic_limit_is_mirrored_before_the_symmetry_check():
 def test_a_non_string_path_names_the_field():
     errors = validate_params("matrix2map", {"csv_path": 12})
     assert errors == {"csv_path": "csv_path must be a file path."}
+
+
+def _sidecar(root, detected):
+    import json
+
+    (root / "uploads" / "a.csv").write_text("a,b\n1,2\n", encoding="utf-8")
+    (root / "uploads" / "a.csv.meta.json").write_text(
+        json.dumps({"name": "a.csv", "size_bytes": 8, "detected": detected}),
+        encoding="utf-8",
+    )
+
+
+_RANGE = (
+    "This matrix has frames 2-3 and residues 1-2 (frame 1 is the empty reference)."
+)
+
+
+def test_dims_for_ignores_a_missing_or_unreadable_sidecar():
+    from app.validation import dims_for
+
+    _client, session_id, root = _session_client()
+    assert dims_for(session_id, "uploads/missing.csv") is None
+    assert dims_for(session_id, "../outside.csv") is None
+    (root / "uploads" / "a.csv.meta.json").write_text("{", encoding="utf-8")
+    assert dims_for(session_id, "uploads/a.csv") is None
+    _sidecar(root, None)
+    assert dims_for(session_id, "uploads/a.csv") is None
+    _sidecar(root, {"n_residues": True, "n_frames": 2})
+    assert dims_for(session_id, "uploads/a.csv") is None
+    _sidecar(root, {"n_residues": 2, "n_frames": 3})
+    assert dims_for(session_id, "uploads/a.csv") == (2, 3)
+
+
+def test_a_shift_range_uses_the_detected_size():
+    client, _session_id, root = _session_client()
+    _sidecar(root, {"n_residues": 2, "n_frames": 2})
+    residue = client.post("/api/jobs", json={
+        "function": "shift",
+        "params": {"csv_path": "uploads/a.csv", "res1": 1, "res2": 9, "time1": 2, "time2": 3},
+    })
+    assert residue.status_code == 422
+    body = residue.get_json()
+    assert body["error"] == _RANGE
+    assert body["fields"]["res1"] == _RANGE
+    assert body["fields"]["res2"] == _RANGE
+    assert "time1" not in body["fields"]
+    assert "time2" not in body["fields"]
+    both = client.post("/api/jobs", json={
+        "function": "shift",
+        "params": {"csv_path": "uploads/a.csv", "res1": 1, "res2": 9, "time1": 2, "time2": 9},
+    })
+    fields = both.get_json()["fields"]
+    assert fields["res1"] == _RANGE
+    assert fields["res2"] == _RANGE
+    assert fields["time1"] == _RANGE
+    assert fields["time2"] == _RANGE
+
+
+def test_an_unknown_size_does_not_reject_the_shift_range():
+    client, _session_id, root = _session_client()
+    (root / "uploads" / "a.csv").write_text("a,b\n1,2\n", encoding="utf-8")
+    response = client.post("/api/jobs", json={
+        "function": "shift",
+        "params": {"csv_path": "uploads/a.csv", "res1": 1, "res2": 9, "time1": 2, "time2": 3},
+    })
+    assert response.status_code == 200
+
+
+def test_map_ticks_use_the_detected_size():
+    client, _session_id, root = _session_client()
+    _sidecar(root, {"n_residues": 2, "n_frames": 400})
+    response = client.post("/api/jobs", json={
+        "function": "matrix2map",
+        "params": {"csv_path": "uploads/a.csv", "x_major": 1},
+    })
+    assert response.status_code == 422
+    assert response.get_json()["error"] == "Too many tick marks (max 100). Use a larger step."
+    assert response.get_json()["fields"]["x_major"] == response.get_json()["error"]
+
+
+def test_a_child_shift_uses_the_parent_counts():
+    from app import jobs
+
+    client, session_id, _root = _session_client()
+    parent_id = jobs.create_job(
+        session_id, "preprocess", {}, expires_at="2099-01-01T00:00:00+00:00",
+    )
+    jobs.mark_finished(parent_id, ["matrix.csv"], {"n_residues": 2, "n_frames": 2})
+    parent = jobs.get_job(parent_id)
+    response = client.post("/api/jobs", json={
+        "function": "shift",
+        "from_token": parent["token"],
+        "params": {"res1": 1, "res2": 9, "time1": 2, "time2": 3},
+    })
+    assert response.status_code == 422
+    assert response.get_json()["fields"]["res1"] == _RANGE
+    assert response.get_json()["fields"]["res2"] == _RANGE
+    assert "time1" not in response.get_json()["fields"]

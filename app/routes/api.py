@@ -39,7 +39,13 @@ from .. import config, csv_info, jobs, sessions
 from .. import admission
 from ..core.errors import TrajMapError
 from ..limits import current_limits
-from ..validation import check_input_files, check_job_budget, validate_params
+from ..validation import (
+    check_input_files,
+    check_job_budget,
+    dims_for,
+    dims_from_parent,
+    validate_params,
+)
 from ..result_view import build_result, output_file
 from ..core.dispatcher import FUNCTION_NAMES
 from ..core.sample_data import get_sample_csv_path
@@ -255,7 +261,7 @@ def create_job():
     if "from_token" not in payload:
         if "csv_from_job" in params:
             return jsonify({"error": "csv_from_job is not allowed."}), 400
-        errors = validate_params(function, params)
+        errors = validate_params(function, params, dims=_upload_dims(function, params, session_id))
         if errors:
             return _invalid_params(errors)
         errors = check_input_files(function, params, session_id)
@@ -278,7 +284,12 @@ def create_job():
     parent = jobs.get_job_by_token(payload.get("from_token"))
     if not _usable_parent(parent):
         return _job_not_found()
-    errors = validate_params(function, params, matrix_from_parent=True)
+    errors = validate_params(
+        function,
+        params,
+        dims=dims_from_parent(parent),
+        matrix_from_parent=True,
+    )
     if errors:
         return _invalid_params(errors)
     errors = check_input_files(
@@ -322,6 +333,13 @@ def create_job():
         "status": "queued",
         "token": result["token"],
     })
+
+
+def _upload_dims(function: str, params: dict, session_id: str):
+    """Detected size for a map or a shift. Other jobs do not use it."""
+    if function not in {"matrix2map", "shift"} or not isinstance(params, dict):
+        return None
+    return dims_for(session_id, params.get("csv_path"))
 
 
 def _admit_submit():
