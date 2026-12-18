@@ -103,6 +103,8 @@ body {
 
 .field-error { margin: 0.25rem 0 0.5rem; }
 
+.upload-note { margin: 0.25rem 0 0.5rem; }
+
 .result-image {
     display: block;
     max-width: 100%;
