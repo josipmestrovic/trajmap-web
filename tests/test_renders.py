@@ -316,3 +316,28 @@ def test_a_failed_render_stores_the_message_only_while_running():
     finally:
         conn.close()
     assert row == ("failed", "too long")
+
+
+def test_recover_running_renders_marks_them_failed_and_returns_them():
+    from app import config
+    from app.renders import (
+        INTERRUPTED_MESSAGE,
+        claim_next_render,
+        recover_running_renders,
+        request_render,
+    )
+
+    job_id = _job()
+    request_render(job_id, {"vmax": 1})
+    running = claim_next_render()
+    found = recover_running_renders()
+    assert found == [{"id": running["id"], "job_id": job_id, "revision": 1}]
+    assert recover_running_renders() == []
+    conn = sqlite3.connect(config.DB_PATH)
+    try:
+        row = conn.execute(
+            "SELECT status, error_message FROM renders WHERE id = ?", (running["id"],)
+        ).fetchone()
+    finally:
+        conn.close()
+    assert row == ("failed", INTERRUPTED_MESSAGE)

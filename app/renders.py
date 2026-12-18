@@ -18,6 +18,10 @@ STATUS_FINISHED = "finished"
 STATUS_FAILED = "failed"
 STATUS_SUPERSEDED = "superseded"
 
+INTERRUPTED_MESSAGE = (
+    "The server restarted while this render was running. Please run it again."
+)
+
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
@@ -247,6 +251,38 @@ def mark_render_failed(render_id: int, message: str) -> bool:
             raise
     finally:
         conn.close()
+
+
+def recover_running_renders() -> list[dict]:
+    """Mark every running render failed after a restart. Returns id, job, and revision.
+
+    Nothing in this process calls this. The render worker will use the list
+    to delete partial folders. This function deletes no files.
+    """
+    conn = db_module.get_connection()
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            rows = conn.execute(
+                "SELECT id, job_id, revision FROM renders WHERE status = ?",
+                (STATUS_RUNNING,),
+            ).fetchall()
+            if rows:
+                conn.execute(
+                    "UPDATE renders SET status = ?, error_message = ?, finished_at = ? "
+                    "WHERE status = ?",
+                    (STATUS_FAILED, INTERRUPTED_MESSAGE, _now(), STATUS_RUNNING),
+                )
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+    finally:
+        conn.close()
+    return [
+        {"id": row["id"], "job_id": row["job_id"], "revision": row["revision"]}
+        for row in rows
+    ]
 
 
 def last_good_render(job_id: str) -> dict | None:
