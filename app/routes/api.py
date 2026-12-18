@@ -102,17 +102,20 @@ def upload():
     save() copies that file in 16 KB pieces, so the body is not held in RAM.
     The temp file lives in TMPDIR (otherwise /tmp) until the copy finishes,
     so the disk needs room for the temp copy and the saved file together.
-    Size is checked from Content-Length before the body is read.
+    The request cap is one MiB above the file cap, for multipart overhead.
+    A saved file over the file cap is still removed.
     """
     session_id = get_or_create_session_id()
     limit = config.MAX_FILE_MIB * 1024 * 1024
     declared = request.content_length
-    if declared is not None and declared > limit:
+    if declared is not None and declared > config.content_length_bytes():
         return jsonify({"error": file_too_large_message(declared)}), 413
     # The body is copied to TMPDIR and then into the session, so the disk
-    # needs about twice the declared size. A missing length uses the plain check.
+    # needs about twice the declared size. Only one copy stays in the data
+    # folder. A missing length uses the plain check.
     extra = 0 if declared is None else 2 * declared
-    if admission.storage_is_low(extra):
+    kept = 0 if declared is None else declared
+    if admission.storage_is_low(extra, kept_bytes=kept):
         return jsonify({
             "error": "The server is temporarily out of storage. Please try again later.",
         }), 503
@@ -342,13 +345,15 @@ def _upload_dims(function: str, params: dict, session_id: str):
     return dims_for(session_id, params.get("csv_path"))
 
 
-def _admit_submit():
+def _admit_submit(extra_bytes: int = 0):
     """503 storage, then 503 queue, then 429 rate. None when the insert may run.
 
-    The queue count and the insert are not one transaction. A refusal does
-    not record a rate event. The rate key is the client address.
+    extra_bytes is a file this request will add, counted on the disk and
+    against the data cap. The queue count and the insert are not one
+    transaction. A refusal does not record a rate event. The rate key is
+    the client address.
     """
-    if admission.storage_is_low():
+    if admission.storage_is_low(extra_bytes):
         return jsonify({
             "error": "The server is temporarily out of storage. Please try again later.",
         }), 503
@@ -405,10 +410,11 @@ def job_status(job_id: str):
 @api_bp.route("/sample", methods=["POST"])
 def load_sample():
     session_id = get_or_create_session_id()
-    refused = _admit_submit()
+    sample_path = get_sample_csv_path()
+    sample_size = Path(sample_path).stat().st_size
+    refused = _admit_submit(sample_size)
     if refused is not None:
         return refused
-    sample_path = get_sample_csv_path()
     dest_name = f"{uuid.uuid4().hex}_sample_matrix.csv"
     dest = sessions.session_dir(session_id) / "uploads" / dest_name
     dest.write_bytes(Path(sample_path).read_bytes())

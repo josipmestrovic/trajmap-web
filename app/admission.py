@@ -58,12 +58,18 @@ def free_disk_bytes() -> int:
     return shutil.disk_usage(path).free
 
 
-def storage_is_low(extra_bytes: int = 0) -> bool:
-    """True when free space or the data folder cannot take another extra_bytes."""
-    reserve = config.MIN_FREE_DISK_GIB * _GIB + max(0, int(extra_bytes))
-    if free_disk_bytes() < reserve:
+def storage_is_low(extra_bytes: int = 0, kept_bytes: int | None = None) -> bool:
+    """True when free space or the data folder cannot take this request.
+
+    extra_bytes is reserved on the disk. An upload passes about twice the
+    file, because the body is spooled and then copied. kept_bytes is the
+    copy that stays in the data folder. It defaults to extra_bytes.
+    """
+    disk = max(0, int(extra_bytes))
+    kept = disk if kept_bytes is None else max(0, int(kept_bytes))
+    if free_disk_bytes() < config.MIN_FREE_DISK_GIB * _GIB + disk:
         return True
-    return data_usage_bytes() > config.MAX_TOTAL_DATA_GIB * _GIB
+    return data_usage_bytes() + kept > config.MAX_TOTAL_DATA_GIB * _GIB
 
 
 class UploadSlots:

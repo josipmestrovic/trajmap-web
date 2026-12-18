@@ -43,11 +43,50 @@ def test_a_declared_length_over_the_cap_is_413_before_a_file_is_saved(monkeypatc
     assert list(uploads.iterdir()) == []
 
 
+def test_a_file_at_the_cap_is_saved_despite_multipart_overhead(monkeypatch):
+    from app import sessions
+
+    _app, client = _client(monkeypatch, 1)
+    with client.session_transaction() as flask_session:
+        session_id = flask_session["sid"]
+    payload = b"A" * (1024 * 1024)
+    response = client.post(
+        "/api/upload",
+        data={"file": (io.BytesIO(payload), "protein.pdb"), "role": "topology"},
+        content_type="multipart/form-data",
+    )
+    assert response.status_code == 200, response.get_json()
+    uploads = sessions.session_dir(session_id) / "uploads"
+    stored = [path for path in uploads.iterdir() if path.suffix == ".pdb"]
+    assert len(stored) == 1
+    assert stored[0].stat().st_size == len(payload)
+
+
+def test_a_saved_file_over_the_cap_is_removed(monkeypatch):
+    from app import sessions
+
+    _app, client = _client(monkeypatch, 1)
+    with client.session_transaction() as flask_session:
+        session_id = flask_session["sid"]
+    payload = b"A" * (1024 * 1024 + 1)
+    response = client.post(
+        "/api/upload",
+        data={"file": (io.BytesIO(payload), "protein.pdb"), "role": "topology"},
+        content_type="multipart/form-data",
+    )
+    assert response.status_code == 413
+    assert response.get_json()["error"] == (
+        "File is 2 MiB. The maximum file size is 1 MiB."
+    )
+    uploads = sessions.session_dir(session_id) / "uploads"
+    assert list(uploads.iterdir()) == []
+
+
 def test_low_storage_is_503_before_the_body_is_saved(monkeypatch):
     from app import admission
 
     _app, client = _client(monkeypatch, 20)
-    monkeypatch.setattr(admission, "storage_is_low", lambda extra_bytes=0: True)
+    monkeypatch.setattr(admission, "storage_is_low", lambda extra_bytes=0, kept_bytes=None: True)
     response = client.post(
         "/api/upload",
         data={"file": (io.BytesIO(b"a,b\n1,2\n"), "a.csv")},

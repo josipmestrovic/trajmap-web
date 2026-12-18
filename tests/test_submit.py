@@ -47,7 +47,7 @@ def test_low_storage_is_503_and_records_no_rate_event(monkeypatch):
     from app import admission
 
     app, client, _session_id, _root = _client()
-    monkeypatch.setattr(admission, "storage_is_low", lambda extra_bytes=0: True)
+    monkeypatch.setattr(admission, "storage_is_low", lambda extra_bytes=0, kept_bytes=None: True)
     response = _map(client)
     assert response.status_code == 503
     assert response.get_json()["error"] == (
@@ -163,7 +163,7 @@ def test_sample_is_refused_before_it_copies_when_storage_is_low(monkeypatch):
     from app import admission, config
 
     _app, client, session_id, _root = _client()
-    monkeypatch.setattr(admission, "storage_is_low", lambda extra_bytes=0: True)
+    monkeypatch.setattr(admission, "storage_is_low", lambda extra_bytes=0, kept_bytes=None: True)
     response = client.post("/api/sample")
     assert response.status_code == 503
     assert response.get_json()["error"] == (

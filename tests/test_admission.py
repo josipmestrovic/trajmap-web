@@ -1,4 +1,4 @@
-"""Disk and upload-slot helpers. Routes arrive in later commits."""
+"""Disk and upload-slot helpers."""
 
 import pytest
 
@@ -24,6 +24,18 @@ def test_storage_is_low_when_the_data_folder_is_over_its_cap(monkeypatch):
     monkeypatch.setattr(admission, "free_disk_bytes", lambda: 100 * 1024 ** 3)
     monkeypatch.setattr(admission, "data_usage_bytes", lambda now=None: 2 * 1024 ** 3)
     assert storage_is_low() is True
+
+
+def test_an_upload_that_would_cross_the_data_cap_is_refused(monkeypatch):
+    from app import admission, config
+
+    monkeypatch.setattr(config, "MIN_FREE_DISK_GIB", 1)
+    monkeypatch.setattr(config, "MAX_TOTAL_DATA_GIB", 2)
+    monkeypatch.setattr(admission, "free_disk_bytes", lambda: 100 * 1024 ** 3)
+    monkeypatch.setattr(admission, "data_usage_bytes", lambda now=None: 1024 ** 3)
+    gib = 1024 ** 3
+    assert storage_is_low(2 * gib, kept_bytes=gib + 1) is True
+    assert storage_is_low(2 * gib, kept_bytes=gib // 2) is False
 
 
 def test_a_released_slot_returns_the_counters_to_zero():

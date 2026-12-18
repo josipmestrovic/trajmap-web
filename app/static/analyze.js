@@ -119,7 +119,34 @@ function detectedNote(data) {
     return data.name || "";
 }
 
+function allowRetry(input) {
+    // Clearing the value lets the same file fire change again. The flag
+    // ignores the empty change some browsers emit for that assignment.
+    input.dataset.retryReset = "1";
+    input.value = "";
+}
+
+function rememberFailure(input, message) {
+    let resolve;
+    const promise = new Promise((done) => { resolve = done; });
+    resolve();
+    uploads.set(input, {
+        input: input,
+        path: null,
+        error: message,
+        promise: promise,
+        resolve: resolve,
+        dropped: false,
+    });
+    showInputError(input, message);
+    allowRetry(input);
+}
+
 function onFileChosen(input) {
+    if (input.dataset.retryReset === "1") {
+        delete input.dataset.retryReset;
+        if (!input.files || input.files.length === 0) return;
+    }
     cancelUpload(input);
     const file = input.files && input.files[0];
     if (!file) {
@@ -127,7 +154,7 @@ function onFileChosen(input) {
         return;
     }
     if (maxFileMib !== null && file.size > maxFileMib * 1024 * 1024) {
-        showInputError(input, fileTooLargeMessage(file));
+        rememberFailure(input, fileTooLargeMessage(file));
         return;
     }
     let resolve;
@@ -171,23 +198,23 @@ async function sendUpload(state) {
     } catch (error) {
         if (state.dropped || (error && error.name === "AbortError")) return;
         state.path = null;
-        showInputError(state.input, (error && error.message) || "Upload failed.");
+        state.error = (error && error.message) || "Upload failed.";
+        showInputError(state.input, state.error);
+        allowRetry(state.input);
     } finally {
         if (state.resolve) state.resolve();
     }
 }
 
 async function pathFor(input) {
-    if (!input.files || input.files.length === 0) {
-        throw new Error("Choose a file before starting.");
-    }
     while (true) {
         const state = uploads.get(input);
         if (!state) throw new Error("Choose a file before starting.");
         await state.promise;
         if (uploads.get(input) !== state) continue;
-        if (!state.path) throw new Error("Choose a file before starting.");
-        return state.path;
+        if (state.path) return state.path;
+        if (state.error) throw new Error(state.error);
+        throw new Error("Choose a file before starting.");
     }
 }
 
