@@ -859,6 +859,49 @@ def test_dry_run_lists_a_session_only_expired_jobs_would_empty(monkeypatch, tmp_
     assert young_folder.is_dir()
 
 
+def test_dry_run_keeps_a_parent_session_while_a_child_render_is_running(
+    monkeypatch, tmp_path
+):
+    data = _ready(monkeypatch, tmp_path)
+    from app import db, jobs
+    from app.renders import claim_next_render, request_render
+    from app.retention import run_cleanup
+
+    parent_folder = _session(data, _SESSION_A)
+    parent = jobs.create_job(_SESSION_A, "preprocess", {}, expires_at=_PAST)
+    matrix = parent_folder / "results" / parent
+    matrix.mkdir()
+    (matrix / "matrix.csv").write_text("m\n", encoding="utf-8")
+    jobs.mark_finished(parent, ["matrix.csv"], {})
+    child_folder = _session(data, _SESSION_B)
+    child = jobs.create_job(
+        _SESSION_B,
+        "shift",
+        {"csv_from_job": parent},
+        parent_job_id=parent,
+        expires_at=_FUTURE,
+    )
+    jobs.mark_finished(child, ["shift.csv", "graph.png"], {})
+    request_render(child, {"title": "Child"})
+    assert claim_next_render()["job_id"] == child
+    conn = db.get_connection()
+    try:
+        conn.execute("UPDATE jobs SET expires_at = ? WHERE id = ?", (_PAST, child))
+        conn.commit()
+    finally:
+        conn.close()
+    _age(parent_folder, datetime(2000, 1, 1, tzinfo=timezone.utc))
+    _age(child_folder, datetime(2000, 1, 1, tzinfo=timezone.utc))
+
+    report = run_cleanup(_NOW, dry_run=True)
+    assert _SESSION_A not in report["sessions"]
+    assert _SESSION_B not in report["sessions"]
+    assert run_cleanup(_NOW) == []
+    assert (matrix / "matrix.csv").is_file()
+    assert jobs.get_job(parent) is not None
+    assert jobs.get_job(child) is not None
+
+
 def test_dry_run_omits_an_upload_a_live_job_still_uses(monkeypatch, tmp_path):
     data = _ready(monkeypatch, tmp_path)
     from app import jobs

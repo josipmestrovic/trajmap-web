@@ -800,10 +800,15 @@ def _has_young_file(root: Path, now: datetime, hours: int) -> bool:
 
 
 def _expire_jobs_would_delete(job: dict, now: datetime) -> bool:
-    """True when expire_jobs would drop this row. A running job never qualifies."""
+    """True when expire_jobs would drop this row. A running job never qualifies.
+
+    A job whose render is still running does not qualify, and neither does a
+    parent whose matrix that render still reads. The answer is the dry run of
+    expire_jobs, so this check cannot drift from the real delete.
+    """
     if not sessions.is_hex_id(job.get("id") or "") or not sessions.is_hex_id(job.get("session_id") or ""):
         return False
-    return jobs.effective_status(job, now=now) == jobs.STATUS_EXPIRED
+    return job["id"] in set(expire_jobs(now, dry_run=True))
 
 
 def _session_jobs(session_id: str) -> list[dict]:
@@ -813,8 +818,8 @@ def _session_jobs(session_id: str) -> list[dict]:
 def _dry_run_rows_keep_session(session_id: str, now: datetime) -> bool:
     """A row this run would leave behind keeps the session.
 
-    An expired row does not, because expire_jobs deletes it first. A running
-    job past its expiry is not expired, so it still keeps the session.
+    An expired row does not, unless expire_jobs would keep it. A running job
+    past its expiry is not expired, so it still keeps the session.
     """
     for job in _session_jobs(session_id):
         if not _expire_jobs_would_delete(job, now):
