@@ -216,6 +216,9 @@ function readMapLimit(input) {
 function writeMapLimits(vmin, vmax) {
     mapLimit("map-vmin").value = String(vmin);
     mapLimit("map-vmax").value = String(vmax);
+    const section = document.getElementById("map-section");
+    clearFieldError(section, "vmin");
+    clearFieldError(section, "vmax");
 }
 
 function isSeismicCode(code) {
