@@ -6,11 +6,15 @@ None. The worker stores resource_limit only when the child is still alive.
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 
-from . import config, jobs, sessions
+from . import admission, config, jobs, sessions
+
+logger = logging.getLogger("trajmap.limits")
 
 _MIB = 1024 * 1024
+_GIB = 1024 * 1024 * 1024
 
 # csv_from_job is a parent id, handled separately. The session log is not here.
 _INPUT_KEYS = {
@@ -93,6 +97,34 @@ def workspace_bytes(job: dict) -> int:
             if matrix not in seen:
                 total += _file_size(matrix)
     return total
+
+
+def free_disk_bytes():
+    """Free bytes on the data disk, or None when that cannot be read.
+
+    Delegates to admission so the data directory and its parent are handled
+    in one place. The job watcher is patched separately from admission.
+    """
+    try:
+        return admission.free_disk_bytes()
+    except OSError:
+        logger.exception("Could not read free space on the data disk.")
+        return None
+
+
+def disk_watcher():
+    """None, or a disk event. A check that fails is not an event."""
+    try:
+        free = free_disk_bytes()
+    except Exception:
+        logger.exception("Could not read free space on the data disk.")
+        return None
+    if free is None:
+        return None
+    limit = config.MIN_FREE_DISK_GIB
+    if free < limit * _GIB:
+        return LimitEvent("disk", limit)
+    return None
 
 
 def workspace_watcher(job: dict):

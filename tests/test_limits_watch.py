@@ -140,6 +140,39 @@ def test_a_job_over_the_workspace_limit_is_resource_limit(monkeypatch, tmp_path)
     assert (upload / "a.csv").is_file()
 
 
+def test_low_free_space_is_a_disk_event(monkeypatch):
+    from app import config
+    from app.limits_watch import disk_watcher, limit_message
+
+    monkeypatch.setattr("app.limits_watch.free_disk_bytes", lambda: 0)
+    monkeypatch.setattr(config, "MIN_FREE_DISK_GIB", 2)
+    event = disk_watcher()
+    assert event is not None
+    assert event.kind == "disk"
+    assert event.limit_value == 2
+    assert limit_message(event.kind, event.limit_value) == (
+        "disk",
+        "The job was stopped because less than 2 GiB was free on the data disk.",
+    )
+
+
+def test_enough_free_space_is_not_an_event(monkeypatch):
+    from app.limits_watch import disk_watcher
+
+    monkeypatch.setattr("app.limits_watch.free_disk_bytes", lambda: 2**62)
+    assert disk_watcher() is None
+
+
+def test_a_disk_check_that_raises_is_not_an_event(monkeypatch):
+    from app.limits_watch import disk_watcher
+
+    def broken():
+        raise OSError("disk unreadable")
+
+    monkeypatch.setattr("app.limits_watch.free_disk_bytes", broken)
+    assert disk_watcher() is None
+
+
 def test_a_workspace_cap_at_or_below_the_job_input_cap_refuses_to_start(monkeypatch):
     from app import config
 
