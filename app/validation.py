@@ -492,7 +492,12 @@ _PREPROCESS_MISSING = "Could not read the trajectory or topology file."
 
 
 def _existing_file(session_id: str, relative: str, missing: str) -> str | None:
-    """None when the path is a regular file inside the session."""
+    """None when the path is a regular file inside the session.
+
+    A metadata sidecar is never a job input, even when the file exists.
+    """
+    if isinstance(relative, str) and relative.lower().endswith(".meta.json"):
+        return "A metadata file cannot be used as a job input."
     try:
         resolved = sessions.resolve_within_session(session_id, relative)
     except ValueError as exc:
@@ -530,8 +535,9 @@ def check_input_files(
 
     A path outside the session names that fact. A missing file, a directory,
     or a symlink uses the same message the core uses when it cannot open the
-    file. csv_paths keeps the first failure on that one field. A child that
-    reads the parent matrix has no path to check.
+    file. A path ending in .meta.json is rejected. csv_paths keeps the first
+    failure on that one field. A child that reads the parent matrix has no
+    path to check.
     """
     errors: dict[str, str] = {}
     if function == "preprocess":

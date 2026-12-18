@@ -12,7 +12,8 @@ the same 404 as an unknown job. A second live child of the same function
 is 409. A client-supplied csv_from_job is 400. A parameter that fails a
 known rule is 422: the body has the first message as error and every
 message under fields. A path that leaves the session, or a file that is
-missing, a directory, or a symlink, is the same 422. No job row is stored.
+missing, a directory, or a symlink, is the same 422. A path ending in
+.meta.json is 422 and is not a job input. No job row is stored.
 
 GET /api/results/<token>/<name> sends one file of a finished job. Every
 miss is the same JSON 404, including an expired job and the old files URL.
@@ -28,8 +29,9 @@ from pathlib import Path
 
 from flask import Blueprint, current_app, jsonify, request, send_from_directory
 
-from .. import config, jobs, sessions
+from .. import config, csv_info, jobs, sessions
 from .. import admission
+from ..core.errors import TrajMapError
 from ..limits import current_limits
 from ..validation import check_input_files, validate_params
 from ..result_view import build_result, output_file
@@ -174,11 +176,45 @@ def _save_upload(session_id: str, limit: int):
     except Exception:
         dest.unlink(missing_ok=True)
         raise
-    if dest.stat().st_size > limit:
+    size_bytes = dest.stat().st_size
+    if size_bytes > limit:
         dest.unlink(missing_ok=True)
-        return jsonify({"error": file_too_large_message(dest.stat().st_size)}), 413
+        return jsonify({"error": file_too_large_message(size_bytes)}), 413
 
-    return jsonify({"path": f"uploads/{safe_name}"})
+    original = Path(file.filename).name
+    meta = {"name": original, "size_bytes": size_bytes}
+    ext = Path(file.filename).suffix.lstrip(".").lower()
+    if ext == "csv":
+        cap = config.CSV_INSPECT_MAX_MIB * 1024 * 1024
+        if size_bytes > cap:
+            # Too large to count here. The worker still checks the file later.
+            meta["detected"] = None
+        else:
+            try:
+                meta["detected"] = csv_info.detect(dest)
+            except TrajMapError as exc:
+                dest.unlink(missing_ok=True)
+                return jsonify({"error": str(exc)}), 400
+            except Exception:
+                dest.unlink(missing_ok=True)
+                raise
+    try:
+        csv_info.write_sidecar(dest, meta)
+    except Exception:
+        # The stored name and size live only in the sidecar, so drop the upload too.
+        dest.unlink(missing_ok=True)
+        dest.with_name(dest.name + ".meta.json").unlink(missing_ok=True)
+        current_app.logger.exception("Could not write the upload sidecar.")
+        return jsonify({"error": "The upload could not be saved."}), 500
+
+    body = {
+        "path": f"uploads/{safe_name}",
+        "name": original,
+        "size_bytes": size_bytes,
+    }
+    if "detected" in meta:
+        body["detected"] = meta["detected"]
+    return jsonify(body)
 
 
 def _has_output(job: dict, name: str) -> bool:

@@ -221,6 +221,18 @@ def _session_client():
     return client, session_id, sessions.session_dir(session_id)
 
 
+def test_a_metadata_sidecar_cannot_be_a_job_input():
+    client, _session_id, root = _session_client()
+    (root / "uploads" / "map.csv.meta.json").write_text("{}\n", encoding="utf-8")
+    response = client.post("/api/jobs", json={
+        "function": "matrix2map",
+        "params": {"csv_path": "uploads/map.csv.meta.json"},
+    })
+    assert response.status_code == 422
+    assert response.get_json()["error"] == "A metadata file cannot be used as a job input."
+    assert response.get_json()["fields"]["csv_path"] == "A metadata file cannot be used as a job input."
+
+
 def test_a_missing_matrix_and_an_outside_path_are_rejected():
     client, _session_id, _root = _session_client()
     missing = client.post("/api/jobs", json={

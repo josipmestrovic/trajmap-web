@@ -11,6 +11,8 @@ Each run also deletes rows whose session folder is already missing, except
 queued and running. A database error is logged and tried again next time.
 A session that cannot be deleted is logged and skipped.
 The database file is outside this walk. The sample matrix ships with the app.
+A .meta.json beside an upload is kept while that upload is still referenced,
+deleted with the upload, and swept once the upload is already gone.
 """
 
 from __future__ import annotations
@@ -346,9 +348,28 @@ def _delete_owned_results(
     return ok
 
 
+_SIDECAR_SUFFIX = ".meta.json"
+
+
+def _sidecar_relative(relative: str) -> str:
+    return f"{relative}{_SIDECAR_SUFFIX}"
+
+
+def _sidecar_owner(relative: str) -> str | None:
+    """The upload path a sidecar describes, or None for a normal file."""
+    if relative.endswith(_SIDECAR_SUFFIX):
+        return relative[: -len(_SIDECAR_SUFFIX)]
+    return None
+
+
 def _delete_uploads(
     job: dict, root: Path, paths: list[str], live: set[tuple[str, str]]
 ) -> bool:
+    """Delete this job's uploads and the sidecar beside each one.
+
+    A sidecar is removed only when the upload itself is removed. Another
+    live job that still names the upload keeps both.
+    """
     for relative in paths:
         if not relative.startswith("uploads/"):
             continue
@@ -356,6 +377,12 @@ def _delete_uploads(
             continue
         path = root.joinpath(*relative.split("/"))
         if not _remove_file(path, root):
+            return False
+        sidecar_rel = _sidecar_relative(relative)
+        if _protected(job["session_id"], sidecar_rel, live):
+            continue
+        sidecar = root.joinpath(*sidecar_rel.split("/"))
+        if not _remove_file(sidecar, root):
             return False
     return True
 
@@ -624,7 +651,8 @@ def sweep_orphan_uploads(now=None, dry_run: bool = False) -> list[str]:
     not stop the sweep: the link is removed when it is old and unnamed, and
     kept when it is young or named. A path that resolves outside the session
     is logged and left alone. Directory times are put back so this deletion
-    is not session activity.
+    is not session activity. A .meta.json stays while the upload it describes
+    is still referenced, and it is swept when that upload is already gone.
     """
     moment = _as_utc(now)
     hours = config.ORPHAN_UPLOAD_TTL_HOURS
@@ -669,6 +697,12 @@ def sweep_orphan_uploads(now=None, dry_run: bool = False) -> list[str]:
                     referenced = True
             else:
                 referenced = (child.name, relative) in canonical
+            # A sidecar is not named by the job. It stays while its upload does.
+            owner = _sidecar_owner(relative)
+            if owner and (
+                (child.name, owner) in lexical or (child.name, owner) in canonical
+            ):
+                referenced = True
             if referenced or not _is_older_than(path, moment, hours):
                 continue
             if dry_run:

@@ -1,9 +1,11 @@
 """Upload size checks. Admission before the body is read.
 
 Role checks run after the body is parsed, because role is a form field.
+A CSV is counted before the sidecar is written. A failed sidecar deletes the file.
 """
 
 import io
+import json
 
 from werkzeug.test import EnvironBuilder
 
@@ -212,3 +214,75 @@ def test_an_unknown_role_is_rejected(monkeypatch):
     response = _post_role(client, "protein.pdb", "banana")
     assert response.status_code == 400
     assert response.get_json()["error"] == "Unknown upload role."
+
+
+def _uploads(client):
+    from app import sessions
+
+    with client.session_transaction() as flask_session:
+        session_id = flask_session["sid"]
+    return sessions.session_dir(session_id) / "uploads"
+
+
+def test_a_csv_upload_stores_its_shape(monkeypatch):
+    _app, client = _client(monkeypatch, 20)
+    response = _post_role(client, "map.csv", "matrix", b"0,1\n1,2\n3,4\n")
+    assert response.status_code == 200
+    body = response.get_json()
+    assert body["name"] == "map.csv"
+    assert body["size_bytes"] == len(b"0,1\n1,2\n3,4\n")
+    assert body["detected"] == {"n_residues": 2, "n_frames": 2}
+    uploads = _uploads(client)
+    stored = next(path for path in uploads.iterdir() if path.suffix == ".csv")
+    sidecar = json.loads(stored.with_name(stored.name + ".meta.json").read_text(encoding="utf-8"))
+    assert sidecar["name"] == "map.csv"
+    assert sidecar["size_bytes"] == body["size_bytes"]
+    assert sidecar["detected"] == body["detected"]
+
+
+def test_a_non_csv_sidecar_has_no_detected_shape(monkeypatch):
+    _app, client = _client(monkeypatch, 20)
+    response = _post_role(client, "protein.pdb", "topology", b"ATOM\n")
+    assert response.status_code == 200
+    assert "detected" not in response.get_json()
+    uploads = _uploads(client)
+    stored = next(path for path in uploads.iterdir() if path.suffix == ".pdb")
+    sidecar = json.loads(stored.with_name(stored.name + ".meta.json").read_text(encoding="utf-8"))
+    assert sidecar == {"name": "protein.pdb", "size_bytes": len(b"ATOM\n")}
+
+
+def test_a_ragged_csv_is_not_stored(monkeypatch):
+    _app, client = _client(monkeypatch, 20)
+    response = _post_role(client, "ragged.csv", "matrix", b"a,b\n1,2,3\n")
+    assert response.status_code == 400
+    assert response.get_json()["error"] == (
+        "The CSV rows do not all have the same number of columns."
+    )
+    assert list(_uploads(client).iterdir()) == []
+
+
+def test_a_csv_over_the_inspect_cap_stores_null(monkeypatch):
+    from app import config
+
+    _app, client = _client(monkeypatch, 20)
+    monkeypatch.setattr(config, "CSV_INSPECT_MAX_MIB", 0)
+    response = _post_role(client, "big.csv", "matrix", b"0,1\n1,2\n")
+    assert response.status_code == 200
+    assert response.get_json()["detected"] is None
+    uploads = _uploads(client)
+    assert any(path.suffix == ".csv" for path in uploads.iterdir())
+
+
+def test_a_failed_sidecar_deletes_the_upload(monkeypatch):
+    from app import csv_info
+
+    _app, client = _client(monkeypatch, 20)
+
+    def boom(_src, _dst):
+        raise OSError("full")
+
+    monkeypatch.setattr(csv_info.os, "replace", boom)
+    response = _post_role(client, "map.csv", "matrix", b"0,1\n1,2\n")
+    assert response.status_code == 500
+    assert response.get_json()["error"] == "The upload could not be saved."
+    assert list(_uploads(client).iterdir()) == []
