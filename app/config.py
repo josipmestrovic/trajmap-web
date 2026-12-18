@@ -90,8 +90,8 @@ MAX_FILE_MIB = env_int("TRAJMAP_MAX_FILE_MIB", 2048, minimum=1)
 MAX_JOB_INPUT_MIB = env_int("TRAJMAP_MAX_JOB_INPUT_MIB", 4096, minimum=1)
 MAX_FILES_PER_JOB = env_int("TRAJMAP_MAX_FILES_PER_JOB", 20, minimum=1)
 # Enforced when a job is submitted and again in the worker. Lowering it
-# fails a job already queued with more matrices. The analyze page still
-# caps the average at eight until it reads this value.
+# fails a job already queued with more matrices. The analyze page reads
+# this value from GET /api/limits and falls back to eight if that fails.
 MAX_AVERAGE_MATRICES = env_int("TRAJMAP_MAX_AVERAGE_MATRICES", 8, minimum=2)
 # Placeholder until the client gives a value. Not shown by GET /api/limits.
 # An explicit map tick step that would draw more marks than this is rejected,

@@ -6,15 +6,19 @@
 <section class="workflow" id="preprocess-section">
     <h2>1) Preprocessing</h2>
     <p>Convert a raw trajectory into a displacement matrix (CSV).</p>
-    <label>Topology (.gro/.pdb). Leave the trajectory empty to use this file for both. <input type="file" id="topology-file"></label>
-    <label>Trajectory (.xtc/.nc/.pdb, optional) <input type="file" id="trajectory-file"></label>
-    <label>Stride <input type="number" id="stride" value="1" min="1"></label>
+    <label>Topology (.gro/.pdb). Leave the trajectory empty to use this file for both. <input type="file" id="topology-file" data-field="topology_path"></label>
+    <p class="field-error error" data-error-for="topology_path" hidden></p>
+    <label>Trajectory (.xtc/.nc/.pdb, optional) <input type="file" id="trajectory-file" data-field="trajectory_path"></label>
+    <p class="field-error error" data-error-for="trajectory_path" hidden></p>
+    <label>Stride <input type="number" id="stride" data-field="stride" value="1" min="1"></label>
+    <p class="field-error error" data-error-for="stride" hidden></p>
     <label>Molecule type
-        <select id="molecule-type">
+        <select id="molecule-type" data-field="molecule">
             <option value="protein">Protein</option>
             <option value="DNA">DNA</option>
         </select>
     </label>
+    <p class="field-error error" data-error-for="molecule" hidden></p>
     <button class="button" id="preproc-run">Run preprocessing</button>
     <p id="preproc-status"></p>
 </section>
@@ -22,12 +26,15 @@
 <section class="workflow" id="map-section">
     <h2>2) Trajectory map</h2>
     <p>Render a heatmap from a displacement matrix. Frame 1 is the empty reference, real frames start at 2, and residues start at 1. The picture is large and is scaled to fit this page.</p>
-    <label class="matrix-file">CSV <input type="file" id="map-csv-file"></label>
+    <label class="matrix-file">CSV <input type="file" id="map-csv-file" data-field="csv_path"></label>
+    <p class="field-error error" data-error-for="csv_path" hidden></p>
     <label>Title <input type="text" id="map-title" value="My analysis"></label>
-    <label>vmin <input type="number" id="map-vmin" value="0" step="0.1"></label>
-    <label>vmax <input type="number" id="map-vmax" value="7" step="0.1"></label>
+    <label>vmin <input type="number" id="map-vmin" data-field="vmin" value="0" step="0.1"></label>
+    <p class="field-error error" data-error-for="vmin" hidden></p>
+    <label>vmax <input type="number" id="map-vmax" data-field="vmax" value="7" step="0.1"></label>
+    <p class="field-error error" data-error-for="vmax" hidden></p>
     <label>Colormap
-        <select id="map-cmap">
+        <select id="map-cmap" data-field="cmap">
             <option value="0">magma (single simulation)</option>
             <option value="1">seismic (difference map)</option>
             <option value="2">viridis capped</option>
@@ -35,6 +42,7 @@
             <option value="4">viridis segmented</option>
         </select>
     </label>
+    <p class="field-error error" data-error-for="cmap" hidden></p>
     <p>A seismic map keeps the color range symmetric around zero.</p>
     <p>Frame 1 is the reference. The black edge on the left and bottom is padding added by the TrajMap core.</p>
     <button class="button" id="map-run">Generate map</button>
@@ -44,17 +52,25 @@
 <section class="workflow" id="shift-section">
     <h2>3) Shift graph</h2>
     <p>Plot displacement of a single residue or region over time (inclusive range). Residues start at 1. Frame 1 is the empty reference, so the first real frame is 2.</p>
-    <label class="matrix-file">CSV <input type="file" id="shift-csv-file"></label>
-    <label>Residue 1 <input type="number" id="res1" value="1" min="1"></label>
-    <label>Residue 2 (same as Residue 1 for a single residue) <input type="number" id="res2" value="1" min="1"></label>
-    <label>Frame 1 <input type="number" id="time1" value="2" min="2"></label>
-    <label>Frame 2 <input type="number" id="time2" value="101" min="2"></label>
-    <label>Rolling average window (empty = off) <input type="number" id="roll-avg" min="0" placeholder="off"></label>
-    <label>Y min (optional, Å) <input type="number" id="y-min" step="0.1"></label>
-    <label>Y max (optional, Å) <input type="number" id="y-max" step="0.1"></label>
+    <label class="matrix-file">CSV <input type="file" id="shift-csv-file" data-field="csv_path"></label>
+    <p class="field-error error" data-error-for="csv_path" hidden></p>
+    <label>Residue 1 <input type="number" id="res1" data-field="res1" value="1" min="1"></label>
+    <p class="field-error error" data-error-for="res1" hidden></p>
+    <label>Residue 2 (same as Residue 1 for a single residue) <input type="number" id="res2" data-field="res2" value="1" min="1"></label>
+    <p class="field-error error" data-error-for="res2" hidden></p>
+    <label>Frame 1 <input type="number" id="time1" data-field="time1" value="2" min="2"></label>
+    <p class="field-error error" data-error-for="time1" hidden></p>
+    <label>Frame 2 <input type="number" id="time2" data-field="time2" value="101" min="2"></label>
+    <p class="field-error error" data-error-for="time2" hidden></p>
+    <label>Rolling average window (empty = off) <input type="number" id="roll-avg" data-field="roll_avg" min="0" placeholder="off"></label>
+    <p class="field-error error" data-error-for="roll_avg" hidden></p>
+    <label>Y min (optional, Å) <input type="number" id="y-min" data-field="y_min" step="0.1"></label>
+    <p class="field-error error" data-error-for="y_min" hidden></p>
+    <label>Y max (optional, Å) <input type="number" id="y-max" data-field="y_max" step="0.1"></label>
+    <p class="field-error error" data-error-for="y_max" hidden></p>
     <p>Leave Y max empty and the axis grows to fit the data.</p>
     <label>Color
-        <select id="shift-color">
+        <select id="shift-color" data-field="color">
             <option value="black">black</option>
             <option value="blue">blue</option>
             <option value="red">red</option>
@@ -64,18 +80,22 @@
             <option value="gray">gray</option>
         </select>
     </label>
+    <p class="field-error error" data-error-for="color" hidden></p>
     <button class="button" id="shift-run">Generate shift graph</button>
     <p id="shift-status"></p>
 </section>
 
 <section class="workflow" id="average-section">
     <h2>4) Average</h2>
-    <p>Mean of two or more matrices of the same shape, up to eight.</p>
-    <label>Matrix A <input type="file" id="matrix-a-file"></label>
-    <label>Matrix B <input type="file" id="matrix-b-file"></label>
+    <p id="average-intro">Mean of two or more matrices of the same shape, up to eight.</p>
+    <label>Matrix A <input type="file" id="matrix-a-file" data-field="csv_paths"></label>
+    <label>Matrix B <input type="file" id="matrix-b-file" data-field="csv_paths"></label>
+    <p class="field-error error" data-error-for="csv_paths" hidden></p>
     <div id="average-extra"></div>
     <button class="button" type="button" id="average-add">Add matrix</button>
     <span id="average-limit" hidden>You can average at most 8 matrices.</span>
+    <label><input type="checkbox" id="average-comparable" data-field="comparable_confirmed"> Confirm that the matrices are comparable.</label>
+    <p class="field-error error" data-error-for="comparable_confirmed" hidden></p>
     <button class="button" id="average-run">Average</button>
     <p id="average-status"></p>
 </section>
@@ -83,10 +103,14 @@
 <section class="workflow" id="difference-section">
     <h2>5) Difference</h2>
     <p>Subtract matrix B from matrix A.</p>
-    <label>Matrix A <input type="file" id="diff-a-file"></label>
-    <label>Matrix B <input type="file" id="diff-b-file"></label>
+    <label>Matrix A <input type="file" id="diff-a-file" data-field="csv_path_a"></label>
+    <p class="field-error error" data-error-for="csv_path_a" hidden></p>
+    <label>Matrix B <input type="file" id="diff-b-file" data-field="csv_path_b"></label>
+    <p class="field-error error" data-error-for="csv_path_b" hidden></p>
     <p>Positive values mean the residue moved more in A than in B.</p>
     <p>To compare groups of runs, average each group first, then take the difference of the averages.</p>
+    <label><input type="checkbox" id="difference-comparable" data-field="comparable_confirmed"> Confirm that the matrices are comparable.</label>
+    <p class="field-error error" data-error-for="comparable_confirmed" hidden></p>
     <button class="button" id="subtract-run">Difference (A − B)</button>
     <p id="difference-status"></p>
 </section>

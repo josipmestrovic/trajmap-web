@@ -6,8 +6,9 @@
 // file pickers, and sends that token instead of a matrix path. When that
 // result stores a residue count and a frame count, the shift form uses them. The browser
 // polls /api/jobs/<token> while it waits and opens /result/<token>. Average
-// is its own section and can take up to eight matrices. Difference is a
-// later section and always uses exactly two, A minus B. While a job runs,
+// is its own section. Its cap comes from GET /api/limits and falls back to
+// eight. Difference is a later section and always uses exactly two, A minus B.
+// While a job runs,
 // the status line shows the elapsed time. Any status other than finished
 // shows error_message, or a fallback that names the status.
 
@@ -71,6 +72,45 @@ function showStatusError(status, error) {
     status.appendChild(link);
 }
 
+function sectionOf(element) {
+    return element.closest("section.workflow");
+}
+
+function clearFieldError(section, field) {
+    if (!section) return;
+    section.querySelectorAll(`[data-error-for="${field}"]`).forEach((slot) => {
+        slot.textContent = "";
+        slot.hidden = true;
+    });
+}
+
+function clearSectionErrors(section) {
+    section.querySelectorAll(".field-error").forEach((slot) => {
+        slot.textContent = "";
+        slot.hidden = true;
+    });
+}
+
+function showSectionErrors(section, fields) {
+    clearSectionErrors(section);
+    if (!fields) return;
+    Object.entries(fields).forEach(([field, message]) => {
+        section.querySelectorAll(`[data-error-for="${field}"]`).forEach((slot) => {
+            slot.textContent = message;
+            slot.hidden = false;
+        });
+    });
+}
+
+function onFieldEdited(event) {
+    const field = event.target.getAttribute("data-field");
+    if (!field) return;
+    clearFieldError(sectionOf(event.target), field);
+}
+
+document.addEventListener("input", onFieldEdited);
+document.addEventListener("change", onFieldEdited);
+
 async function applyFromMode() {
     const token = parentToken();
     if (!token) return;
@@ -112,7 +152,9 @@ async function whileRunning(button, action) {
 document.getElementById("preproc-run").addEventListener("click", () => {
     const button = document.getElementById("preproc-run");
     const status = document.getElementById("preproc-status");
+    const section = document.getElementById("preprocess-section");
     whileRunning(button, async () => {
+        clearSectionErrors(section);
         try {
             status.textContent = "Uploading files...";
             const topologyPath = await uploadFile(document.getElementById("topology-file"));
@@ -151,6 +193,7 @@ document.getElementById("preproc-run").addEventListener("click", () => {
             status.appendChild(openResult);
         } catch (e) {
             status.textContent = e.message;
+            showSectionErrors(section, e.fields);
         }
     });
 });
@@ -173,6 +216,9 @@ function readMapLimit(input) {
 function writeMapLimits(vmin, vmax) {
     mapLimit("map-vmin").value = String(vmin);
     mapLimit("map-vmax").value = String(vmax);
+    const section = document.getElementById("map-section");
+    clearFieldError(section, "vmin");
+    clearFieldError(section, "vmax");
 }
 
 function isSeismicCode(code) {
@@ -216,7 +262,9 @@ document.getElementById("map-vmax").addEventListener("input", onMapLimitInput);
 document.getElementById("map-run").addEventListener("click", () => {
     const button = document.getElementById("map-run");
     const status = document.getElementById("map-status");
+    const section = document.getElementById("map-section");
     whileRunning(button, async () => {
+        clearSectionErrors(section);
         try {
             const cmap = parseInt(document.getElementById("map-cmap").value, 10);
             const vmin = parseFloat(document.getElementById("map-vmin").value);
@@ -242,6 +290,7 @@ document.getElementById("map-run").addEventListener("click", () => {
             goToResults(job.token);
         } catch (e) {
             showStatusError(status, e);
+            showSectionErrors(section, e.fields);
         }
     });
 });
@@ -250,7 +299,9 @@ document.getElementById("map-run").addEventListener("click", () => {
 document.getElementById("shift-run").addEventListener("click", () => {
     const button = document.getElementById("shift-run");
     const status = document.getElementById("shift-status");
+    const section = document.getElementById("shift-section");
     whileRunning(button, async () => {
+        clearSectionErrors(section);
         try {
             status.textContent = "Reading the matrix...";
             const fromToken = parentToken();
@@ -279,12 +330,35 @@ document.getElementById("shift-run").addEventListener("click", () => {
             goToResults(job.token);
         } catch (e) {
             showStatusError(status, e);
+            showSectionErrors(section, e.fields);
         }
     });
 });
 
 // --- 4) Average ---
-const AVERAGE_CAP = 8;
+let averageCap = 8;
+
+function applyAverageCap(count) {
+    averageCap = count;
+    document.getElementById("average-intro").textContent =
+        `Mean of two or more matrices of the same shape, up to ${count}.`;
+    document.getElementById("average-limit").textContent =
+        `You can average at most ${count} matrices.`;
+    updateAverageControls();
+}
+
+async function loadAverageCap() {
+    try {
+        const response = await fetch("/api/limits");
+        if (!response.ok) return;
+        const data = await response.json();
+        const count = data.max_average_matrices;
+        if (!Number.isInteger(count) || count < 2) return;
+        applyAverageCap(count);
+    } catch (e) {
+        // The page keeps the fallback of eight.
+    }
+}
 
 function matrixLetter(index) {
     return String.fromCharCode(65 + index);
@@ -307,13 +381,13 @@ function renumberAverageRows() {
 }
 
 function updateAverageControls() {
-    const atLimit = averageEntries().length >= AVERAGE_CAP;
+    const atLimit = averageEntries().length >= averageCap;
     document.getElementById("average-add").disabled = atLimit;
     document.getElementById("average-limit").hidden = !atLimit;
 }
 
 document.getElementById("average-add").addEventListener("click", () => {
-    if (averageEntries().length >= AVERAGE_CAP) return;
+    if (averageEntries().length >= averageCap) return;
     const letter = matrixLetter(averageEntries().length);
     const row = document.createElement("div");
     row.className = "average-row";
@@ -323,6 +397,7 @@ document.getElementById("average-add").addEventListener("click", () => {
     fileText.textContent = `Matrix ${letter} file`;
     const file = document.createElement("input");
     file.type = "file";
+    file.setAttribute("data-field", "csv_paths");
     fileLabel.append(fileText, file);
     const remove = document.createElement("button");
     remove.type = "button";
@@ -341,14 +416,20 @@ document.getElementById("average-add").addEventListener("click", () => {
 document.getElementById("average-run").addEventListener("click", () => {
     const button = document.getElementById("average-run");
     const status = document.getElementById("average-status");
+    const section = document.getElementById("average-section");
     whileRunning(button, async () => {
+        clearSectionErrors(section);
         try {
             status.textContent = "Reading matrices...";
             const paths = [];
             for (const file of averageEntries()) {
                 paths.push(await chosenMatrixPath(file));
             }
-            const job = await createJob("matrix_average", { csv_paths: paths });
+            const params = { csv_paths: paths };
+            if (document.getElementById("average-comparable").checked) {
+                params.comparable_confirmed = true;
+            }
+            const job = await createJob("matrix_average", params);
             status.textContent = "Running...";
             const result = await pollJob(job.token, status);
             if (result.status !== "finished") { status.textContent = failureMessage(result); return; }
@@ -356,7 +437,8 @@ document.getElementById("average-run").addEventListener("click", () => {
             if (!matrix) { status.textContent = "The average file is missing."; return; }
             goToResults(job.token);
         } catch (e) {
-            status.textContent = e.message;
+            showStatusError(status, e);
+            showSectionErrors(section, e.fields);
         }
     });
 });
@@ -365,13 +447,19 @@ document.getElementById("average-run").addEventListener("click", () => {
 document.getElementById("subtract-run").addEventListener("click", () => {
     const button = document.getElementById("subtract-run");
     const status = document.getElementById("difference-status");
+    const section = document.getElementById("difference-section");
     whileRunning(button, async () => {
+        clearSectionErrors(section);
         try {
             status.textContent = "Reading matrices...";
-            const job = await createJob("matrix_subtract", {
+            const params = {
                 csv_path_a: await chosenMatrixPath(document.getElementById("diff-a-file")),
                 csv_path_b: await chosenMatrixPath(document.getElementById("diff-b-file")),
-            });
+            };
+            if (document.getElementById("difference-comparable").checked) {
+                params.comparable_confirmed = true;
+            }
+            const job = await createJob("matrix_subtract", params);
             status.textContent = "Running...";
             const result = await pollJob(job.token, status);
             if (result.status !== "finished") { status.textContent = failureMessage(result); return; }
@@ -379,10 +467,12 @@ document.getElementById("subtract-run").addEventListener("click", () => {
             if (!matrix) { status.textContent = "The difference file is missing."; return; }
             goToResults(job.token);
         } catch (e) {
-            status.textContent = e.message;
+            showStatusError(status, e);
+            showSectionErrors(section, e.fields);
         }
     });
 });
 
 updateAverageControls();
+loadAverageCap();
 applyFromMode();
