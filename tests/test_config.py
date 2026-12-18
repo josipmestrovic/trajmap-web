@@ -238,6 +238,25 @@ def test_the_worker_refuses_a_contradiction_before_the_database(monkeypatch):
     assert "TRAJMAP_MAX_JOB_INPUT_MIB" in str(caught.value)
 
 
+def test_gunicorn_threads_follow_the_global_upload_cap(monkeypatch):
+    import importlib
+    import runpy
+    from pathlib import Path
+
+    from app import config
+
+    monkeypatch.setenv("TRAJMAP_MAX_CONCURRENT_UPLOADS_GLOBAL", "6")
+    try:
+        importlib.reload(config)
+        loaded = runpy.run_path(str(Path(__file__).resolve().parents[1] / "gunicorn.conf.py"))
+        assert loaded["workers"] == 1
+        assert loaded["threads"] == config.MAX_CONCURRENT_UPLOADS_GLOBAL + 8
+        assert loaded["threads"] == 14
+    finally:
+        monkeypatch.delenv("TRAJMAP_MAX_CONCURRENT_UPLOADS_GLOBAL", raising=False)
+        importlib.reload(config)
+
+
 def test_the_suite_does_not_use_the_repo_database():
     from pathlib import Path
 

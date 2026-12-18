@@ -50,7 +50,7 @@ Frame 1 of a matrix is the empty reference frame. Real frames start at 2, and re
 
 ## Server
 
-One Linux machine, plain HTTP, no domain yet: [deploy/README.md](deploy/README.md). Gunicorn uses one process and four threads, so at most four uploads run at once. `python run.py` on a laptop stays the section above.
+One Linux machine, plain HTTP, no domain yet: [deploy/README.md](deploy/README.md). Gunicorn uses one process. Its thread count is the global upload cap plus eight, so pages stay reachable while uploads run. `python run.py` on a laptop stays the section above.
 
 `POST /api/jobs` accepts `from_token` for `matrix2map` and `shift`. The parent is a finished preprocess job that lists `matrix.csv`. The child reads that matrix, is stored in the caller's session, and keeps the parent's expiry. The request does not send a matrix path: `csv_path` or `csv_from_job` together with `from_token` is 400, and `csv_from_job` without `from_token` is 400. Any other function with `from_token` is 400. An unknown token, a parent that is missing, not preprocess, not finished, or expired, and a parent without `matrix.csv` are the same 404 as a missing job. A second child of that function, while the first is queued, running, or finished, is 409 and returns the first child's token. A finished preprocess result links on to the map and the shift. Average and difference take uploaded CSV files and then open their own result.
 
