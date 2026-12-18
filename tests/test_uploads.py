@@ -38,6 +38,22 @@ def test_a_declared_length_over_the_cap_is_413_before_a_file_is_saved(monkeypatc
     assert list(uploads.iterdir()) == []
 
 
+def test_low_storage_is_503_before_the_body_is_saved(monkeypatch):
+    from app import admission
+
+    _app, client = _client(monkeypatch, 20)
+    monkeypatch.setattr(admission, "storage_is_low", lambda extra_bytes=0: True)
+    response = client.post(
+        "/api/upload",
+        data={"file": (io.BytesIO(b"a,b\n1,2\n"), "a.csv")},
+        content_type="multipart/form-data",
+    )
+    assert response.status_code == 503
+    assert response.get_json()["error"] == (
+        "The server is temporarily out of storage. Please try again later."
+    )
+
+
 def test_content_length_uses_the_patched_file_limit(monkeypatch):
     from app import config, create_app
 

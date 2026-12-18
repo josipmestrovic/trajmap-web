@@ -29,6 +29,7 @@ from pathlib import Path
 from flask import Blueprint, jsonify, request, send_from_directory
 
 from .. import config, jobs, sessions
+from .. import admission
 from ..limits import current_limits
 from ..validation import check_input_files, validate_params
 from ..result_view import build_result, output_file
@@ -94,6 +95,13 @@ def upload():
     declared = request.content_length
     if declared is not None and declared > limit:
         return jsonify({"error": file_too_large_message(declared)}), 413
+    # The body is copied to TMPDIR and then into the session, so the disk
+    # needs about twice the declared size. A missing length uses the plain check.
+    extra = 0 if declared is None else 2 * declared
+    if admission.storage_is_low(extra):
+        return jsonify({
+            "error": "The server is temporarily out of storage. Please try again later.",
+        }), 503
     file, early = _read_upload()
     if early is not None:
         return early

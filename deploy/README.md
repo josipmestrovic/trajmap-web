@@ -84,7 +84,7 @@ exit
 
 `exit` returns you to the admin user. The next section needs `sudo`, which this account does not have.
 
-A large upload is written to `TMPDIR` and then copied into `data/sessions/.../uploads`. The disk needs about twice the size of the largest file at the same time. `data/` is created by the app and is not in git. Keep it on a local disk, not a network share. The SQLite database is `data/trajmap.db`.
+A large upload is written to `TMPDIR` and then copied into `data/sessions/.../uploads`. The disk needs about twice the size of the largest file at the same time, and an upload is refused when free space cannot cover that plus `TRAJMAP_MIN_FREE_DISK_GIB`. The check uses the disk that holds `data/`. Keep `TMPDIR` on that same disk. `data/` is created by the app and is not in git. Keep it on a local disk, not a network share. The SQLite database is `data/trajmap.db`.
 
 ## 5. systemd
 
