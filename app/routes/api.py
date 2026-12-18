@@ -9,13 +9,17 @@ no cookie and sends the privacy headers.
 POST /api/jobs accepts from_token for matrix2map and shift. The child reads
 the parent's matrix and expires with the parent. A miss on that parent is
 the same 404 as an unknown job. A second live child of the same function
-is 409. A client-supplied csv_from_job is 400. A parameter that fails a
-known rule is 422: the body has the first message as error and every
-message under fields. A path that leaves the session, or a file that is
-missing, a directory, or a symlink, is the same 422. A path ending in
+is 409 after those checks and before storage, the queue, and the rate,
+so a duplicate records no rate event. A lost race can record one and
+still answer 409. A client-supplied csv_from_job is 400. A parameter that
+fails a known rule is 422: the body has the first message as error and
+every message under fields. A path that leaves the session, or a file that
+is missing, a directory, or a symlink, is the same 422. A path ending in
 .meta.json is 422 and is not a job input. Too many distinct files, or too
 large a total, is 422 on the file fields. The same resolved path counts
-once. No job row is stored.
+once. Low storage and a full queue are 503. Submitting too quickly is 429.
+The queue count and the insert are not one transaction. No job row is stored
+for a refusal.
 
 GET /api/results/<token>/<name> sends one file of a finished job. Every
 miss is the same JSON 404, including an expired job and the old files URL.
@@ -260,6 +264,9 @@ def create_job():
         errors = check_job_budget(function, params, session_id)
         if errors:
             return _invalid_params(errors)
+        refused = _admit_submit()
+        if refused is not None:
+            return refused
         job_id = jobs.create_job(session_id, function, params)
         token = jobs.get_job(job_id)["token"]
         return jsonify({"job_id": job_id, "status": "queued", "token": token})
@@ -284,6 +291,18 @@ def create_job():
     )
     if errors:
         return _invalid_params(errors)
+    # A duplicate is 409 with no queue check and no rate event. The insert
+    # repeats this lookup, so a lost race can already have recorded a rate
+    # event and still answer 409.
+    existing = jobs.live_child(parent["id"], function)
+    if existing is not None:
+        return jsonify({
+            "error": "A continuation for this result already exists.",
+            "token": existing["token"],
+        }), 409
+    refused = _admit_submit()
+    if refused is not None:
+        return refused
     child_params = dict(params)
     child_params["csv_from_job"] = parent["id"]
     result = jobs.create_child_job(
@@ -303,6 +322,38 @@ def create_job():
         "status": "queued",
         "token": result["token"],
     })
+
+
+def _admit_submit():
+    """503 storage, then 503 queue, then 429 rate. None when the insert may run.
+
+    The queue count and the insert are not one transaction. A refusal does
+    not record a rate event. The rate key is the client address.
+    """
+    if admission.storage_is_low():
+        return jsonify({
+            "error": "The server is temporarily out of storage. Please try again later.",
+        }), 503
+    if jobs.count_queued() >= config.MAX_QUEUED_JOBS:
+        return jsonify({
+            "error": "The job queue is full. Please try again later.",
+        }), 503
+    limiter = current_app.extensions["trajmap_submit_limiter"]
+    key = request.remote_addr or "unknown"
+    blocked, retry_after = limiter.check(
+        key,
+        config.SUBMIT_RATE_MAX,
+        config.SUBMIT_RATE_WINDOW_SECONDS,
+    )
+    if blocked:
+        response = jsonify({
+            "error": f"You are submitting too quickly. Please wait {retry_after} seconds.",
+        })
+        response.status_code = 429
+        response.headers["Retry-After"] = str(retry_after)
+        return response
+    limiter.record(key, config.SUBMIT_RATE_WINDOW_SECONDS)
+    return None
 
 
 def _invalid_params(errors: dict[str, str]):
@@ -336,6 +387,9 @@ def job_status(job_id: str):
 @api_bp.route("/sample", methods=["POST"])
 def load_sample():
     session_id = get_or_create_session_id()
+    refused = _admit_submit()
+    if refused is not None:
+        return refused
     sample_path = get_sample_csv_path()
     dest_name = f"{uuid.uuid4().hex}_sample_matrix.csv"
     dest = sessions.session_dir(session_id) / "uploads" / dest_name
