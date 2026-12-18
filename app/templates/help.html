@@ -3,23 +3,49 @@
 {% block content %}
 <h1>Help &amp; Tutorial</h1>
 
-<h2>Input formats</h2>
+<nav aria-label="Contents">
+    <ol>
+        {% for section_id, title in sections %}
+        <li><a href="#{{ section_id }}">{{ title }}</a></li>
+        {% endfor %}
+    </ol>
+</nav>
+
+<h2 id="input-formats">Input formats</h2>
 <ul>
     <li>Topology: <code>.gro</code>, <code>.pdb</code></li>
     <li>Trajectory: <code>.xtc</code>, <code>.nc</code>, or <code>.pdb</code></li>
     <li>Precomputed matrix: <code>.csv</code> (residue &times; frame)</li>
 </ul>
 
-<h2>Workflow</h2>
+<h2 id="workflow">Workflow</h2>
 <ol>
     <li><strong>Preprocessing</strong>: convert trajectory + topology into an aligned PDB, then into a displacement matrix (CSV).</li>
     <li><strong>Trajectory map</strong>: render the matrix as a heatmap.</li>
     <li><strong>Shift graph</strong>: plot displacement of a single residue or region over time.</li>
-    <li><strong>Average</strong>: mean of two or more matrices of the same shape, up to eight.</li>
+    <li><strong>Average</strong>: mean of two or more matrices of the same shape, up to {{ limits.max_average_matrices }}.</li>
     <li><strong>Difference</strong>: A minus B only. Positive values mean the residue moved more in A than in B. Average each group first, then subtract the averages.</li>
 </ol>
 
-<h2>Waiting and keeping files</h2>
+<h2 id="limits">Limits</h2>
+<table class="limits-table">
+    <tr><th>Limit</th><th>Value</th></tr>
+    <tr><td>Maximum file size</td><td>{{ limits.max_file_mib }} MiB</td></tr>
+    <tr><td>Maximum input per job</td><td>{{ limits.max_job_input_mib }} MiB</td></tr>
+    <tr><td>Maximum files per job</td><td>{{ limits.max_files_per_job }}</td></tr>
+    <tr><td>Maximum matrices in an average</td><td>{{ limits.max_average_matrices }}</td></tr>
+    <tr><td>Retention</td><td>{{ limits.retention_days }} days</td></tr>
+    <tr>
+        <td>Maximum run time</td>
+        <td>
+            {% for name, minutes in limits.max_run_minutes.items() %}
+            {{ name }} {{ minutes }} min{% if not loop.last %}; {% endif %}
+            {% endfor %}
+        </td>
+    </tr>
+</table>
+
+<h2 id="keeping-files">Waiting and keeping files</h2>
 <p>
     A job that runs too long, stops, or is interrupted shows an error on the page.
     While it runs, the page shows how long it has been running.
@@ -27,7 +53,7 @@
     A job that is still queued or running is kept.
 </p>
 
-<h2>Numbering</h2>
+<h2 id="numbering">Numbering</h2>
 <p>
     Residues start at 1. Frame 1 is the empty reference frame, so the first
     frame that shows a shift is frame 2. The map and the shift graph use these
@@ -38,9 +64,10 @@
     reference column put back so those numbers stay in place. The shift graph
     y-axis fits the data. Y min and Y max can be set by hand; leave Y max
     empty for the automatic top.
+    If a later chain starts with a residue number lower than the previous residue, that residue is renumbered to the previous number plus 1.
 </p>
 
-<h2>Interpreting results</h2>
+<h2 id="interpreting">Interpreting results</h2>
 <p>
     <!-- Placeholder until the scientific interpretation text is supplied. -->
     Each cell in the trajectory map represents the displacement (in Å) of a residue's
@@ -48,6 +75,6 @@
     indicate larger displacement.
 </p>
 
-<h2>Sample output</h2>
+<h2 id="sample-output">Sample output</h2>
 <p><a href="/">Try the sample data on the landing page</a> to see a fully worked example.</p>
 {% endblock %}

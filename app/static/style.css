@@ -105,6 +105,13 @@ body {
 
 .upload-note { margin: 0.25rem 0 0.5rem; }
 
+.limits-table { border-collapse: collapse; margin: 0.5rem 0 1rem; }
+.limits-table th, .limits-table td {
+    border: 1px solid var(--border);
+    padding: 0.3rem 0.6rem;
+    text-align: left;
+}
+
 .result-image {
     display: block;
     max-width: 100%;

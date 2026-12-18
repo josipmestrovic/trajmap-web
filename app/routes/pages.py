@@ -12,9 +12,21 @@ from __future__ import annotations
 
 from flask import Blueprint, render_template
 
+from ..limits import current_limits
 from ..result_view import build_result
 
 pages_bp = Blueprint("pages", __name__)
+
+# Ids are the anchors in help.html. The contents list uses this same tuple.
+HELP_SECTIONS = (
+    ("input-formats", "Input formats"),
+    ("workflow", "Workflow"),
+    ("limits", "Limits"),
+    ("keeping-files", "Waiting and keeping files"),
+    ("numbering", "Numbering"),
+    ("interpreting", "Interpreting results"),
+    ("sample-output", "Sample output"),
+)
 
 def _utc_label(value: str | None) -> str | None:
     """YYYY-MM-DD HH:MM:SS UTC from the public timestamp with a Z suffix."""
@@ -44,7 +56,12 @@ def analyze():
 
 @pages_bp.route("/help")
 def help_page():
-    return render_template("help.html")
+    """Help, including the limits read at request time."""
+    return render_template(
+        "help.html",
+        sections=HELP_SECTIONS,
+        limits=current_limits(),
+    )
 
 
 @pages_bp.route("/result/<path:token>", strict_slashes=False)
