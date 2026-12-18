@@ -119,6 +119,14 @@ function detectedNote(data) {
     return data.name || "";
 }
 
+function hasChosenFile(input) {
+    // A failed upload clears the input so the same file can be chosen again.
+    // The stored error still means the user picked a file.
+    if (input.files && input.files.length > 0) return true;
+    const state = uploads.get(input);
+    return Boolean(state && (state.path || state.error));
+}
+
 function allowRetry(input) {
     // Clearing the value lets the same file fire change again. The flag
     // ignores the empty change some browsers emit for that assignment.
@@ -336,7 +344,7 @@ document.getElementById("preproc-run").addEventListener("click", () => {
             status.textContent = "Waiting for the files...";
             const topologyPath = await pathFor(document.getElementById("topology-file"));
             const trajectoryInput = document.getElementById("trajectory-file");
-            const trajectoryPath = trajectoryInput.files && trajectoryInput.files.length > 0
+            const trajectoryPath = hasChosenFile(trajectoryInput)
                 ? await pathFor(trajectoryInput)
                 : topologyPath;
             const stride = parseInt(document.getElementById("stride").value, 10);
