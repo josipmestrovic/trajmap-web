@@ -39,6 +39,15 @@ def sleep_past_timeout(job: dict, result_path: str, data_dir: str) -> None:
     time.sleep(30)
 
 
+def finish_render(payload: dict, result_path: str, data_dir: str) -> None:
+    """Write a finished result and return."""
+    from pathlib import Path
+
+    from app.job_runner import write_result
+
+    write_result(Path(result_path), {"status": "finished", "outputs": ["map.png"], "metadata": {}})
+
+
 def sleep_render(payload: dict, result_path: str, data_dir: str) -> None:
     """Stay alive so a timeout or a limit can stop the render."""
     time.sleep(30)

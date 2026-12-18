@@ -12,6 +12,7 @@ import multiprocessing
 import os
 import shutil
 import signal
+import time
 from pathlib import Path
 
 from . import config, job_runner, jobs, limits_watch, renders
@@ -22,6 +23,7 @@ logger = logging.getLogger("trajmap.render_worker")
 
 RENDER_POLL_SECONDS = 0.5
 _ERROR_BACKOFF_MAX_SECONDS = 30
+_error_streak = 0
 
 CRASH_MESSAGE = (
     "The render stopped unexpectedly. The file may be too large for the server's memory."
@@ -192,14 +194,111 @@ def execute_render(
             logger.exception("Could not delete %s.", result_file)
 
 
+def _sleep_until_stop(seconds: float) -> None:
+    from . import worker
+
+    deadline = time.monotonic() + seconds
+    while not worker.stop_requested():
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return
+        time.sleep(min(0.5, remaining))
+
+
+def _error_backoff_seconds() -> float:
+    delay = RENDER_POLL_SECONDS * (2 ** max(_error_streak - 1, 0))
+    return min(_ERROR_BACKOFF_MAX_SECONDS, delay)
+
+
+def clear_leftover_render_results() -> None:
+    """Delete handoff files left from a render that was not recorded."""
+    directory = config.DATA_DIR / "render-results"
+    if not directory.is_dir():
+        return
+    for path in directory.iterdir():
+        if not path.is_file():
+            continue
+        try:
+            path.unlink()
+        except OSError:
+            logger.exception("Could not delete leftover result %s.", path)
+
+
+def recover_partial_folders() -> None:
+    """Fail renders left running and delete their revision folders.
+
+    A render whose job is already gone is skipped. The row is already failed.
+    """
+    for item in renders.recover_running_renders():
+        job_id = item.get("job_id")
+        if not job_id:
+            continue
+        job = jobs.get_job(job_id)
+        if job is None:
+            continue
+        _cleanup_revision(job["session_id"], job_id, item["revision"])
+        logger.warning("Render %s was still running at startup and was failed.", item["id"])
+
+
 def run_once(*, runner=None, timeout_seconds: float | None = None, watchers=None) -> bool:
-    """Claim and run one render. False when the queue is empty."""
-    render = renders.claim_next_render()
-    if render is None:
-        return False
-    if jobs.get_job(render["job_id"]) is None:
-        return True
-    execute_render(
-        render, runner=runner, timeout_seconds=timeout_seconds, watchers=watchers
-    )
+    """Claim and run one render. False when the queue is empty.
+
+    An error outside the child fails that render and waits, longer each time.
+    """
+    global _error_streak
+    from . import worker
+
+    render = None
+    try:
+        render = renders.claim_next_render()
+        if render is None:
+            _error_streak = 0
+            return False
+        if jobs.get_job(render["job_id"]) is None:
+            _error_streak = 0
+            return True
+        execute_render(
+            render, runner=runner, timeout_seconds=timeout_seconds, watchers=watchers
+        )
+        _error_streak = 0
+    except KeyboardInterrupt:
+        worker.request_stop()
+        raise
+    except Exception:
+        logger.exception("The render worker failed outside the child.")
+        if render is not None:
+            _fail(render["id"], UNEXPECTED_MESSAGE)
+        _error_streak += 1
+        _sleep_until_stop(_error_backoff_seconds())
     return True
+
+
+def run_forever() -> None:
+    """Claim renders until a stop signal. A second process exits at once."""
+    from . import db, worker
+
+    config.check_settings()
+    db.init_db()
+    lock = worker.acquire_worker_lock(config.DATA_DIR / "render-worker.lock")
+    if lock is None:
+        logger.error("Another render worker is already running. This one will exit.")
+        return
+    try:
+        clear_leftover_render_results()
+        recover_partial_folders()
+        signal.signal(signal.SIGTERM, worker._on_sigterm)
+        logger.info("Render worker started, waiting for renders...")
+        while not worker.stop_requested():
+            try:
+                if not run_once():
+                    _sleep_until_stop(RENDER_POLL_SECONDS)
+            except KeyboardInterrupt:
+                worker.request_stop()
+                break
+    finally:
+        worker.release_worker_lock(lock)
+
+
+if __name__ == "__main__":
+    multiprocessing.freeze_support()
+    run_forever()

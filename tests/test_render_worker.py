@@ -322,3 +322,140 @@ def test_an_unexpected_exception_logs_the_traceback(caplog):
     assert run_once(runner=_targets().boom_render, timeout_seconds=30) is True
     assert _error_of(job["id"]) == UNEXPECTED_MESSAGE
     assert "render boom" in caplog.text
+
+
+def test_sigterm_keeps_a_finished_render_and_leaves_the_queue(monkeypatch):
+    import json
+
+    from app import jobs, worker
+    from app.render_worker import run_once
+    from app.renders import request_render
+
+    _init()
+    worker.reset_stop()
+    session_id = "session-one"
+    relative = _write_csv(session_id, "map.csv")
+    first = _finish(session_id, "matrix2map", {"csv_path": relative}, ["map.png"])
+    second_id = jobs.create_job(session_id, "matrix2map", {"csv_path": relative})
+    jobs.claim_next_job()
+    jobs.mark_finished(second_id, ["map.png"], {})
+    request_render(first["id"], {"title": "Keep"})
+    request_render(second_id, {"title": "Later"})
+
+    def wait(proc, timeout_seconds, watchers=()):
+        proc.join(15)
+        worker.request_stop()
+        return "stopped"
+
+    monkeypatch.setattr(worker, "_wait_for_child", wait)
+    assert run_once(runner=_targets().finish_render, timeout_seconds=30) is True
+    stored = json.loads(jobs.get_job(first["id"])["render_json"])
+    assert stored["revision"] == 1
+    assert _statuses_of(second_id) == [(1, "queued")]
+    worker.reset_stop()
+
+
+def test_startup_recovery_deletes_partial_folders():
+    import sqlite3
+
+    from app import config
+    from app.render_worker import clear_leftover_render_results, recover_partial_folders
+    from app.renders import claim_next_render, request_render
+
+    _init()
+    session_id = "session-one"
+    relative = _write_csv(session_id, "map.csv")
+    job = _finish(session_id, "matrix2map", {"csv_path": relative}, ["map.png"])
+    request_render(job["id"], {"title": "Partial"})
+    running = claim_next_render()
+    folder = _revision(session_id, job["id"], 1)
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "map.png").write_bytes(b"partial")
+    conn = sqlite3.connect(config.DB_PATH)
+    try:
+        conn.execute(
+            "INSERT INTO renders (job_id, revision, params_json, status, created_at) "
+            "VALUES (NULL, 1, '{}', 'running', '2026-01-01T00:00:00+00:00')"
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    leftover = config.DATA_DIR / "render-results" / "old.json"
+    leftover.parent.mkdir(parents=True, exist_ok=True)
+    leftover.write_text("{}", encoding="utf-8")
+    clear_leftover_render_results()
+    recover_partial_folders()
+    assert not folder.exists()
+    assert not leftover.exists()
+    assert _statuses_of(job["id"]) == [(1, "failed")]
+    conn = sqlite3.connect(config.DB_PATH)
+    try:
+        orphan = conn.execute(
+            "SELECT status FROM renders WHERE job_id IS NULL"
+        ).fetchone()
+    finally:
+        conn.close()
+    assert orphan[0] == "failed"
+
+
+def test_startup_recovery_survives_a_locked_folder(monkeypatch):
+    from app.render_worker import recover_partial_folders
+    from app.renders import claim_next_render, request_render
+    import app.render_worker as render_worker
+
+    _init()
+    session_id = "session-one"
+    relative = _write_csv(session_id, "map.csv")
+    job = _finish(session_id, "matrix2map", {"csv_path": relative}, ["map.png"])
+    request_render(job["id"], {"title": "Locked"})
+    claim_next_render()
+    folder = _revision(session_id, job["id"], 1)
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "map.png").write_bytes(b"partial")
+
+    def locked(*_args, **_kwargs):
+        raise OSError("locked")
+
+    monkeypatch.setattr(render_worker.shutil, "rmtree", locked)
+    recover_partial_folders()
+    assert _statuses_of(job["id"]) == [(1, "failed")]
+
+
+def test_a_second_render_worker_exits_while_the_job_worker_holds_its_own_lock():
+    from app import config, worker
+    from app.render_worker import run_forever
+
+    _init()
+    job_lock = worker.acquire_worker_lock()
+    render_lock = worker.acquire_worker_lock(config.DATA_DIR / "render-worker.lock")
+    try:
+        assert job_lock is not None
+        assert render_lock is not None
+        run_forever()
+        assert job_lock.closed is False
+    finally:
+        worker.release_worker_lock(render_lock)
+        worker.release_worker_lock(job_lock)
+
+
+def test_an_error_outside_the_child_fails_the_render_and_backs_off(monkeypatch):
+    from app.render_worker import run_once
+    from app.renders import request_render
+    import app.render_worker as render_worker
+
+    _init()
+    render_worker._error_streak = 0
+    session_id = "session-one"
+    relative = _write_csv(session_id, "map.csv")
+    job = _finish(session_id, "matrix2map", {"csv_path": relative}, ["map.png"])
+    request_render(job["id"], {"title": "Outside"})
+    waits = []
+
+    def explode(*_args, **_kwargs):
+        raise RuntimeError("outside")
+
+    monkeypatch.setattr(render_worker, "execute_render", explode)
+    monkeypatch.setattr(render_worker, "_sleep_until_stop", lambda seconds: waits.append(seconds))
+    assert run_once() is True
+    assert _error_of(job["id"]) == "Unexpected server error. Please try again later."
+    assert waits == [0.5]
