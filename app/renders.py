@@ -99,6 +99,156 @@ def latest_render(job_id: str) -> dict | None:
     return _row_to_dict(row)
 
 
+def claim_next_render(now=None) -> dict | None:
+    """Take the oldest queued render whose job has not expired.
+
+    Rows with no job id are not part of this queue. An expired job leaves
+    its render queued. The returned row is running and includes started_at.
+    """
+    from . import jobs
+
+    conn = db_module.get_connection()
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            rows = conn.execute(
+                "SELECT * FROM renders WHERE status = ? AND job_id IS NOT NULL "
+                "ORDER BY created_at, id",
+                (STATUS_QUEUED,),
+            ).fetchall()
+            chosen = None
+            for row in rows:
+                job_row = conn.execute(
+                    "SELECT * FROM jobs WHERE id = ?", (row["job_id"],)
+                ).fetchone()
+                if job_row is None:
+                    continue
+                job = jobs._row_to_dict(job_row)
+                if jobs.effective_status(job, now=now) == jobs.STATUS_EXPIRED:
+                    continue
+                chosen = row
+                break
+            if chosen is None:
+                conn.commit()
+                return None
+            updated = conn.execute(
+                "UPDATE renders SET status = ?, started_at = ? "
+                "WHERE id = ? AND status = ?",
+                (STATUS_RUNNING, _now(), chosen["id"], STATUS_QUEUED),
+            )
+            if updated.rowcount != 1:
+                conn.commit()
+                return None
+            fresh = conn.execute(
+                "SELECT * FROM renders WHERE id = ?", (chosen["id"],)
+            ).fetchone()
+            conn.commit()
+            return _row_to_dict(fresh)
+        except Exception:
+            conn.rollback()
+            raise
+    finally:
+        conn.close()
+
+
+def _unchanged_finish() -> dict:
+    return {
+        "applied": False,
+        "status": "unchanged",
+        "revision": None,
+        "delete_own_folder": False,
+        "previous_revision": None,
+    }
+
+
+def mark_render_finished(render_id: int, outputs: list) -> dict:
+    """Finish a running render, or supersede it when a newer revision exists.
+
+    outputs is a list of file names and is stored as given. A missing row
+    or a row that is not running is left unchanged. No files are deleted.
+    """
+    conn = db_module.get_connection()
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            row = conn.execute(
+                "SELECT * FROM renders WHERE id = ?", (render_id,)
+            ).fetchone()
+            if row is None or row["status"] != STATUS_RUNNING:
+                conn.commit()
+                return _unchanged_finish()
+            job_id = row["job_id"]
+            revision = int(row["revision"])
+            newer = conn.execute(
+                "SELECT 1 FROM renders WHERE job_id = ? AND revision > ?",
+                (job_id, revision),
+            ).fetchone()
+            if newer is not None:
+                conn.execute(
+                    "UPDATE renders SET status = ?, finished_at = ? WHERE id = ?",
+                    (STATUS_SUPERSEDED, _now(), render_id),
+                )
+                conn.commit()
+                return {
+                    "applied": True,
+                    "status": STATUS_SUPERSEDED,
+                    "revision": revision,
+                    "delete_own_folder": True,
+                    "previous_revision": None,
+                }
+            previous = conn.execute(
+                "SELECT MAX(revision) FROM renders "
+                "WHERE job_id = ? AND status = ? AND id != ?",
+                (job_id, STATUS_FINISHED, render_id),
+            ).fetchone()[0]
+            conn.execute(
+                "UPDATE renders SET status = ?, finished_at = ? WHERE id = ?",
+                (STATUS_FINISHED, _now(), render_id),
+            )
+            stored = {
+                "revision": revision,
+                "params": _parse_params(row["params_json"]),
+                "outputs": outputs,
+            }
+            conn.execute(
+                "UPDATE jobs SET render_json = ? WHERE id = ?",
+                (json.dumps(stored), job_id),
+            )
+            conn.commit()
+            return {
+                "applied": True,
+                "status": STATUS_FINISHED,
+                "revision": revision,
+                "delete_own_folder": False,
+                "previous_revision": None if previous is None else int(previous),
+            }
+        except Exception:
+            conn.rollback()
+            raise
+    finally:
+        conn.close()
+
+
+def mark_render_failed(render_id: int, message: str) -> bool:
+    """Mark a running render failed. Any other row is left unchanged."""
+    conn = db_module.get_connection()
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            updated = conn.execute(
+                "UPDATE renders SET status = ?, error_message = ?, finished_at = ? "
+                "WHERE id = ? AND status = ?",
+                (STATUS_FAILED, message, _now(), render_id, STATUS_RUNNING),
+            )
+            conn.commit()
+            return updated.rowcount == 1
+        except Exception:
+            conn.rollback()
+            raise
+    finally:
+        conn.close()
+
+
 def last_good_render(job_id: str) -> dict | None:
     """The parsed jobs.render_json, or None when the job or the column is empty."""
     if not isinstance(job_id, str) or job_id == "":

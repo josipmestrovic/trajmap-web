@@ -144,3 +144,175 @@ def test_last_good_render_is_none_until_render_json_is_set():
         conn.close()
     assert last_good_render(job_id) == stored
     assert jobs.get_job(job_id)["render_json"] == json.dumps(stored)
+
+
+def _second_job() -> str:
+    from app import jobs
+
+    return jobs.create_job("session-one", "shift", {"csv_path": "uploads/b.csv"})
+
+
+def test_claim_next_render_takes_the_oldest_across_jobs():
+    from app import config
+    from app.renders import claim_next_render, request_render
+
+    older = _job()
+    newer = _second_job()
+    request_render(newer, {"vmax": 9})
+    request_render(older, {"vmax": 1})
+    conn = sqlite3.connect(config.DB_PATH)
+    try:
+        conn.execute(
+            "UPDATE renders SET created_at = ? WHERE job_id = ?",
+            ("2020-01-01T00:00:00+00:00", older),
+        )
+        conn.execute(
+            "UPDATE renders SET created_at = ? WHERE job_id = ?",
+            ("2021-01-01T00:00:00+00:00", newer),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    first = claim_next_render()
+    second = claim_next_render()
+    assert first["job_id"] == older
+    assert first["status"] == "running"
+    assert first["started_at"]
+    assert first["params"] == {"vmax": 1}
+    assert second["job_id"] == newer
+    assert claim_next_render() is None
+
+
+def test_claim_skips_a_render_whose_job_has_expired():
+    from app import config, jobs
+    from app.renders import STATUS_QUEUED, claim_next_render, request_render
+
+    expired = _job()
+    live = _second_job()
+    request_render(expired, {"vmax": 1})
+    request_render(live, {"vmax": 2})
+    conn = sqlite3.connect(config.DB_PATH)
+    try:
+        conn.execute(
+            "UPDATE jobs SET expires_at = ? WHERE id = ?",
+            ("2000-01-01T00:00:00+00:00", expired),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    claimed = claim_next_render()
+    assert claimed["job_id"] == live
+    assert jobs.get_job(expired)["status"] == "queued"
+    assert _statuses(expired) == [(1, STATUS_QUEUED)]
+
+
+def test_finishing_stores_render_json_and_the_previous_revision():
+    from app.renders import claim_next_render, last_good_render, mark_render_finished, request_render
+
+    job_id = _job()
+    request_render(job_id, {"vmax": 1})
+    running = claim_next_render()
+    done = mark_render_finished(running["id"], ["map.png"])
+    assert done["applied"] is True
+    assert done["status"] == "finished"
+    assert done["revision"] == 1
+    assert done["delete_own_folder"] is False
+    assert done["previous_revision"] is None
+    assert last_good_render(job_id) == {
+        "revision": 1,
+        "params": {"vmax": 1},
+        "outputs": ["map.png"],
+    }
+    request_render(job_id, {"vmax": 4})
+    second = claim_next_render()
+    again = mark_render_finished(second["id"], ["map.png", "graph.png"])
+    assert again["previous_revision"] == 1
+    assert again["status"] == "finished"
+    assert _statuses(job_id) == [(1, "finished"), (2, "finished")]
+    assert last_good_render(job_id)["revision"] == 2
+    assert last_good_render(job_id)["outputs"] == ["map.png", "graph.png"]
+
+
+def test_finishing_with_a_newer_revision_does_not_change_render_json():
+    from app import config
+    from app.renders import (
+        STATUS_RUNNING,
+        claim_next_render,
+        last_good_render,
+        mark_render_finished,
+        request_render,
+    )
+
+    job_id = _job()
+    request_render(job_id, {"vmax": 1})
+    running = claim_next_render()
+    request_render(job_id, {"vmax": 2})
+    assert _statuses(job_id)[0] == (1, STATUS_RUNNING)
+    done = mark_render_finished(running["id"], ["map.png"])
+    assert done["applied"] is True
+    assert done["status"] == "superseded"
+    assert done["delete_own_folder"] is True
+    assert done["previous_revision"] is None
+    assert last_good_render(job_id) is None
+    conn = sqlite3.connect(config.DB_PATH)
+    try:
+        raw = conn.execute("SELECT render_json FROM jobs WHERE id = ?", (job_id,)).fetchone()[0]
+    finally:
+        conn.close()
+    assert raw is None
+
+
+def test_finishing_a_render_that_is_not_running_changes_nothing():
+    from app.renders import mark_render_finished, request_render
+
+    job_id = _job()
+    request_render(job_id, {"vmax": 1})
+    from app import config
+
+    conn = sqlite3.connect(config.DB_PATH)
+    try:
+        render_id = conn.execute(
+            "SELECT id FROM renders WHERE job_id = ?", (job_id,)
+        ).fetchone()[0]
+    finally:
+        conn.close()
+    assert mark_render_finished(render_id, ["map.png"])["status"] == "unchanged"
+    assert mark_render_finished(999999, ["map.png"])["status"] == "unchanged"
+    assert _statuses(job_id) == [(1, "queued")]
+
+
+def test_an_older_finished_render_stays_finished():
+    from app.renders import claim_next_render, mark_render_finished, request_render
+
+    job_id = _job()
+    request_render(job_id, {"vmax": 1})
+    mark_render_finished(claim_next_render()["id"], ["map.png"])
+    request_render(job_id, {"vmax": 2})
+    assert _statuses(job_id)[0] == (1, "finished")
+
+
+def test_a_failed_render_stores_the_message_only_while_running():
+    from app import config
+    from app.renders import claim_next_render, mark_render_failed, request_render
+
+    job_id = _job()
+    request_render(job_id, {"vmax": 1})
+    conn = sqlite3.connect(config.DB_PATH)
+    try:
+        queued_id = conn.execute(
+            "SELECT id FROM renders WHERE job_id = ?", (job_id,)
+        ).fetchone()[0]
+    finally:
+        conn.close()
+    assert mark_render_failed(queued_id, "too long") is False
+    running = claim_next_render()
+    assert mark_render_failed(running["id"], "too long") is True
+    assert mark_render_failed(running["id"], "again") is False
+    conn = sqlite3.connect(config.DB_PATH)
+    try:
+        row = conn.execute(
+            "SELECT status, error_message FROM renders WHERE id = ?", (running["id"],)
+        ).fetchone()
+    finally:
+        conn.close()
+    assert row == ("failed", "too long")
