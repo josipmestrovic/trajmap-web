@@ -6,6 +6,7 @@
 <section class="workflow" id="preprocess-section">
     <h2>1) Preprocessing</h2>
     <p>Convert a raw trajectory into a displacement matrix (CSV).</p>
+    <p>If a later chain starts with a residue number lower than the previous residue, that residue is renumbered to the previous number plus 1.</p>
     <label>Topology (.gro/.pdb). Leave the trajectory empty to use this file for both. <input type="file" id="topology-file" data-field="topology_path"></label>
     <p class="field-error error" data-error-for="topology_path" hidden></p>
     <label>Trajectory (.xtc/.nc/.pdb, optional) <input type="file" id="trajectory-file" data-field="trajectory_path"></label>

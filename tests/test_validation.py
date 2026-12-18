@@ -221,6 +221,112 @@ def _session_client():
     return client, session_id, sessions.session_dir(session_id)
 
 
+def test_a_metadata_sidecar_cannot_be_a_job_input():
+    client, _session_id, root = _session_client()
+    (root / "uploads" / "map.csv.meta.json").write_text("{}\n", encoding="utf-8")
+    response = client.post("/api/jobs", json={
+        "function": "matrix2map",
+        "params": {"csv_path": "uploads/map.csv.meta.json"},
+    })
+    assert response.status_code == 422
+    assert response.get_json()["error"] == "A metadata file cannot be used as a job input."
+    assert response.get_json()["fields"]["csv_path"] == "A metadata file cannot be used as a job input."
+
+
+def _job_count():
+    import sqlite3
+
+    from app import config
+
+    with sqlite3.connect(config.DB_PATH) as connection:
+        return connection.execute("select count(*) from jobs").fetchone()[0]
+
+
+def test_too_many_distinct_files_is_422_and_stores_nothing(monkeypatch):
+    from app import config
+
+    monkeypatch.setattr(config, "MAX_FILES_PER_JOB", 1)
+    client, _session_id, root = _session_client()
+    (root / "uploads" / "a.pdb").write_bytes(b"A")
+    (root / "uploads" / "b.pdb").write_bytes(b"B")
+    before = _job_count()
+    response = client.post("/api/jobs", json={
+        "function": "preprocess",
+        "params": {
+            "topology_path": "uploads/a.pdb",
+            "trajectory_path": "uploads/b.pdb",
+            "stride": 1,
+            "molecule": "protein",
+        },
+    })
+    assert response.status_code == 422
+    body = response.get_json()
+    assert body["error"] == "This job uses 2 files. The maximum is 1."
+    assert body["fields"]["topology_path"] == body["error"]
+    assert body["fields"]["trajectory_path"] == body["error"]
+    assert _job_count() == before
+
+
+def test_a_reused_path_counts_once(monkeypatch):
+    from app import config
+
+    monkeypatch.setattr(config, "MAX_FILES_PER_JOB", 1)
+    client, _session_id, root = _session_client()
+    (root / "uploads" / "a.pdb").write_bytes(b"A")
+    response = client.post("/api/jobs", json={
+        "function": "preprocess",
+        "params": {
+            "topology_path": "uploads/a.pdb",
+            "trajectory_path": "uploads/a.pdb",
+            "stride": 1,
+            "molecule": "protein",
+        },
+    })
+    assert response.status_code == 200
+
+
+def test_a_job_over_the_input_total_is_422(monkeypatch):
+    from app import config
+
+    client, _session_id, root = _session_client()
+    monkeypatch.setattr(config, "MAX_JOB_INPUT_MIB", 1)
+    (root / "uploads" / "a.csv").write_bytes(b"x" * (1024 * 1024 + 1))
+    before = _job_count()
+    response = client.post("/api/jobs", json={
+        "function": "matrix2map",
+        "params": {"csv_path": "uploads/a.csv", "title": "Big"},
+    })
+    assert response.status_code == 422
+    assert response.get_json()["error"] == (
+        "This job's files are 2 MiB. The maximum is 1 MiB."
+    )
+    assert response.get_json()["fields"]["csv_path"] == response.get_json()["error"]
+    assert _job_count() == before
+
+
+def test_a_results_file_counts_toward_the_job(monkeypatch):
+    from app import config
+
+    monkeypatch.setattr(config, "MAX_FILES_PER_JOB", 1)
+    client, _session_id, root = _session_client()
+    folder = root / "results" / ("ab" * 16)
+    folder.mkdir(parents=True)
+    (folder / "matrix.csv").write_text("a,b\n1,2\n", encoding="utf-8")
+    (root / "uploads" / "b.csv").write_text("a,b\n3,4\n", encoding="utf-8")
+    response = client.post("/api/jobs", json={
+        "function": "matrix_subtract",
+        "params": {
+            "csv_path_a": "results/" + ("ab" * 16) + "/matrix.csv",
+            "csv_path_b": "uploads/b.csv",
+            "comparable_confirmed": True,
+        },
+    })
+    assert response.status_code == 422
+    assert response.get_json()["error"] == "This job uses 2 files. The maximum is 1."
+    assert response.get_json()["fields"]["csv_path_a"] == response.get_json()["error"]
+    assert response.get_json()["fields"]["csv_path_b"] == response.get_json()["error"]
+
+
 def test_a_missing_matrix_and_an_outside_path_are_rejected():
     client, _session_id, _root = _session_client()
     missing = client.post("/api/jobs", json={
@@ -527,3 +633,101 @@ def test_a_one_sided_seismic_limit_is_mirrored_before_the_symmetry_check():
 def test_a_non_string_path_names_the_field():
     errors = validate_params("matrix2map", {"csv_path": 12})
     assert errors == {"csv_path": "csv_path must be a file path."}
+
+
+def _sidecar(root, detected):
+    import json
+
+    (root / "uploads" / "a.csv").write_text("a,b\n1,2\n", encoding="utf-8")
+    (root / "uploads" / "a.csv.meta.json").write_text(
+        json.dumps({"name": "a.csv", "size_bytes": 8, "detected": detected}),
+        encoding="utf-8",
+    )
+
+
+_RANGE = (
+    "This matrix has frames 2-3 and residues 1-2 (frame 1 is the empty reference)."
+)
+
+
+def test_dims_for_ignores_a_missing_or_unreadable_sidecar():
+    from app.validation import dims_for
+
+    _client, session_id, root = _session_client()
+    assert dims_for(session_id, "uploads/missing.csv") is None
+    assert dims_for(session_id, "../outside.csv") is None
+    (root / "uploads" / "a.csv.meta.json").write_text("{", encoding="utf-8")
+    assert dims_for(session_id, "uploads/a.csv") is None
+    _sidecar(root, None)
+    assert dims_for(session_id, "uploads/a.csv") is None
+    _sidecar(root, {"n_residues": True, "n_frames": 2})
+    assert dims_for(session_id, "uploads/a.csv") is None
+    _sidecar(root, {"n_residues": 2, "n_frames": 3})
+    assert dims_for(session_id, "uploads/a.csv") == (2, 3)
+
+
+def test_a_shift_range_uses_the_detected_size():
+    client, _session_id, root = _session_client()
+    _sidecar(root, {"n_residues": 2, "n_frames": 2})
+    residue = client.post("/api/jobs", json={
+        "function": "shift",
+        "params": {"csv_path": "uploads/a.csv", "res1": 1, "res2": 9, "time1": 2, "time2": 3},
+    })
+    assert residue.status_code == 422
+    body = residue.get_json()
+    assert body["error"] == _RANGE
+    assert body["fields"]["res1"] == _RANGE
+    assert body["fields"]["res2"] == _RANGE
+    assert "time1" not in body["fields"]
+    assert "time2" not in body["fields"]
+    both = client.post("/api/jobs", json={
+        "function": "shift",
+        "params": {"csv_path": "uploads/a.csv", "res1": 1, "res2": 9, "time1": 2, "time2": 9},
+    })
+    fields = both.get_json()["fields"]
+    assert fields["res1"] == _RANGE
+    assert fields["res2"] == _RANGE
+    assert fields["time1"] == _RANGE
+    assert fields["time2"] == _RANGE
+
+
+def test_an_unknown_size_does_not_reject_the_shift_range():
+    client, _session_id, root = _session_client()
+    (root / "uploads" / "a.csv").write_text("a,b\n1,2\n", encoding="utf-8")
+    response = client.post("/api/jobs", json={
+        "function": "shift",
+        "params": {"csv_path": "uploads/a.csv", "res1": 1, "res2": 9, "time1": 2, "time2": 3},
+    })
+    assert response.status_code == 200
+
+
+def test_map_ticks_use_the_detected_size():
+    client, _session_id, root = _session_client()
+    _sidecar(root, {"n_residues": 2, "n_frames": 400})
+    response = client.post("/api/jobs", json={
+        "function": "matrix2map",
+        "params": {"csv_path": "uploads/a.csv", "x_major": 1},
+    })
+    assert response.status_code == 422
+    assert response.get_json()["error"] == "Too many tick marks (max 100). Use a larger step."
+    assert response.get_json()["fields"]["x_major"] == response.get_json()["error"]
+
+
+def test_a_child_shift_uses_the_parent_counts():
+    from app import jobs
+
+    client, session_id, _root = _session_client()
+    parent_id = jobs.create_job(
+        session_id, "preprocess", {}, expires_at="2099-01-01T00:00:00+00:00",
+    )
+    jobs.mark_finished(parent_id, ["matrix.csv"], {"n_residues": 2, "n_frames": 2})
+    parent = jobs.get_job(parent_id)
+    response = client.post("/api/jobs", json={
+        "function": "shift",
+        "from_token": parent["token"],
+        "params": {"res1": 1, "res2": 9, "time1": 2, "time2": 3},
+    })
+    assert response.status_code == 422
+    assert response.get_json()["fields"]["res1"] == _RANGE
+    assert response.get_json()["fields"]["res2"] == _RANGE
+    assert "time1" not in response.get_json()["fields"]

@@ -1,0 +1,34 @@
+"""Help lists the live limits and the multi-chain hint."""
+
+_CHAIN = (
+    "If a later chain starts with a residue number lower than the previous residue, "
+    "that residue is renumbered to the previous number plus 1."
+)
+
+
+def test_help_lists_the_current_limits_and_the_chain_hint(monkeypatch):
+    from app import config, create_app
+    from app.routes.pages import HELP_SECTIONS
+
+    monkeypatch.setattr(config, "MAX_FILE_MIB", 1500)
+    monkeypatch.setattr(config, "MAX_AVERAGE_MATRICES", 3)
+    client = create_app().test_client()
+    page = client.get("/help").get_data(as_text=True)
+    assert "1500 MiB" in page
+    assert "up to 3." in page
+    assert "up to eight" not in page
+    for section_id, title in HELP_SECTIONS:
+        assert f'href="#{section_id}"' in page
+        assert f'id="{section_id}"' in page
+        assert title in page
+    for label in (
+        "Maximum file size",
+        "Maximum input per job",
+        "Maximum files per job",
+        "Maximum matrices in an average",
+        "Retention",
+        "Maximum run time",
+    ):
+        assert label in page
+    assert _CHAIN in page
+    assert _CHAIN in client.get("/analyze").get_data(as_text=True)

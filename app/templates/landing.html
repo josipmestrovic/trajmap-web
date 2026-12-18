@@ -26,7 +26,7 @@ document.getElementById("sample-btn").addEventListener("click", async () => {
     status.textContent = "Loading sample data...";
     try {
         const res = await fetch("/api/sample", { method: "POST" });
-        const data = await res.json();
+        const data = await readJson(res);
         if (!res.ok) { status.textContent = data.error || "Error loading sample data."; return; }
         window.location.href = `/result/${encodeURIComponent(data.token)}`;
     } catch (e) {

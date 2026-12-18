@@ -855,3 +855,53 @@ def test_dry_run_lists_an_upload_a_folded_symlink_does_not_use(monkeypatch, tmp_
     assert real.is_file()
     assert run_cleanup(_NOW) == [expired_id]
     assert not real.is_file()
+
+
+def test_a_live_upload_keeps_its_sidecar(monkeypatch, tmp_path):
+    data = _ready(monkeypatch, tmp_path)
+    from app import jobs
+    from app.retention import sweep_orphan_uploads
+
+    folder = _session(data, _SESSION_A)
+    used = folder / "uploads" / "a.csv"
+    sidecar = folder / "uploads" / "a.csv.meta.json"
+    used.write_text("a\n", encoding="utf-8")
+    sidecar.write_text("{}\n", encoding="utf-8")
+    _stamp(used, _NOW - timedelta(hours=48))
+    _stamp(sidecar, _NOW - timedelta(hours=48))
+    jobs.create_job(
+        _SESSION_A, "matrix2map", {"csv_path": "uploads/a.csv"}, expires_at=_FUTURE
+    )
+    assert sweep_orphan_uploads(_NOW) == []
+    assert used.is_file()
+    assert sidecar.is_file()
+
+
+def test_an_expired_job_deletes_the_sidecar_with_the_upload(monkeypatch, tmp_path):
+    data = _ready(monkeypatch, tmp_path)
+    from app import jobs
+    from app.retention import run_cleanup
+
+    folder = _session(data, _SESSION_A)
+    used = folder / "uploads" / "a.csv"
+    sidecar = folder / "uploads" / "a.csv.meta.json"
+    used.write_text("a\n", encoding="utf-8")
+    sidecar.write_text("{}\n", encoding="utf-8")
+    job_id = jobs.create_job(
+        _SESSION_A, "matrix2map", {"csv_path": "uploads/a.csv"}, expires_at=_PAST
+    )
+    assert run_cleanup(_NOW) == [job_id]
+    assert not used.exists()
+    assert not sidecar.exists()
+
+
+def test_a_sidecar_without_its_upload_is_swept(monkeypatch, tmp_path):
+    data = _ready(monkeypatch, tmp_path)
+    from app.retention import sweep_orphan_uploads
+
+    folder = _session(data, _SESSION_A)
+    sidecar = folder / "uploads" / "a.csv.meta.json"
+    sidecar.write_text("{}\n", encoding="utf-8")
+    _stamp(sidecar, _NOW - timedelta(hours=48))
+    assert sweep_orphan_uploads(_NOW) == ["uploads/a.csv.meta.json"]
+    assert not sidecar.exists()

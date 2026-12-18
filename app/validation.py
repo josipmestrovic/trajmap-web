@@ -9,14 +9,18 @@ The dispatcher keeps the old private names as aliases and calls them from the
 same places. validate_params collects the same messages without running a job.
 A later rule runs only after the values it depends on have passed.
 check_input_files then requires each named file to be a regular file inside
-the session. On an average or a difference, comparable_confirmed is required
+the session. check_job_budget then rejects too many distinct files or too
+large a total. The same resolved path counts once. On an average or a
+difference, comparable_confirmed is required
 and must be true. A non-boolean keeps its own message. The worker does not
 read the flag, so a job queued earlier still runs.
 """
 
 from __future__ import annotations
 
+import json
 import math
+from pathlib import Path
 
 from . import config, sessions
 from .core.errors import TrajMapError
@@ -306,11 +310,46 @@ def _shift_graph(params: dict, errors: dict[str, str], times: dict) -> None:
         _whole(errors, "dpi", params["dpi"])
 
 
-def _shift(params: dict, errors: dict[str, str], *, matrix_from_parent: bool) -> None:
+def _shift(
+    params: dict,
+    errors: dict[str, str],
+    *,
+    matrix_from_parent: bool,
+    dims=None,
+) -> None:
     if not matrix_from_parent:
         _path(errors, params, "csv_path")
     times = _shift_numbers(params, errors)
     _shift_graph(params, errors, times)
+    if dims is not None:
+        _shift_range(errors, times, dims)
+
+
+def _shift_range(errors: dict[str, str], times: dict, dims) -> None:
+    """Reject a residue or frame range outside the known matrix.
+
+    A bad residue range is on res1 and res2. A bad frame range is on
+    time1 and time2. Both pairs are set when both ranges fail. A value
+    that already failed its type check keeps that message. The shift
+    graph's tick marks are not capped here.
+    """
+    n_residues, n_frames = dims
+    message = (
+        f"This matrix has frames 2-{n_frames + 1} and residues 1-{n_residues} "
+        "(frame 1 is the empty reference)."
+    )
+    res1, res2 = times.get("res1"), times.get("res2")
+    if type(res1) is int and type(res2) is int and not (1 <= res1 <= res2 <= n_residues):
+        _keep(errors, "res1", message)
+        _keep(errors, "res2", message)
+    frame1, frame2 = times.get("time1"), times.get("time2")
+    if (
+        type(frame1) is int
+        and type(frame2) is int
+        and not (n_frames >= 1 and 2 <= frame1 <= frame2 <= n_frames + 1)
+    ):
+        _keep(errors, "time1", message)
+        _keep(errors, "time2", message)
 
 
 def too_many_ticks(span: int, step: int) -> str | None:
@@ -466,7 +505,7 @@ def validate_params(
     elif function == "matrix2map":
         _map(params, errors, dims=dims, matrix_from_parent=matrix_from_parent)
     elif function == "shift":
-        _shift(params, errors, matrix_from_parent=matrix_from_parent)
+        _shift(params, errors, matrix_from_parent=matrix_from_parent, dims=dims)
     elif function == "matrix_average":
         if _path_list(errors, params, "csv_paths"):
             count = len(params["csv_paths"])
@@ -492,7 +531,12 @@ _PREPROCESS_MISSING = "Could not read the trajectory or topology file."
 
 
 def _existing_file(session_id: str, relative: str, missing: str) -> str | None:
-    """None when the path is a regular file inside the session."""
+    """None when the path is a regular file inside the session.
+
+    A metadata sidecar is never a job input, even when the file exists.
+    """
+    if isinstance(relative, str) and relative.lower().endswith(".meta.json"):
+        return "A metadata file cannot be used as a job input."
     try:
         resolved = sessions.resolve_within_session(session_id, relative)
     except ValueError as exc:
@@ -519,6 +563,59 @@ def _keep_file(
         errors[key] = message
 
 
+def _whole_pair(value) -> int | None:
+    """An int that is not a bool. JSON true must not count as a dimension."""
+    if type(value) is int:
+        return value
+    return None
+
+
+def dims_for(session_id: str, relative) -> tuple[int, int] | None:
+    """Residues and frames stored beside an upload, or None.
+
+    A missing file, a path outside the session, unreadable JSON, or
+    detected null returns None and does not raise. The worker checks
+    the matrix itself in that case.
+    """
+    if not isinstance(relative, str):
+        return None
+    try:
+        path = sessions.resolve_within_session(session_id, relative)
+    except ValueError:
+        return None
+    sidecar = path.with_name(path.name + ".meta.json")
+    try:
+        payload = json.loads(sidecar.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        return None
+    if not isinstance(payload, dict):
+        return None
+    detected = payload.get("detected")
+    if not isinstance(detected, dict):
+        return None
+    rows = _whole_pair(detected.get("n_residues"))
+    frames = _whole_pair(detected.get("n_frames"))
+    if rows is None or frames is None:
+        return None
+    return rows, frames
+
+
+def dims_from_parent(parent: dict) -> tuple[int, int] | None:
+    """Integer residue and frame counts stored on a finished parent.
+
+    Anything else is None. The parent's matrix.csv is not read again.
+    """
+    stored = parent.get("outputs") if isinstance(parent, dict) else None
+    meta = stored.get("metadata") if isinstance(stored, dict) else None
+    if not isinstance(meta, dict):
+        return None
+    rows = _whole_pair(meta.get("n_residues"))
+    frames = _whole_pair(meta.get("n_frames"))
+    if rows is None or frames is None:
+        return None
+    return rows, frames
+
+
 def check_input_files(
     function: str,
     params: dict,
@@ -530,8 +627,9 @@ def check_input_files(
 
     A path outside the session names that fact. A missing file, a directory,
     or a symlink uses the same message the core uses when it cannot open the
-    file. csv_paths keeps the first failure on that one field. A child that
-    reads the parent matrix has no path to check.
+    file. A path ending in .meta.json is rejected. csv_paths keeps the first
+    failure on that one field. A child that reads the parent matrix has no
+    path to check.
     """
     errors: dict[str, str] = {}
     if function == "preprocess":
@@ -549,3 +647,71 @@ def check_input_files(
         for key in ("csv_path_a", "csv_path_b"):
             _keep_file(errors, key, session_id, params[key], _CSV_MISSING)
     return errors
+
+
+def _budget_entries(function: str, params: dict, matrix_from_parent: bool):
+    """(field, relative path) pairs. A child matrix has none."""
+    if matrix_from_parent:
+        return []
+    if function == "preprocess":
+        return [
+            ("topology_path", params["topology_path"]),
+            ("trajectory_path", params["trajectory_path"]),
+        ]
+    if function in {"validate_csv", "matrix2map", "shift"}:
+        return [("csv_path", params["csv_path"])]
+    if function == "matrix_average":
+        return [("csv_paths", path) for path in params["csv_paths"]]
+    if function == "matrix_subtract":
+        return [
+            ("csv_path_a", params["csv_path_a"]),
+            ("csv_path_b", params["csv_path_b"]),
+        ]
+    return []
+
+
+def _whole_mib(nbytes: int) -> int:
+    """Whole MiB, rounded up, at least 1. Matches the upload 413 text."""
+    return max(1, (int(nbytes) + 1024 * 1024 - 1) // (1024 * 1024))
+
+
+def check_job_budget(
+    function: str,
+    params: dict,
+    session_id: str,
+    *,
+    matrix_from_parent: bool = False,
+) -> dict[str, str]:
+    """File-count and total-size messages. Empty means the job fits.
+
+    Call this only after check_input_files. Distinct resolved paths count
+    once, so a topology reused as the trajectory is one file. A results
+    file counts when it is a real file. The message is copied onto every
+    file field the request used.
+    """
+    fields: list[str] = []
+    sizes: dict[Path, int] = {}
+    for field, relative in _budget_entries(function, params, matrix_from_parent):
+        if field not in fields:
+            fields.append(field)
+        resolved = sessions.resolve_within_session(session_id, relative)
+        if resolved in sizes:
+            continue
+        sizes[resolved] = resolved.stat().st_size
+    if not fields:
+        return {}
+    count = len(sizes)
+    if count > config.MAX_FILES_PER_JOB:
+        message = (
+            f"This job uses {count} files. The maximum is {config.MAX_FILES_PER_JOB}."
+        )
+        return {field: message for field in fields}
+    total = sum(sizes.values())
+    limit = config.MAX_JOB_INPUT_MIB * 1024 * 1024
+    if total > limit:
+        message = (
+            f"This job's files are {_whole_mib(total)} MiB. "
+            f"The maximum is {config.MAX_JOB_INPUT_MIB} MiB."
+        )
+        return {field: message for field in fields}
+    return {}

@@ -200,6 +200,38 @@ def create_child_job(
     return {"created": True, "job_id": job_id, "token": token}
 
 
+def count_queued(now=None) -> int:
+    """Queued jobs that claim_next_job would still start.
+
+    Expired queued rows are not counted. This read and the later insert
+    are not one transaction, so concurrent submits can go a few past the cap.
+    """
+    conn = db_module.get_connection()
+    try:
+        rows = conn.execute(
+            "SELECT * FROM jobs WHERE status = 'queued'"
+        ).fetchall()
+    finally:
+        conn.close()
+    return sum(
+        effective_status(_row_to_dict(row), now=now) != STATUS_EXPIRED
+        for row in rows
+    )
+
+
+def live_child(parent_job_id: str, function: str) -> dict | None:
+    """A queued, running, or finished child of this function, or None.
+
+    Read-only. create_child_job repeats the check inside its insert transaction.
+    """
+    for child in children_of(parent_job_id):
+        if child.get("function") != function:
+            continue
+        if effective_status(child) in (STATUS_QUEUED, STATUS_RUNNING, STATUS_FINISHED):
+            return child
+    return None
+
+
 def children_of(parent_job_id: str) -> list[dict]:
     """Rows whose parent is this job. An empty id does not query."""
     if not parent_job_id:

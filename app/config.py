@@ -82,10 +82,8 @@ def env_flag(name: str, default: bool) -> bool:
     raise RuntimeError(f"{name} must be 1, true, yes, 0, false, or no.")
 
 
-MAX_CONTENT_LENGTH = 5 * 1024 * 1024 * 1024  # 5 GB, single request, no chunked upload
-
 # Placeholder until the client gives values. Shown by GET /api/limits.
-# File limits are enforced from PR 8.
+# Enforced on upload. The request cap is one MiB above this, for multipart overhead.
 MAX_FILE_MIB = env_int("TRAJMAP_MAX_FILE_MIB", 2048, minimum=1)
 MAX_JOB_INPUT_MIB = env_int("TRAJMAP_MAX_JOB_INPUT_MIB", 4096, minimum=1)
 MAX_FILES_PER_JOB = env_int("TRAJMAP_MAX_FILES_PER_JOB", 20, minimum=1)
@@ -100,6 +98,12 @@ MAX_AVERAGE_MATRICES = env_int("TRAJMAP_MAX_AVERAGE_MATRICES", 8, minimum=2)
 # Automatic ticks are chosen inside the default. The shift graph is not capped.
 MAX_TICKS = env_int("TRAJMAP_MAX_TICKS", 100, minimum=1)
 ALLOWED_UPLOAD_EXTENSIONS = {"pdb", "gro", "xtc", "nc", "csv"}
+# Order is the order named in the 400 message. No role uses the set above.
+UPLOAD_ROLE_EXTENSIONS = {
+    "topology": ("pdb", "gro"),
+    "trajectory": ("xtc", "nc", "pdb"),
+    "matrix": ("csv",)
+}
 
 SESSION_RETENTION_DAYS = env_int("TRAJMAP_RETENTION_DAYS", 7, minimum=1)  # days a submitted job's files are kept
 JOB_TIMEOUT_SECONDS = env_int("TRAJMAP_JOB_TIMEOUT", 30 * 60, minimum=1)  # map, shift, average, difference, and validate
@@ -129,9 +133,35 @@ ALLOWED_GRAPH_COLORS = {"black", "blue", "red", "green", "orange", "purple", "gr
 
 MATRIX_MAX_DIM = 10_000  # reject an oversized CSV
 
+# Placeholder until the client gives a value. Not shown by GET /api/limits.
+# How many uploads one session may have in flight. The key is the session id.
+MAX_CONCURRENT_UPLOADS = env_int("TRAJMAP_MAX_CONCURRENT_UPLOADS", 2, minimum=1)
+# Placeholder until the client gives a value. Not shown by GET /api/limits.
+# Caps every session together, so a new session cannot dodge the per-session cap.
+MAX_CONCURRENT_UPLOADS_GLOBAL = env_int(
+    "TRAJMAP_MAX_CONCURRENT_UPLOADS_GLOBAL", 4, minimum=1
+)
+# Placeholder until the client gives a value. Not shown by GET /api/limits.
+UPLOAD_RATE_MAX = env_int("TRAJMAP_UPLOAD_RATE_MAX", 30, minimum=1)
+UPLOAD_RATE_WINDOW_SECONDS = env_int(
+    "TRAJMAP_UPLOAD_RATE_WINDOW_SECONDS", 60, minimum=1
+)
+# Placeholder until the client gives a value. Not shown by GET /api/limits.
+MAX_QUEUED_JOBS = env_int("TRAJMAP_MAX_QUEUED_JOBS", 20, minimum=1)
+SUBMIT_RATE_MAX = env_int("TRAJMAP_SUBMIT_RATE_MAX", 10, minimum=1)
+SUBMIT_RATE_WINDOW_SECONDS = env_int(
+    "TRAJMAP_SUBMIT_RATE_WINDOW_SECONDS", 60, minimum=1
+)
+# Placeholder until the client gives a value. Not shown by GET /api/limits.
+MAX_TOTAL_DATA_GIB = env_int("TRAJMAP_MAX_TOTAL_DATA_GIB", 50, minimum=1)
+MIN_FREE_DISK_GIB = env_int("TRAJMAP_MIN_FREE_DISK_GIB", 2, minimum=1)
+# Placeholder until the client gives a value. Not shown by GET /api/limits.
+# A larger matrix CSV is stored without counting residues and frames.
+CSV_INSPECT_MAX_MIB = env_int("TRAJMAP_CSV_INSPECT_MAX_MIB", 200, minimum=1)
+
 
 def check_settings() -> None:
-    """Reject a file limit larger than the per-job input limit.
+    """Reject a combination of limits that cannot be applied.
 
     The attributes are read now, so a test can monkeypatch them.
     """
@@ -140,6 +170,21 @@ def check_settings() -> None:
             "TRAJMAP_MAX_FILE_MIB must not be greater than "
             "TRAJMAP_MAX_JOB_INPUT_MIB."
         )
+    if MAX_CONCURRENT_UPLOADS > MAX_CONCURRENT_UPLOADS_GLOBAL:
+        raise RuntimeError(
+            "TRAJMAP_MAX_CONCURRENT_UPLOADS must not be greater than "
+            "TRAJMAP_MAX_CONCURRENT_UPLOADS_GLOBAL."
+        )
+    if CSV_INSPECT_MAX_MIB > MAX_FILE_MIB:
+        raise RuntimeError(
+            "TRAJMAP_CSV_INSPECT_MAX_MIB must not be greater than "
+            "TRAJMAP_MAX_FILE_MIB."
+        )
+
+
+def content_length_bytes() -> int:
+    """Request cap, read when the app is built so a patched file limit applies."""
+    return (MAX_FILE_MIB + 1) * 1024 * 1024
 
 
 def ensure_directories() -> None:

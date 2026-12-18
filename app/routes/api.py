@@ -9,10 +9,17 @@ no cookie and sends the privacy headers.
 POST /api/jobs accepts from_token for matrix2map and shift. The child reads
 the parent's matrix and expires with the parent. A miss on that parent is
 the same 404 as an unknown job. A second live child of the same function
-is 409. A client-supplied csv_from_job is 400. A parameter that fails a
-known rule is 422: the body has the first message as error and every
-message under fields. A path that leaves the session, or a file that is
-missing, a directory, or a symlink, is the same 422. No job row is stored.
+is 409 after those checks and before storage, the queue, and the rate,
+so a duplicate records no rate event. A lost race can record one and
+still answer 409. A client-supplied csv_from_job is 400. A parameter that
+fails a known rule is 422: the body has the first message as error and
+every message under fields. A path that leaves the session, or a file that
+is missing, a directory, or a symlink, is the same 422. A path ending in
+.meta.json is 422 and is not a job input. Too many distinct files, or too
+large a total, is 422 on the file fields. The same resolved path counts
+once. Low storage and a full queue are 503. Submitting too quickly is 429.
+The queue count and the insert are not one transaction. No job row is stored
+for a refusal.
 
 GET /api/results/<token>/<name> sends one file of a finished job. Every
 miss is the same JSON 404, including an expired job and the old files URL.
@@ -26,11 +33,19 @@ from __future__ import annotations
 import uuid
 from pathlib import Path
 
-from flask import Blueprint, jsonify, request, send_from_directory
+from flask import Blueprint, current_app, jsonify, request, send_from_directory
 
-from .. import config, jobs, sessions
+from .. import config, csv_info, jobs, sessions
+from .. import admission
+from ..core.errors import TrajMapError
 from ..limits import current_limits
-from ..validation import check_input_files, validate_params
+from ..validation import (
+    check_input_files,
+    check_job_budget,
+    dims_for,
+    dims_from_parent,
+    validate_params,
+)
 from ..result_view import build_result, output_file
 from ..core.dispatcher import FUNCTION_NAMES
 from ..core.sample_data import get_sample_csv_path
@@ -49,12 +64,35 @@ _DOWNLOAD_TYPES = {
 
 @api_bp.route("/limits", methods=["GET"])
 def limits():
-    """Numbers for the limits panel. File limits are not enforced yet.
+    """Numbers for the limits panel.
 
-    The average cap is enforced when a job is submitted and in the worker.
-    TRAJMAP_MAX_TICKS is not in this response.
+    File size is enforced on upload. The average cap is enforced when a job
+    is submitted and in the worker. TRAJMAP_MAX_TICKS is not in this response.
     """
     return jsonify(current_limits())
+
+
+def file_too_large_message(nbytes: int) -> str:
+    """Whole MiB, rounded up, for the 413 body."""
+    mib = max(1, (int(nbytes) + 1024 * 1024 - 1) // (1024 * 1024))
+    return f"File is {mib} MiB. The maximum file size is {config.MAX_FILE_MIB} MiB."
+
+
+def _read_upload():
+    """Read the uploaded file. Call this only after the admission checks.
+
+    Accessing request.files makes Werkzeug read the body. A disconnect while
+    that happens leaves no file under uploads/. The spooled temp file in
+    TMPDIR is removed when the request closes.
+    """
+    from werkzeug.exceptions import ClientDisconnected, RequestEntityTooLarge
+
+    try:
+        return request.files.get("file"), None
+    except RequestEntityTooLarge:
+        raise
+    except ClientDisconnected:
+        return None, (jsonify({"error": "The upload was interrupted."}), 400)
 
 
 @api_bp.route("/upload", methods=["POST"])
@@ -64,24 +102,134 @@ def upload():
     save() copies that file in 16 KB pieces, so the body is not held in RAM.
     The temp file lives in TMPDIR (otherwise /tmp) until the copy finishes,
     so the disk needs room for the temp copy and the saved file together.
+    The request cap is one MiB above the file cap, for multipart overhead.
+    A saved file over the file cap is still removed.
     """
     session_id = get_or_create_session_id()
-    file = request.files.get("file")
+    limit = config.MAX_FILE_MIB * 1024 * 1024
+    declared = request.content_length
+    if declared is not None and declared > config.content_length_bytes():
+        return jsonify({"error": file_too_large_message(declared)}), 413
+    # The body is copied to TMPDIR and then into the session, so the disk
+    # needs about twice the declared size. Only one copy stays in the data
+    # folder. A missing length uses the plain check.
+    extra = 0 if declared is None else 2 * declared
+    kept = 0 if declared is None else declared
+    if admission.storage_is_low(extra, kept_bytes=kept):
+        return jsonify({
+            "error": "The server is temporarily out of storage. Please try again later.",
+        }), 503
+    limiter = current_app.extensions["trajmap_upload_limiter"]
+    blocked, retry_after = limiter.check(
+        request.remote_addr or "unknown",
+        config.UPLOAD_RATE_MAX,
+        config.UPLOAD_RATE_WINDOW_SECONDS,
+    )
+    if blocked:
+        response = jsonify({
+            "error": f"Too many uploads in a short time. Please wait {retry_after} s.",
+        })
+        response.status_code = 429
+        response.headers["Retry-After"] = str(retry_after)
+        return response
+    if not admission.slots.try_acquire(session_id):
+        return jsonify({
+            "error": "Too many uploads at once. Please wait for one to finish.",
+        }), 429
+    limiter.record(
+        request.remote_addr or "unknown",
+        config.UPLOAD_RATE_WINDOW_SECONDS,
+    )
+    try:
+        return _save_upload(session_id, limit)
+    finally:
+        admission.slots.release(session_id)
+
+
+def _role_extension_error(filename: str, role: str) -> str | None:
+    """Reject an extension the role does not accept.
+
+    An empty role keeps the global set. The role is read only after the
+    body has been parsed, because it travels in the multipart form.
+    """
+    suffix = Path(filename).suffix.lower()
+    ext = suffix.lstrip(".")
+    if not role:
+        if ext in config.ALLOWED_UPLOAD_EXTENSIONS:
+            return None
+        return (
+            f"Extension '.{ext}' is not allowed. Allowed: "
+            f"{sorted(config.ALLOWED_UPLOAD_EXTENSIONS)}"
+        )
+    allowed = config.UPLOAD_ROLE_EXTENSIONS.get(role)
+    if allowed is None:
+        return "Unknown upload role."
+    if ext in allowed:
+        return None
+    accepted = ", ".join(f".{item}" for item in allowed)
+    shown = f'"{suffix}"' if suffix else '""'
+    return f"{shown} is not supported for {role}. Accepted: {accepted}."
+
+
+def _save_upload(session_id: str, limit: int):
+    """Read and store the file. The caller holds the concurrency slot."""
+    file, early = _read_upload()
+    if early is not None:
+        return early
     if file is None or file.filename == "":
         return jsonify({"error": "No file was attached."}), 400
 
-    ext = Path(file.filename).suffix.lstrip(".").lower()
-    if ext not in config.ALLOWED_UPLOAD_EXTENSIONS:
-        return jsonify({
-            "error": f"Extension '.{ext}' is not allowed. Allowed: "
-                     f"{sorted(config.ALLOWED_UPLOAD_EXTENSIONS)}"
-        }), 400
+    role = (request.form.get("role") or "").strip().lower()
+    rejected = _role_extension_error(file.filename, role)
+    if rejected is not None:
+        return jsonify({"error": rejected}), 400
 
     safe_name = f"{uuid.uuid4().hex}_{Path(file.filename).name}"
     dest = sessions.session_dir(session_id) / "uploads" / safe_name
-    file.save(dest)
+    try:
+        file.save(dest)
+    except Exception:
+        dest.unlink(missing_ok=True)
+        raise
+    size_bytes = dest.stat().st_size
+    if size_bytes > limit:
+        dest.unlink(missing_ok=True)
+        return jsonify({"error": file_too_large_message(size_bytes)}), 413
 
-    return jsonify({"path": f"uploads/{safe_name}"})
+    original = Path(file.filename).name
+    meta = {"name": original, "size_bytes": size_bytes}
+    ext = Path(file.filename).suffix.lstrip(".").lower()
+    if ext == "csv":
+        cap = config.CSV_INSPECT_MAX_MIB * 1024 * 1024
+        if size_bytes > cap:
+            # Too large to count here. The worker still checks the file later.
+            meta["detected"] = None
+        else:
+            try:
+                meta["detected"] = csv_info.detect(dest)
+            except TrajMapError as exc:
+                dest.unlink(missing_ok=True)
+                return jsonify({"error": str(exc)}), 400
+            except Exception:
+                dest.unlink(missing_ok=True)
+                raise
+    try:
+        csv_info.write_sidecar(dest, meta)
+    except Exception:
+        # The stored name and size live only in the sidecar, so drop the upload too.
+        dest.unlink(missing_ok=True)
+        dest.with_name(dest.name + ".meta.json").unlink(missing_ok=True)
+        current_app.logger.exception("Could not write the upload sidecar.")
+        return jsonify({"error": "The upload could not be saved."}), 500
+
+    body = {
+        "path": f"uploads/{safe_name}",
+        "name": original,
+        "size_bytes": size_bytes,
+    }
+    if "detected" in meta:
+        body["detected"] = meta["detected"]
+    return jsonify(body)
 
 
 def _has_output(job: dict, name: str) -> bool:
@@ -116,12 +264,18 @@ def create_job():
     if "from_token" not in payload:
         if "csv_from_job" in params:
             return jsonify({"error": "csv_from_job is not allowed."}), 400
-        errors = validate_params(function, params)
+        errors = validate_params(function, params, dims=_upload_dims(function, params, session_id))
         if errors:
             return _invalid_params(errors)
         errors = check_input_files(function, params, session_id)
         if errors:
             return _invalid_params(errors)
+        errors = check_job_budget(function, params, session_id)
+        if errors:
+            return _invalid_params(errors)
+        refused = _admit_submit()
+        if refused is not None:
+            return refused
         job_id = jobs.create_job(session_id, function, params)
         token = jobs.get_job(job_id)["token"]
         return jsonify({"job_id": job_id, "status": "queued", "token": token})
@@ -133,7 +287,12 @@ def create_job():
     parent = jobs.get_job_by_token(payload.get("from_token"))
     if not _usable_parent(parent):
         return _job_not_found()
-    errors = validate_params(function, params, matrix_from_parent=True)
+    errors = validate_params(
+        function,
+        params,
+        dims=dims_from_parent(parent),
+        matrix_from_parent=True,
+    )
     if errors:
         return _invalid_params(errors)
     errors = check_input_files(
@@ -141,6 +300,23 @@ def create_job():
     )
     if errors:
         return _invalid_params(errors)
+    errors = check_job_budget(
+        function, params, session_id, matrix_from_parent=True,
+    )
+    if errors:
+        return _invalid_params(errors)
+    # A duplicate is 409 with no queue check and no rate event. The insert
+    # repeats this lookup, so a lost race can already have recorded a rate
+    # event and still answer 409.
+    existing = jobs.live_child(parent["id"], function)
+    if existing is not None:
+        return jsonify({
+            "error": "A continuation for this result already exists.",
+            "token": existing["token"],
+        }), 409
+    refused = _admit_submit()
+    if refused is not None:
+        return refused
     child_params = dict(params)
     child_params["csv_from_job"] = parent["id"]
     result = jobs.create_child_job(
@@ -160,6 +336,47 @@ def create_job():
         "status": "queued",
         "token": result["token"],
     })
+
+
+def _upload_dims(function: str, params: dict, session_id: str):
+    """Detected size for a map or a shift. Other jobs do not use it."""
+    if function not in {"matrix2map", "shift"} or not isinstance(params, dict):
+        return None
+    return dims_for(session_id, params.get("csv_path"))
+
+
+def _admit_submit(extra_bytes: int = 0):
+    """503 storage, then 503 queue, then 429 rate. None when the insert may run.
+
+    extra_bytes is a file this request will add, counted on the disk and
+    against the data cap. The queue count and the insert are not one
+    transaction. A refusal does not record a rate event. The rate key is
+    the client address.
+    """
+    if admission.storage_is_low(extra_bytes):
+        return jsonify({
+            "error": "The server is temporarily out of storage. Please try again later.",
+        }), 503
+    if jobs.count_queued() >= config.MAX_QUEUED_JOBS:
+        return jsonify({
+            "error": "The job queue is full. Please try again later.",
+        }), 503
+    limiter = current_app.extensions["trajmap_submit_limiter"]
+    key = request.remote_addr or "unknown"
+    blocked, retry_after = limiter.check(
+        key,
+        config.SUBMIT_RATE_MAX,
+        config.SUBMIT_RATE_WINDOW_SECONDS,
+    )
+    if blocked:
+        response = jsonify({
+            "error": f"You are submitting too quickly. Please wait {retry_after} seconds.",
+        })
+        response.status_code = 429
+        response.headers["Retry-After"] = str(retry_after)
+        return response
+    limiter.record(key, config.SUBMIT_RATE_WINDOW_SECONDS)
+    return None
 
 
 def _invalid_params(errors: dict[str, str]):
@@ -194,6 +411,10 @@ def job_status(job_id: str):
 def load_sample():
     session_id = get_or_create_session_id()
     sample_path = get_sample_csv_path()
+    sample_size = Path(sample_path).stat().st_size
+    refused = _admit_submit(sample_size)
+    if refused is not None:
+        return refused
     dest_name = f"{uuid.uuid4().hex}_sample_matrix.csv"
     dest = sessions.session_dir(session_id) / "uploads" / dest_name
     dest.write_bytes(Path(sample_path).read_bytes())

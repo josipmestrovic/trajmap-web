@@ -1,16 +1,18 @@
-// /analyze page: upload a CSV, or open /analyze?from=<token> to use a
-// finished preprocessing result. The map and the shift graph open their
-// result at once. Preprocessing stays on this page and links to its result.
-// Average and difference take uploaded CSVs and then open their result.
+// /analyze page: choosing a file uploads it. Run waits for that upload.
+// Open /analyze?from=<token> to use a finished preprocessing result.
+// The map and the shift graph open their result at once. Preprocessing
+// stays on this page and links to its result. Average and difference take
+// uploaded CSVs and then open their result.
 // /analyze?from=<token> shows only the map and the shift graph, hides their
 // file pickers, and sends that token instead of a matrix path. When that
 // result stores a residue count and a frame count, the shift form uses them. The browser
 // polls /api/jobs/<token> while it waits and opens /result/<token>. Average
 // is its own section. Its cap comes from GET /api/limits and falls back to
 // eight. Difference is a later section and always uses exactly two, A minus B.
-// While a job runs,
-// the status line shows the elapsed time. Any status other than finished
-// shows error_message, or a fallback that names the status.
+// The page sends at most two uploads at once. A second Run click in a section
+// does nothing until the first one finishes. The Run button stays enabled.
+// While a job runs, the status line shows the elapsed time. Any status other
+// than finished shows error_message, or a fallback that names the status.
 
 function elapsedClock(startedAt) {
     const started = new Date(startedAt);
@@ -28,12 +30,8 @@ function failureMessage(result) {
 async function pollJob(token, statusEl) {
     while (true) {
         const res = await fetch(`/api/jobs/${encodeURIComponent(token)}`);
-        let data;
-        try {
-            data = await res.json();
-        } catch (e) {
-            throw new Error("Could not read the job.");
-        }
+        const data = await readJson(res);
+        if (!data.status && !data.error) throw new Error("Could not read the job.");
         if (!res.ok) throw new Error(data.error || "Could not read the job.");
         if (data.status !== "queued" && data.status !== "running") return data;
         if (statusEl) {
@@ -44,8 +42,188 @@ async function pollJob(token, statusEl) {
     }
 }
 
-function chosenMatrixPath(fileInput) {
-    return uploadFile(fileInput);
+// Two at once, matching the server default. Not read from GET /api/limits.
+const MAX_CONCURRENT_UPLOADS = 2;
+const uploads = new WeakMap();
+const uploadQueue = [];
+let activeUploads = 0;
+
+function roleFor(input) {
+    const field = input.getAttribute("data-field");
+    if (field === "topology_path") return "topology";
+    if (field === "trajectory_path") return "trajectory";
+    if (field === "csv_path" || field === "csv_paths" || field === "csv_path_a" || field === "csv_path_b") {
+        return "matrix";
+    }
+    return "";
+}
+
+function uploadNote(input) {
+    const anchor = input.closest("label") || input;
+    const next = anchor.nextElementSibling;
+    if (next && next.classList.contains("upload-note")) return next;
+    const note = document.createElement("p");
+    note.className = "upload-note";
+    anchor.insertAdjacentElement("afterend", note);
+    return note;
+}
+
+function setUploadNote(input, text, isError) {
+    const note = uploadNote(input);
+    note.textContent = text;
+    note.classList.toggle("error", Boolean(isError));
+}
+
+function showInputError(input, message) {
+    setUploadNote(input, message, true);
+    const field = input.getAttribute("data-field");
+    const section = sectionOf(input);
+    if (!section || !field) return;
+    section.querySelectorAll(`[data-error-for="${field}"]`).forEach((slot) => {
+        slot.textContent = message;
+        slot.hidden = false;
+    });
+}
+
+function dropQueued(state) {
+    const index = uploadQueue.indexOf(state);
+    if (index >= 0) uploadQueue.splice(index, 1);
+}
+
+function cancelUpload(input) {
+    const state = uploads.get(input);
+    if (!state) return;
+    state.dropped = true;
+    dropQueued(state);
+    if (state.controller) state.controller.abort();
+    if (state.resolve) state.resolve();
+    uploads.delete(input);
+}
+
+function fileTooLargeMessage(file) {
+    const mib = Math.max(1, Math.ceil(file.size / (1024 * 1024)));
+    return "File is " + mib + " MiB. The maximum file size is " + maxFileMib + " MiB.";
+}
+
+function counted(n, one, many) {
+    return n + " " + (n === 1 ? one : many);
+}
+
+function detectedNote(data) {
+    const detected = data.detected;
+    if (detected && Number.isInteger(detected.n_residues) && Number.isInteger(detected.n_frames)) {
+        return "Detected: " + counted(detected.n_residues, "residue", "residues")
+            + ", " + counted(detected.n_frames, "frame", "frames") + ".";
+    }
+    if (data.detected === null) return "The size was not counted for this file.";
+    return data.name || "";
+}
+
+function hasChosenFile(input) {
+    // A failed upload clears the input so the same file can be chosen again.
+    // The stored error still means the user picked a file.
+    if (input.files && input.files.length > 0) return true;
+    const state = uploads.get(input);
+    return Boolean(state && (state.path || state.error));
+}
+
+function allowRetry(input) {
+    // Clearing the value lets the same file fire change again. The flag
+    // ignores the empty change some browsers emit for that assignment.
+    input.dataset.retryReset = "1";
+    input.value = "";
+}
+
+function rememberFailure(input, message) {
+    let resolve;
+    const promise = new Promise((done) => { resolve = done; });
+    resolve();
+    uploads.set(input, {
+        input: input,
+        path: null,
+        error: message,
+        promise: promise,
+        resolve: resolve,
+        dropped: false,
+    });
+    showInputError(input, message);
+    allowRetry(input);
+}
+
+function onFileChosen(input) {
+    if (input.dataset.retryReset === "1") {
+        delete input.dataset.retryReset;
+        if (!input.files || input.files.length === 0) return;
+    }
+    cancelUpload(input);
+    const file = input.files && input.files[0];
+    if (!file) {
+        setUploadNote(input, "", false);
+        return;
+    }
+    if (maxFileMib !== null && file.size > maxFileMib * 1024 * 1024) {
+        rememberFailure(input, fileTooLargeMessage(file));
+        return;
+    }
+    let resolve;
+    const promise = new Promise((done) => { resolve = done; });
+    const state = {
+        input: input,
+        file: file,
+        path: null,
+        controller: null,
+        promise: promise,
+        resolve: resolve,
+        dropped: false,
+    };
+    uploads.set(input, state);
+    setUploadNote(input, "Waiting to upload…", false);
+    uploadQueue.push(state);
+    pumpUploads();
+}
+
+function pumpUploads() {
+    while (activeUploads < MAX_CONCURRENT_UPLOADS && uploadQueue.length > 0) {
+        const state = uploadQueue.shift();
+        if (state.dropped) continue;
+        activeUploads += 1;
+        state.controller = new AbortController();
+        setUploadNote(state.input, "Uploading…", false);
+        sendUpload(state).finally(() => {
+            activeUploads -= 1;
+            pumpUploads();
+        });
+    }
+}
+
+async function sendUpload(state) {
+    try {
+        const data = await uploadFile(state.file, roleFor(state.input), state.controller.signal);
+        if (state.dropped) return;
+        state.path = data.path;
+        state.controller = null;
+        setUploadNote(state.input, detectedNote(data), false);
+    } catch (error) {
+        if (state.dropped || (error && error.name === "AbortError")) return;
+        state.path = null;
+        state.error = (error && error.message) || "Upload failed.";
+        showInputError(state.input, state.error);
+        allowRetry(state.input);
+    } finally {
+        if (state.resolve) state.resolve();
+    }
+}
+
+async function pathFor(input) {
+    while (true) {
+        const state = uploads.get(input);
+        if (!state) throw new Error("Choose a file before starting.");
+        await state.promise;
+        if (uploads.get(input) !== state) continue;
+        if (state.path) return state.path;
+        if (state.error) throw new Error(state.error);
+        throw new Error("Choose a file before starting.");
+    }
 }
 
 function resultFileLink(token, name, label) {
@@ -110,6 +288,9 @@ function onFieldEdited(event) {
 
 document.addEventListener("input", onFieldEdited);
 document.addEventListener("change", onFieldEdited);
+document.addEventListener("change", (event) => {
+    if (event.target && event.target.type === "file") onFileChosen(event.target);
+});
 
 async function applyFromMode() {
     const token = parentToken();
@@ -139,28 +320,32 @@ async function applyFromMode() {
     }
 }
 
-async function whileRunning(button, action) {
-    button.disabled = true;
+const sectionBusy = new WeakMap();
+
+// The button stays enabled. A second click in this section does nothing
+// until the first request, including its uploads, has settled.
+async function whileRunning(section, action) {
+    if (sectionBusy.get(section)) return;
+    sectionBusy.set(section, true);
     try {
         await action();
     } finally {
-        button.disabled = false;
+        sectionBusy.set(section, false);
     }
 }
 
 // --- 1) Preprocessing ---
 document.getElementById("preproc-run").addEventListener("click", () => {
-    const button = document.getElementById("preproc-run");
     const status = document.getElementById("preproc-status");
     const section = document.getElementById("preprocess-section");
-    whileRunning(button, async () => {
+    whileRunning(section, async () => {
         clearSectionErrors(section);
         try {
-            status.textContent = "Uploading files...";
-            const topologyPath = await uploadFile(document.getElementById("topology-file"));
+            status.textContent = "Waiting for the files...";
+            const topologyPath = await pathFor(document.getElementById("topology-file"));
             const trajectoryInput = document.getElementById("trajectory-file");
-            const trajectoryPath = trajectoryInput.files && trajectoryInput.files.length > 0
-                ? await uploadFile(trajectoryInput)
+            const trajectoryPath = hasChosenFile(trajectoryInput)
+                ? await pathFor(trajectoryInput)
                 : topologyPath;
             const stride = parseInt(document.getElementById("stride").value, 10);
             const molecule = document.getElementById("molecule-type").value;
@@ -260,10 +445,9 @@ document.getElementById("map-vmin").addEventListener("input", onMapLimitInput);
 document.getElementById("map-vmax").addEventListener("input", onMapLimitInput);
 
 document.getElementById("map-run").addEventListener("click", () => {
-    const button = document.getElementById("map-run");
     const status = document.getElementById("map-status");
     const section = document.getElementById("map-section");
-    whileRunning(button, async () => {
+    whileRunning(section, async () => {
         clearSectionErrors(section);
         try {
             const cmap = parseInt(document.getElementById("map-cmap").value, 10);
@@ -285,7 +469,7 @@ document.getElementById("map-run").addEventListener("click", () => {
                 ? await createJob("matrix2map", fields, { fromToken })
                 : await createJob("matrix2map", {
                     ...fields,
-                    csv_path: await chosenMatrixPath(document.getElementById("map-csv-file")),
+                    csv_path: await pathFor(document.getElementById("map-csv-file")),
                 });
             goToResults(job.token);
         } catch (e) {
@@ -297,10 +481,9 @@ document.getElementById("map-run").addEventListener("click", () => {
 
 // --- 3) Shift graph ---
 document.getElementById("shift-run").addEventListener("click", () => {
-    const button = document.getElementById("shift-run");
     const status = document.getElementById("shift-status");
     const section = document.getElementById("shift-section");
-    whileRunning(button, async () => {
+    whileRunning(section, async () => {
         clearSectionErrors(section);
         try {
             status.textContent = "Reading the matrix...";
@@ -325,7 +508,7 @@ document.getElementById("shift-run").addEventListener("click", () => {
                 ? await createJob("shift", params, { fromToken })
                 : await createJob("shift", {
                     ...params,
-                    csv_path: await chosenMatrixPath(document.getElementById("shift-csv-file")),
+                    csv_path: await pathFor(document.getElementById("shift-csv-file")),
                 });
             goToResults(job.token);
         } catch (e) {
@@ -351,12 +534,15 @@ async function loadAverageCap() {
     try {
         const response = await fetch("/api/limits");
         if (!response.ok) return;
-        const data = await response.json();
+        const data = await readJson(response);
+        if (Number.isInteger(data.max_file_mib) && data.max_file_mib > 0) {
+            maxFileMib = data.max_file_mib;
+        }
         const count = data.max_average_matrices;
         if (!Number.isInteger(count) || count < 2) return;
         applyAverageCap(count);
     } catch (e) {
-        // The page keeps the fallback of eight.
+        // The page keeps the fallback of eight. Size is checked on the server.
     }
 }
 
@@ -404,6 +590,7 @@ document.getElementById("average-add").addEventListener("click", () => {
     remove.className = "remove-row";
     remove.textContent = "Remove";
     remove.addEventListener("click", () => {
+        cancelUpload(file);
         row.remove();
         renumberAverageRows();
         updateAverageControls();
@@ -414,16 +601,15 @@ document.getElementById("average-add").addEventListener("click", () => {
 });
 
 document.getElementById("average-run").addEventListener("click", () => {
-    const button = document.getElementById("average-run");
     const status = document.getElementById("average-status");
     const section = document.getElementById("average-section");
-    whileRunning(button, async () => {
+    whileRunning(section, async () => {
         clearSectionErrors(section);
         try {
             status.textContent = "Reading matrices...";
             const paths = [];
             for (const file of averageEntries()) {
-                paths.push(await chosenMatrixPath(file));
+                paths.push(await pathFor(file));
             }
             const params = { csv_paths: paths };
             if (document.getElementById("average-comparable").checked) {
@@ -445,16 +631,15 @@ document.getElementById("average-run").addEventListener("click", () => {
 
 // --- 5) Difference ---
 document.getElementById("subtract-run").addEventListener("click", () => {
-    const button = document.getElementById("subtract-run");
     const status = document.getElementById("difference-status");
     const section = document.getElementById("difference-section");
-    whileRunning(button, async () => {
+    whileRunning(section, async () => {
         clearSectionErrors(section);
         try {
             status.textContent = "Reading matrices...";
             const params = {
-                csv_path_a: await chosenMatrixPath(document.getElementById("diff-a-file")),
-                csv_path_b: await chosenMatrixPath(document.getElementById("diff-b-file")),
+                csv_path_a: await pathFor(document.getElementById("diff-a-file")),
+                csv_path_b: await pathFor(document.getElementById("diff-b-file")),
             };
             if (document.getElementById("difference-comparable").checked) {
                 params.comparable_confirmed = true;

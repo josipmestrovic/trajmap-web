@@ -1,15 +1,39 @@
 // Helpers shared by every page.
 
-async function uploadFile(inputElement) {
-    if (!inputElement.files || inputElement.files.length === 0) {
-        throw new Error("Choose a file before starting.");
+// Null until GET /api/limits succeeds. The page then skips its own size
+// check, and a failed connection does not guess a limit.
+var maxFileMib = null;
+
+async function readJson(res) {
+    try {
+        return await res.json();
+    } catch (e) {
+        return {};
     }
+}
+
+function uploadFailureMessage() {
+    if (maxFileMib === null) return "The upload failed. Check your connection.";
+    return "The upload failed. Check your connection, or the file may be larger than "
+        + maxFileMib + " MiB.";
+}
+
+// file is a File. role is topology, trajectory, matrix, or empty.
+// signal aborts the request. A network failure is a short sentence, never a TypeError.
+async function uploadFile(file, role, signal) {
     const formData = new FormData();
-    formData.append("file", inputElement.files[0]);
-    const res = await fetch("/api/upload", { method: "POST", body: formData });
-    const data = await res.json();
+    formData.append("file", file);
+    if (role) formData.append("role", role);
+    let res;
+    try {
+        res = await fetch("/api/upload", { method: "POST", body: formData, signal: signal });
+    } catch (e) {
+        if (e && e.name === "AbortError") throw e;
+        throw new Error(uploadFailureMessage());
+    }
+    const data = await readJson(res);
     if (!res.ok) throw new Error(data.error || "Upload failed.");
-    return data.path;
+    return data;
 }
 
 // createJob returns {job_id, status, token}. The browser opens /result/<token>.
@@ -25,7 +49,7 @@ async function createJob(functionName, params, extra) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
     });
-    const data = await res.json();
+    const data = await readJson(res);
     if (res.status === 409 && data.token) {
         const error = new Error(data.error || "A continuation for this result already exists.");
         error.token = data.token;

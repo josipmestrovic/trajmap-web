@@ -34,7 +34,7 @@ def create_app(*, debug: bool = False) -> Flask:
     app = Flask(__name__)
     app.debug = debug
     app.config["SECRET_KEY"] = config.require_secret_key(dev=debug)
-    app.config["MAX_CONTENT_LENGTH"] = config.MAX_CONTENT_LENGTH
+    app.config["MAX_CONTENT_LENGTH"] = config.content_length_bytes()
     app.config["SESSION_COOKIE_HTTPONLY"] = True
     app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
     # True once the site is HTTPS. The plain-HTTP test server sets this to false.
@@ -52,6 +52,8 @@ def create_app(*, debug: bool = False) -> Flask:
     app.register_blueprint(api_bp, url_prefix="/api")
     app.session_interface = TokenBypassSessionInterface()
     app.extensions["trajmap_lookup_limiter"] = SlidingWindow()
+    app.extensions["trajmap_upload_limiter"] = SlidingWindow()
+    app.extensions["trajmap_submit_limiter"] = SlidingWindow()
 
     @app.before_request
     def _ensure_session():
@@ -115,5 +117,17 @@ def create_app(*, debug: bool = False) -> Flask:
                 config.LOOKUP_WINDOW_SECONDS,
             )
         return response
+
+    @app.errorhandler(413)
+    def request_too_large(_error):
+        """JSON instead of an HTML error when the body exceeds the request cap.
+
+        Werkzeug checks Content-Length before the view and removes its spooled
+        temp file when the request closes. Nothing is written under uploads/.
+        """
+        from .routes.api import file_too_large_message
+
+        declared = request.content_length or config.MAX_FILE_MIB * 1024 * 1024
+        return jsonify({"error": file_too_large_message(declared)}), 413
 
     return app

@@ -117,6 +117,16 @@ def test_placeholder_limits_keep_their_defaults(monkeypatch):
         "TRAJMAP_MAX_FILES_PER_JOB",
         "TRAJMAP_MAX_AVERAGE_MATRICES",
         "TRAJMAP_MAX_TICKS",
+        "TRAJMAP_MAX_CONCURRENT_UPLOADS",
+        "TRAJMAP_MAX_CONCURRENT_UPLOADS_GLOBAL",
+        "TRAJMAP_UPLOAD_RATE_MAX",
+        "TRAJMAP_UPLOAD_RATE_WINDOW_SECONDS",
+        "TRAJMAP_MAX_QUEUED_JOBS",
+        "TRAJMAP_SUBMIT_RATE_MAX",
+        "TRAJMAP_SUBMIT_RATE_WINDOW_SECONDS",
+        "TRAJMAP_MAX_TOTAL_DATA_GIB",
+        "TRAJMAP_MIN_FREE_DISK_GIB",
+        "TRAJMAP_CSV_INSPECT_MAX_MIB",
     ):
         monkeypatch.delenv(name, raising=False)
     importlib.reload(config)
@@ -125,7 +135,17 @@ def test_placeholder_limits_keep_their_defaults(monkeypatch):
     assert config.MAX_FILES_PER_JOB == 20
     assert config.MAX_AVERAGE_MATRICES == 8
     assert config.MAX_TICKS == 100
-    assert config.MAX_CONTENT_LENGTH == 5 * 1024 * 1024 * 1024
+    assert config.MAX_CONCURRENT_UPLOADS == 2
+    assert config.MAX_CONCURRENT_UPLOADS_GLOBAL == 4
+    assert config.UPLOAD_RATE_MAX == 30
+    assert config.UPLOAD_RATE_WINDOW_SECONDS == 60
+    assert config.MAX_QUEUED_JOBS == 20
+    assert config.SUBMIT_RATE_MAX == 10
+    assert config.SUBMIT_RATE_WINDOW_SECONDS == 60
+    assert config.MAX_TOTAL_DATA_GIB == 50
+    assert config.MIN_FREE_DISK_GIB == 2
+    assert config.CSV_INSPECT_MAX_MIB == 200
+    assert config.content_length_bytes() == (2048 + 1) * 1024 * 1024
 
 
 def test_lookup_limit_defaults_are_twenty_and_six_hundred(monkeypatch):
@@ -216,6 +236,25 @@ def test_the_worker_refuses_a_contradiction_before_the_database(monkeypatch):
     with pytest.raises(RuntimeError, match="TRAJMAP_MAX_FILE_MIB") as caught:
         worker.run_forever()
     assert "TRAJMAP_MAX_JOB_INPUT_MIB" in str(caught.value)
+
+
+def test_gunicorn_threads_follow_the_global_upload_cap(monkeypatch):
+    import importlib
+    import runpy
+    from pathlib import Path
+
+    from app import config
+
+    monkeypatch.setenv("TRAJMAP_MAX_CONCURRENT_UPLOADS_GLOBAL", "6")
+    try:
+        importlib.reload(config)
+        loaded = runpy.run_path(str(Path(__file__).resolve().parents[1] / "gunicorn.conf.py"))
+        assert loaded["workers"] == 1
+        assert loaded["threads"] == config.MAX_CONCURRENT_UPLOADS_GLOBAL + 8
+        assert loaded["threads"] == 14
+    finally:
+        monkeypatch.delenv("TRAJMAP_MAX_CONCURRENT_UPLOADS_GLOBAL", raising=False)
+        importlib.reload(config)
 
 
 def test_the_suite_does_not_use_the_repo_database():
