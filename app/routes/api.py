@@ -129,6 +129,31 @@ def upload():
         admission.slots.release(session_id)
 
 
+def _role_extension_error(filename: str, role: str) -> str | None:
+    """Reject an extension the role does not accept.
+
+    An empty role keeps the global set. The role is read only after the
+    body has been parsed, because it travels in the multipart form.
+    """
+    suffix = Path(filename).suffix.lower()
+    ext = suffix.lstrip(".")
+    if not role:
+        if ext in config.ALLOWED_UPLOAD_EXTENSIONS:
+            return None
+        return (
+            f"Extension '.{ext}' is not allowed. Allowed: "
+            f"{sorted(config.ALLOWED_UPLOAD_EXTENSIONS)}"
+        )
+    allowed = config.UPLOAD_ROLE_EXTENSIONS.get(role)
+    if allowed is None:
+        return "Unknown upload role."
+    if ext in allowed:
+        return None
+    accepted = ", ".join(f".{item}" for item in allowed)
+    shown = f'"{suffix}"' if suffix else '""'
+    return f"{shown} is not supported for {role}. Accepted: {accepted}."
+
+
 def _save_upload(session_id: str, limit: int):
     """Read and store the file. The caller holds the concurrency slot."""
     file, early = _read_upload()
@@ -137,12 +162,10 @@ def _save_upload(session_id: str, limit: int):
     if file is None or file.filename == "":
         return jsonify({"error": "No file was attached."}), 400
 
-    ext = Path(file.filename).suffix.lstrip(".").lower()
-    if ext not in config.ALLOWED_UPLOAD_EXTENSIONS:
-        return jsonify({
-            "error": f"Extension '.{ext}' is not allowed. Allowed: "
-                     f"{sorted(config.ALLOWED_UPLOAD_EXTENSIONS)}"
-        }), 400
+    role = (request.form.get("role") or "").strip().lower()
+    rejected = _role_extension_error(file.filename, role)
+    if rejected is not None:
+        return jsonify({"error": rejected}), 400
 
     safe_name = f"{uuid.uuid4().hex}_{Path(file.filename).name}"
     dest = sessions.session_dir(session_id) / "uploads" / safe_name

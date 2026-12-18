@@ -1,4 +1,7 @@
-"""Upload size checks. Admission before the body is read."""
+"""Upload size checks. Admission before the body is read.
+
+Role checks run after the body is parsed, because role is a form field.
+"""
 
 import io
 
@@ -141,3 +144,71 @@ def test_a_truncated_body_leaves_no_upload(monkeypatch):
     body, status = response
     assert status == 400
     assert body.get_json()["error"] == "The upload was interrupted."
+
+
+def _post_role(client, name, role=None, body=b"ATOM\n"):
+    fields = {"file": (io.BytesIO(body), name)}
+    if role is not None:
+        fields["role"] = role
+    return client.post("/api/upload", data=fields, content_type="multipart/form-data")
+
+
+def test_a_role_rejects_an_extension_it_does_not_accept(monkeypatch):
+    from app import sessions
+
+    _app, client = _client(monkeypatch, 20)
+    with client.session_transaction() as flask_session:
+        session_id = flask_session["sid"]
+    response = _post_role(client, "protein.psf", "topology")
+    assert response.status_code == 400
+    assert response.get_json()["error"] == (
+        '".psf" is not supported for topology. Accepted: .pdb, .gro.'
+    )
+    uploads = sessions.session_dir(session_id) / "uploads"
+    assert list(uploads.iterdir()) == []
+
+
+def test_each_role_accepts_its_extensions(monkeypatch):
+    _app, client = _client(monkeypatch, 20)
+    accepted = {
+        "topology": ("protein.pdb", "protein.gro"),
+        "trajectory": ("run.xtc", "run.nc", "run.pdb"),
+        "matrix": ("map.csv",),
+    }
+    for role, names in accepted.items():
+        for name in names:
+            response = _post_role(client, name, role, b"a,b\n1,2\n")
+            assert response.status_code == 200, (role, name, response.get_json())
+            assert response.get_json()["path"].startswith("uploads/")
+
+
+def test_a_role_rejects_another_roles_extension(monkeypatch):
+    _app, client = _client(monkeypatch, 20)
+    response = _post_role(client, "run.gro", "trajectory")
+    assert response.status_code == 400
+    assert response.get_json()["error"] == (
+        '".gro" is not supported for trajectory. Accepted: .xtc, .nc, .pdb.'
+    )
+    response = _post_role(client, "map.pdb", "matrix")
+    assert response.status_code == 400
+    assert response.get_json()["error"] == (
+        '".pdb" is not supported for matrix. Accepted: .csv.'
+    )
+
+
+def test_no_role_keeps_the_global_extension_set(monkeypatch):
+    _app, client = _client(monkeypatch, 20)
+    assert _post_role(client, "protein.gro").status_code == 200
+    rejected = _post_role(client, "notes.txt")
+    assert rejected.status_code == 400
+    assert rejected.get_json()["error"] == (
+        "Extension '.txt' is not allowed. Allowed: "
+        "['csv', 'gro', 'nc', 'pdb', 'xtc']"
+    )
+
+
+def test_an_unknown_role_is_rejected(monkeypatch):
+    _app, client = _client(monkeypatch, 20)
+    response = _post_role(client, "protein.pdb", "banana")
+    assert response.status_code == 400
+    assert response.get_json()["error"] == "Unknown upload role."

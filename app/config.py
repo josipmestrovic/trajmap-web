@@ -98,6 +98,12 @@ MAX_AVERAGE_MATRICES = env_int("TRAJMAP_MAX_AVERAGE_MATRICES", 8, minimum=2)
 # Automatic ticks are chosen inside the default. The shift graph is not capped.
 MAX_TICKS = env_int("TRAJMAP_MAX_TICKS", 100, minimum=1)
 ALLOWED_UPLOAD_EXTENSIONS = {"pdb", "gro", "xtc", "nc", "csv"}
+# Order is the order named in the 400 message. No role uses the set above.
+UPLOAD_ROLE_EXTENSIONS = {
+    "topology": ("pdb", "gro"),
+    "trajectory": ("xtc", "nc", "pdb"),
+    "matrix": ("csv",)
+}
 
 SESSION_RETENTION_DAYS = env_int("TRAJMAP_RETENTION_DAYS", 7, minimum=1)  # days a submitted job's files are kept
 JOB_TIMEOUT_SECONDS = env_int("TRAJMAP_JOB_TIMEOUT", 30 * 60, minimum=1)  # map, shift, average, difference, and validate
