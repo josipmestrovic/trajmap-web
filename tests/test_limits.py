@@ -43,6 +43,7 @@ def test_the_limits_endpoint_returns_json(monkeypatch):
     from app import config, create_app
 
     monkeypatch.setattr(config, "MAX_FILE_MIB", 100)
+    monkeypatch.setattr(config, "CSV_INSPECT_MAX_MIB", 100)
     client = create_app().test_client()
     response = client.get("/api/limits")
     assert response.status_code == 200

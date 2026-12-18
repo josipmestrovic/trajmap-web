@@ -129,9 +129,35 @@ ALLOWED_GRAPH_COLORS = {"black", "blue", "red", "green", "orange", "purple", "gr
 
 MATRIX_MAX_DIM = 10_000  # reject an oversized CSV
 
+# Placeholder until the client gives a value. Not shown by GET /api/limits.
+# How many uploads one session may have in flight. The key is the session id.
+MAX_CONCURRENT_UPLOADS = env_int("TRAJMAP_MAX_CONCURRENT_UPLOADS", 2, minimum=1)
+# Placeholder until the client gives a value. Not shown by GET /api/limits.
+# Caps every session together, so a new session cannot dodge the per-session cap.
+MAX_CONCURRENT_UPLOADS_GLOBAL = env_int(
+    "TRAJMAP_MAX_CONCURRENT_UPLOADS_GLOBAL", 4, minimum=1
+)
+# Placeholder until the client gives a value. Not shown by GET /api/limits.
+UPLOAD_RATE_MAX = env_int("TRAJMAP_UPLOAD_RATE_MAX", 30, minimum=1)
+UPLOAD_RATE_WINDOW_SECONDS = env_int(
+    "TRAJMAP_UPLOAD_RATE_WINDOW_SECONDS", 60, minimum=1
+)
+# Placeholder until the client gives a value. Not shown by GET /api/limits.
+MAX_QUEUED_JOBS = env_int("TRAJMAP_MAX_QUEUED_JOBS", 20, minimum=1)
+SUBMIT_RATE_MAX = env_int("TRAJMAP_SUBMIT_RATE_MAX", 10, minimum=1)
+SUBMIT_RATE_WINDOW_SECONDS = env_int(
+    "TRAJMAP_SUBMIT_RATE_WINDOW_SECONDS", 60, minimum=1
+)
+# Placeholder until the client gives a value. Not shown by GET /api/limits.
+MAX_TOTAL_DATA_GIB = env_int("TRAJMAP_MAX_TOTAL_DATA_GIB", 50, minimum=1)
+MIN_FREE_DISK_GIB = env_int("TRAJMAP_MIN_FREE_DISK_GIB", 2, minimum=1)
+# Placeholder until the client gives a value. Not shown by GET /api/limits.
+# A larger matrix CSV is stored without counting residues and frames.
+CSV_INSPECT_MAX_MIB = env_int("TRAJMAP_CSV_INSPECT_MAX_MIB", 200, minimum=1)
+
 
 def check_settings() -> None:
-    """Reject a file limit larger than the per-job input limit.
+    """Reject a combination of limits that cannot be applied.
 
     The attributes are read now, so a test can monkeypatch them.
     """
@@ -139,6 +165,16 @@ def check_settings() -> None:
         raise RuntimeError(
             "TRAJMAP_MAX_FILE_MIB must not be greater than "
             "TRAJMAP_MAX_JOB_INPUT_MIB."
+        )
+    if MAX_CONCURRENT_UPLOADS > MAX_CONCURRENT_UPLOADS_GLOBAL:
+        raise RuntimeError(
+            "TRAJMAP_MAX_CONCURRENT_UPLOADS must not be greater than "
+            "TRAJMAP_MAX_CONCURRENT_UPLOADS_GLOBAL."
+        )
+    if CSV_INSPECT_MAX_MIB > MAX_FILE_MIB:
+        raise RuntimeError(
+            "TRAJMAP_CSV_INSPECT_MAX_MIB must not be greater than "
+            "TRAJMAP_MAX_FILE_MIB."
         )
 
 
