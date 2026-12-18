@@ -41,3 +41,15 @@ def _lookup_limit_stays_out_of_ordinary_tests(monkeypatch):
     from app import config
 
     monkeypatch.setattr(config, "LOOKUP_FAILURE_MAX", 1_000_000)
+
+
+@pytest.fixture(autouse=True)
+def _disk_watcher_sees_plenty_of_free_space(monkeypatch):
+    """Keep the running-job disk check from seeing this machine's free space.
+
+    Admission tests patch admission.free_disk_bytes themselves. This fixture
+    patches only the function the job watcher calls.
+    """
+    from app import limits_watch
+
+    monkeypatch.setattr(limits_watch, "free_disk_bytes", lambda: 2**62)

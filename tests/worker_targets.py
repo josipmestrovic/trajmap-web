@@ -11,6 +11,21 @@ import time
 from pathlib import Path
 
 
+def lead_group(path: str) -> None:
+    """Become a group leader and fork a sleeper that ignores SIGTERM.
+
+    Spawn can import this. The sleeper stays until the group is SIGKILLed.
+    """
+    os.setsid()
+    child = os.fork()
+    if child == 0:
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        time.sleep(30)
+        os._exit(0)
+    Path(path).write_text(str(child), encoding="ascii")
+    time.sleep(30)
+
+
 def _ignore_interrupt() -> None:
     signal.signal(signal.SIGINT, signal.SIG_IGN)
 
@@ -21,6 +36,15 @@ def sleep_past_timeout(job: dict, result_path: str, data_dir: str) -> None:
     folder = Path(data_dir) / "sessions" / job["session_id"] / "results" / job["id"]
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "partial.txt").write_text("partial", encoding="utf-8")
+    time.sleep(30)
+
+
+def hold_memory(job: dict, result_path: str, data_dir: str) -> None:
+    """Keep a few megabytes, then sleep so a memory check can see them."""
+    _ignore_interrupt()
+    _write_partial(job, data_dir)
+    held = bytearray(8 * 1024 * 1024)
+    held[0] = 1
     time.sleep(30)
 
 
