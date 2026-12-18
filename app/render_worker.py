@@ -138,7 +138,12 @@ def execute_render(
         except KeyboardInterrupt:
             worker.request_stop()
             interrupted = True
-            outcome = "stopped"
+            kept = worker._valid_result(result_file)
+            if kept is not None and kept.get("status") == "finished" and not proc.is_alive():
+                outcome = "finished"
+            else:
+                worker._stop_child(proc)
+                outcome = "stopped"
         if outcome == "finished" and not result_file.is_file() and (
             worker.stop_requested() or proc.exitcode == -signal.SIGTERM
         ):
@@ -188,10 +193,11 @@ def execute_render(
         elif previous is not None:
             _remove_tree(_revision_folder(session_id, job_id, previous))
             _rmdir_if_empty(_revision_folder(session_id, job_id, previous).parent)
-        try:
-            result_file.unlink(missing_ok=True)
-        except OSError:
-            logger.exception("Could not delete %s.", result_file)
+        for path in (result_file, result_file.with_suffix(result_file.suffix + ".tmp")):
+            try:
+                path.unlink(missing_ok=True)
+            except OSError:
+                logger.exception("Could not delete %s.", path)
 
 
 def _sleep_until_stop(seconds: float) -> None:

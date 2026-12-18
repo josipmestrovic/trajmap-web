@@ -459,3 +459,55 @@ def test_an_error_outside_the_child_fails_the_render_and_backs_off(monkeypatch):
     assert run_once() is True
     assert _error_of(job["id"]) == "Unexpected server error. Please try again later."
     assert waits == [0.5]
+
+
+def test_ctrl_c_stops_the_render_child(monkeypatch):
+    import os
+    import signal
+
+    from app import worker
+    from app.render_worker import STOP_MESSAGE, run_once
+    from app.renders import request_render
+
+    _init()
+    worker.reset_stop()
+    session_id = "session-one"
+    relative = _write_csv(session_id, "map.csv")
+    job = _finish(session_id, "matrix2map", {"csv_path": relative}, ["map.png"])
+    request_render(job["id"], {"title": "Interrupt"})
+    stopped = []
+
+    def wait(proc, timeout_seconds, watchers=()):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(worker, "_wait_for_child", wait)
+    monkeypatch.setattr(worker, "_stop_child", lambda proc: stopped.append(proc.pid))
+    with pytest.raises(KeyboardInterrupt):
+        run_once(runner=_targets().sleep_render, timeout_seconds=30)
+    assert stopped
+    assert _error_of(job["id"]) == STOP_MESSAGE
+    for pid in stopped:
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except OSError:
+            pass
+    worker.reset_stop()
+
+
+def test_cleanup_keeps_a_job_while_its_render_is_running():
+    from app import jobs
+    from app.renders import claim_next_render, mark_render_failed, request_render
+    from app.retention import _drop_row, delete_session_jobs
+
+    _init()
+    session_id = "session-one"
+    relative = _write_csv(session_id, "map.csv")
+    job = _finish(session_id, "matrix2map", {"csv_path": relative}, ["map.png"])
+    request_render(job["id"], {"title": "Busy"})
+    running = claim_next_render()
+    assert _drop_row(jobs.get_job(job["id"])) is False
+    delete_session_jobs(session_id)
+    assert jobs.get_job(job["id"]) is not None
+    mark_render_failed(running["id"], "done")
+    delete_session_jobs(session_id)
+    assert jobs.get_job(job["id"]) is None

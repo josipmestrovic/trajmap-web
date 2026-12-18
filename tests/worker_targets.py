@@ -83,11 +83,16 @@ def finish_render_after_a_newer_request(payload: dict, result_path: str, data_di
 
 
 def delete_job_during_render(payload: dict, result_path: str, data_dir: str) -> None:
-    """Drop the job row, leave a revision folder, then report finished."""
+    """Remove the job row directly, leave a revision folder, then report finished.
+
+    Cleanup refuses to delete a job while its render is running, so this
+    target deletes the row itself. The parent still has to remove the folder
+    when the row is already gone.
+    """
     from pathlib import Path
 
+    from app import db
     from app.job_runner import apply_data_dir, write_result
-    from app.retention import _drop_row
 
     apply_data_dir(data_dir)
     job = payload["job"]
@@ -97,7 +102,12 @@ def delete_job_during_render(payload: dict, result_path: str, data_dir: str) -> 
     )
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "map.png").write_bytes(b"partial")
-    _drop_row(job)
+    conn = db.get_connection()
+    try:
+        conn.execute("DELETE FROM jobs WHERE id = ?", (job["id"],))
+        conn.commit()
+    finally:
+        conn.close()
     write_result(Path(result_path), {"status": "finished", "outputs": ["map.png"], "metadata": {}})
 
 
