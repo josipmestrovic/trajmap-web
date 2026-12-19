@@ -478,14 +478,23 @@ def _render_matrix(job: dict):
         if "csv_from_job" in params:
             path = dispatcher._parent_matrix_path(params.get("csv_from_job"))
         else:
-            from ..samples import resolve_input
+            from ..samples import input_path, sample_id_of
 
             relative = params.get("csv_path")
-            try:
-                path = str(resolve_input(job["session_id"], relative))
-            except (TrajMapError, ValueError, OSError):
-                return None
-            if not Path(path).is_file():
+            sample_id = sample_id_of(relative)
+            if sample_id is not None:
+                found = input_path(sample_id)
+                if found is None:
+                    return None
+                path = str(found)
+            elif isinstance(relative, str) and relative:
+                # Do not call resolve_within_session: that creates the session folder.
+                base = (config.SESSIONS_DIR / job["session_id"]).resolve()
+                candidate = (base / relative).resolve()
+                if base not in candidate.parents or not candidate.is_file():
+                    return None
+                path = str(candidate)
+            else:
                 return None
         return core.csv2matrix(path)
     except (TrajMapError, OSError, ValueError):
