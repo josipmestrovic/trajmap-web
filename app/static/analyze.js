@@ -338,6 +338,8 @@ async function applySampleMode() {
         fillSampleSlot(document.getElementById("diff-b-file"), byId.avg_30671);
     }
     note.textContent = "Sample files are filled in. Press Run to start the job.";
+    } catch (e) {
+        note.textContent = "Could not load the sample files.";
     } finally {
         sampleFillPending = false;
     }
