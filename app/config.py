@@ -95,7 +95,8 @@ MAX_AVERAGE_MATRICES = env_int("TRAJMAP_MAX_AVERAGE_MATRICES", 8, minimum=2)
 # An explicit map tick step that would draw more marks than this is rejected,
 # including a minor step derived from an explicit major step. The x count
 # includes the reference column and the core's pad column.
-# Automatic ticks are chosen inside the default. The shift graph is not capped.
+# Automatic ticks are chosen inside the default. An explicit shift tick
+# step is capped the same way once the axis span is known.
 MAX_TICKS = env_int("TRAJMAP_MAX_TICKS", 100, minimum=1)
 ALLOWED_UPLOAD_EXTENSIONS = {"pdb", "gro", "xtc", "nc", "csv"}
 # Order is the order named in the 400 message. No role uses the set above.

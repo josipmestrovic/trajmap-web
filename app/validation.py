@@ -309,11 +309,70 @@ def _shift_graph(params: dict, errors: dict[str, str], times: dict) -> None:
     if y_min is not None and y_max is not None and y_min >= y_max:
         _keep(errors, "y_min", "y_min must be less than y_max.")
     if "x_tick" in params:
-        _finite(errors, "x_tick", params["x_tick"])
+        x_tick = _finite(errors, "x_tick", params["x_tick"])
+        if x_tick is not None and x_tick <= 0:
+            _keep(errors, "x_tick", "x_tick must be greater than 0.")
     if "y_tick" in params:
-        _finite(errors, "y_tick", params["y_tick"])
+        y_tick = _finite(errors, "y_tick", params["y_tick"])
+        if y_tick is not None and y_tick <= 0:
+            _keep(errors, "y_tick", "y_tick must be greater than 0.")
     if "dpi" in params:
-        _whole(errors, "dpi", params["dpi"])
+        dpi = _whole(errors, "dpi", params["dpi"])
+        if dpi is not None and dpi <= 0:
+            _keep(errors, "dpi", "dpi must be greater than 0.")
+    x_span_min, x_span_max = _shift_x_span(params, errors, times)
+    y_span_min = None if "y_min" in errors else y_min
+    y_span_max = None if "y_max" not in params or "y_max" in errors else y_max
+    for key, message in shift_tick_errors(
+        params,
+        x_min=x_span_min,
+        x_max=x_span_max,
+        y_min=y_span_min,
+        y_max=y_span_max,
+    ).items():
+        if key not in errors:
+            errors[key] = message
+
+
+def _shift_x_span(params: dict, errors: dict[str, str], times: dict):
+    """X limits the tick count uses, or (None, None) when the span is unknown.
+
+    A missing bound falls back to time1 or time2. One frame with no explicit
+    X limit uses the same half-frame pad the graph draws.
+    """
+    time1 = times.get("time1")
+    time2 = times.get("time2")
+    times_ok = (
+        type(time1) is int
+        and type(time2) is int
+        and "time1" not in errors
+        and "time2" not in errors
+        and time1 <= time2
+    )
+    if "x_min" in errors or "x_max" in errors:
+        return None, None
+    if "x_min" in params:
+        try:
+            x_min = finite_number(params["x_min"], "x_min")
+        except TrajMapError:
+            return None, None
+    elif times_ok:
+        x_min = float(time1)
+    else:
+        return None, None
+    if "x_max" in params:
+        try:
+            x_max = finite_number(params["x_max"], "x_max")
+        except TrajMapError:
+            return None, None
+    elif times_ok:
+        x_max = float(time2)
+    else:
+        return None, None
+    if "x_min" not in params and "x_max" not in params and times_ok and time1 == time2:
+        x_min -= 0.5
+        x_max += 0.5
+    return x_min, x_max
 
 
 def _shift(
@@ -336,8 +395,7 @@ def _shift_range(errors: dict[str, str], times: dict, dims) -> None:
 
     A bad residue range is on res1 and res2. A bad frame range is on
     time1 and time2. Both pairs are set when both ranges fail. A value
-    that already failed its type check keeps that message. The shift
-    graph's tick marks are not capped here.
+    that already failed its type check keeps that message.
     """
     n_residues, n_frames = dims
     message = (
@@ -356,6 +414,48 @@ def _shift_range(errors: dict[str, str], times: dict, dims) -> None:
     ):
         _keep(errors, "time1", message)
         _keep(errors, "time2", message)
+
+
+def shift_tick_errors(
+    params: dict, *, x_min, x_max, y_min, y_max,
+) -> dict[str, str]:
+    """Density messages for shift tick steps the request set.
+
+    A step that was left out is not checked, including the defaults.
+    The count is floor(span / step) + 1. A missing or non-positive span
+    skips that axis. The limit is read on each call.
+    """
+    errors: dict[str, str] = {}
+    limit = config.MAX_TICKS
+    message = f"Too many tick marks (max {limit}). Use a larger step."
+
+    def check(key: str, low, high, parser) -> None:
+        if key not in params or low is None or high is None or high <= low:
+            return
+        try:
+            step = parser(params[key], key)
+        except TrajMapError:
+            return
+        if step <= 0:
+            return
+        # Prefer the span. Subtracting each end divided by the step loses
+        # the span when both ends are large. Use the ends only when the
+        # span itself overflows to infinity.
+        span = high - low
+        if math.isfinite(span):
+            ratio = span / step
+        else:
+            ratio = (high / step) - (low / step)
+        if not math.isfinite(ratio) or math.floor(ratio) + 1 > limit:
+            errors[key] = message
+
+    if x_min is not None and x_max is not None and x_max > x_min:
+        check("x_step", x_min, x_max, whole_number)
+        check("x_tick", x_min, x_max, finite_number)
+    if y_min is not None and y_max is not None and y_max > y_min:
+        check("y_step", y_min, y_max, finite_number)
+        check("y_tick", y_min, y_max, finite_number)
+    return errors
 
 
 def too_many_ticks(span: int, step: int) -> str | None:

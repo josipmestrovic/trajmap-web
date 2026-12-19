@@ -71,6 +71,67 @@ def test_a_full_queue_is_503_and_records_no_rate_event(monkeypatch):
     assert _rate_events(app) == 0
 
 
+def test_a_dense_explicit_shift_step_is_422():
+    _app, client, _session_id, _root = _client()
+    response = client.post("/api/jobs", json={
+        "function": "shift",
+        "params": {
+            "csv_path": "uploads/a.csv",
+            "res1": 1,
+            "res2": 1,
+            "time1": 2,
+            "time2": 200,
+            "x_step": 1,
+        },
+    })
+    assert response.status_code == 422
+    assert response.get_json()["fields"]["x_step"] == (
+        "Too many tick marks (max 100). Use a larger step."
+    )
+    assert _rows() == 0
+    overflow = client.post("/api/jobs", json={
+        "function": "shift",
+        "params": {
+            "csv_path": "uploads/a.csv",
+            "res1": 1,
+            "res2": 1,
+            "time1": 2,
+            "time2": 3,
+            "x_min": -1e308,
+            "x_max": 1e308,
+            "x_tick": 1e-20,
+        },
+    })
+    assert overflow.status_code == 422
+    assert overflow.get_json()["fields"]["x_tick"] == (
+        "Too many tick marks (max 100). Use a larger step."
+    )
+    assert _rows() == 0
+
+
+def test_a_non_positive_shift_dpi_or_tick_is_422():
+    _app, client, _session_id, _root = _client()
+    base = {
+        "csv_path": "uploads/a.csv",
+        "res1": 1,
+        "res2": 1,
+        "time1": 2,
+        "time2": 2,
+    }
+    for key, value, message in (
+        ("dpi", 0, "dpi must be greater than 0."),
+        ("x_tick", 0, "x_tick must be greater than 0."),
+        ("y_tick", -1, "y_tick must be greater than 0."),
+    ):
+        response = client.post("/api/jobs", json={
+            "function": "shift",
+            "params": {**base, key: value},
+        })
+        assert response.status_code == 422
+        assert response.get_json()["fields"][key] == message
+        assert _rows() == 0
+
+
 def test_a_bad_parameter_is_422_before_the_queue(monkeypatch):
     from app import config, jobs
 
