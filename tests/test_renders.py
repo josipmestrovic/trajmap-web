@@ -331,7 +331,13 @@ def test_recover_running_renders_marks_them_failed_and_returns_them():
     request_render(job_id, {"vmax": 1})
     running = claim_next_render()
     found = recover_running_renders()
-    assert found == [{"id": running["id"], "job_id": job_id, "revision": 1}]
+    assert found == [{
+        "id": running["id"],
+        "job_id": job_id,
+        "revision": 1,
+        "example_key": None,
+        "preview_id": None,
+    }]
     assert recover_running_renders() == []
     conn = sqlite3.connect(config.DB_PATH)
     try:
@@ -365,3 +371,136 @@ def test_count_queued_skips_an_expired_job_and_a_row_with_no_job():
     finally:
         conn.close()
     assert count_queued() == 1
+
+
+_PREVIEW = "ab" * 16
+_OTHER = "cd" * 16
+
+
+def test_preview_revisions_supersede_only_the_same_pair():
+    from app.renders import (
+        STATUS_QUEUED,
+        STATUS_SUPERSEDED,
+        latest_preview,
+        request_preview,
+    )
+    from app import db
+
+    db.init_db()
+    assert request_preview("map", _PREVIEW, {"title": "One"}) == 1
+    assert request_preview("map", _PREVIEW, {"title": "Two"}) == 2
+    assert request_preview("shift", _PREVIEW, {"title": "Shift"}) == 1
+    latest = latest_preview("map", _PREVIEW)
+    assert latest["revision"] == 2
+    assert latest["status"] == STATUS_QUEUED
+    from app import config
+    import sqlite3
+
+    conn = sqlite3.connect(config.DB_PATH)
+    try:
+        rows = list(
+            conn.execute(
+                "SELECT example_key, revision, status FROM renders "
+                "WHERE preview_id = ? ORDER BY example_key, revision",
+                (_PREVIEW,),
+            )
+        )
+    finally:
+        conn.close()
+    assert rows == [
+        ("map", 1, STATUS_SUPERSEDED),
+        ("map", 2, STATUS_QUEUED),
+        ("shift", 1, STATUS_QUEUED),
+    ]
+
+
+def test_count_queued_includes_an_unexpired_preview_and_skips_an_expired_one():
+    from app import config, db
+    from app.renders import count_queued, request_preview
+    import sqlite3
+
+    db.init_db()
+    request_preview("map", _PREVIEW, {"title": "Live"})
+    request_preview("shift", _OTHER, {"title": "Old"})
+    conn = sqlite3.connect(config.DB_PATH)
+    try:
+        conn.execute(
+            "UPDATE renders SET created_at = ? WHERE preview_id = ?",
+            ("2000-01-01T00:00:00+00:00", _OTHER),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    assert count_queued() == 1
+
+
+def test_claim_next_render_skips_an_expired_preview_and_keeps_fifo():
+    from app import config, db
+    from app.renders import claim_next_render, request_preview, request_render
+    import sqlite3
+
+    job_id = _job()
+    request_preview("map", _OTHER, {"title": "Old"})
+    conn = sqlite3.connect(config.DB_PATH)
+    try:
+        conn.execute(
+            "UPDATE renders SET created_at = ? WHERE preview_id = ?",
+            ("2000-01-01T00:00:00+00:00", _OTHER),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    request_render(job_id, {"title": "Job"})
+    request_preview("map", _PREVIEW, {"title": "Live"})
+    first = claim_next_render()
+    second = claim_next_render()
+    third = claim_next_render()
+    assert first["job_id"] == job_id
+    assert second["preview_id"] == _PREVIEW
+    assert third is None
+    conn = sqlite3.connect(config.DB_PATH)
+    try:
+        status = conn.execute(
+            "SELECT status FROM renders WHERE preview_id = ?", (_OTHER,)
+        ).fetchone()[0]
+    finally:
+        conn.close()
+    assert status == "queued"
+
+
+def test_finishing_a_preview_does_not_write_a_job_render():
+    from app import db
+    from app.renders import (
+        STATUS_FINISHED,
+        claim_next_render,
+        last_good_preview,
+        mark_render_finished,
+        request_preview,
+    )
+
+    db.init_db()
+    request_preview("map", _PREVIEW, {"title": "One"})
+    claimed = claim_next_render()
+    result = mark_render_finished(claimed["id"], ["map.png"])
+    assert result["status"] == STATUS_FINISHED
+    assert result["previous_revision"] is None
+    good = last_good_preview("map", _PREVIEW)
+    assert good["revision"] == 1
+    assert good["params"] == {"title": "One"}
+
+
+def test_recover_returns_a_running_preview():
+    from app import db
+    from app.renders import claim_next_render, recover_running_renders, request_preview
+
+    db.init_db()
+    request_preview("average", _PREVIEW, {"title": "Avg"})
+    running = claim_next_render()
+    found = recover_running_renders()
+    assert found == [{
+        "id": running["id"],
+        "job_id": None,
+        "revision": 1,
+        "example_key": "average",
+        "preview_id": _PREVIEW,
+    }]

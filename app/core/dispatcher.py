@@ -441,6 +441,63 @@ def draw_shift_revision(job: dict, revision: int, params: dict) -> dict:
     return _draw_revision(job, revision, params, "shift")
 
 
+PREVIEW_ANALYSES = ("map", "shift", "average")
+
+
+def preview_revision_dir(preview_id: str, analysis: str, revision: int) -> Path:
+    """Folder for one example preview revision. Does not create it."""
+    return (
+        Path(config.DATA_DIR)
+        / "sample-previews"
+        / preview_id
+        / analysis
+        / str(int(revision))
+    )
+
+
+def _preview_matrix_path(analysis: str) -> str:
+    from ..samples import example_output_path, path_for
+
+    if analysis == "average":
+        path = example_output_path("average", "average.csv")
+        if path is None:
+            raise TrajMapError("The example matrix is missing.")
+        return str(path)
+    path = path_for("protein_matrix")
+    if path is None:
+        raise TrajMapError("The example matrix is missing.")
+    return str(path)
+
+
+def draw_example_preview(analysis: str, preview_id: str, revision: int, params: dict) -> dict:
+    """Draw one example preview. Published example files are not replaced.
+
+    Map and average write map.png. Shift writes shift.csv and graph.png.
+    The matrix is the catalog protein matrix, or the published average CSV.
+    """
+    if analysis not in PREVIEW_ANALYSES:
+        raise TrajMapError("This example does not support rendering.")
+    if not sessions.is_hex_id(preview_id):
+        raise TrajMapError("Preview was not found.")
+    recipe = EXAMPLE_RECIPES[analysis]
+    merged = _merged_render_params(recipe["parameters"], params or {})
+    csv_path = _preview_matrix_path(analysis)
+    matrix = core.csv2matrix(csv_path)
+    function = "shift" if analysis == "shift" else "matrix2map"
+    errors = validate_params(function, merged, dims=matrix.shape, matrix_from_parent=True)
+    if errors:
+        raise TrajMapError(next(iter(errors.values())))
+    dest = preview_revision_dir(preview_id, analysis, revision)
+    dest.mkdir(parents=True, exist_ok=True)
+    if analysis == "shift":
+        series = _shift_series(csv_path, merged)
+        series.to_csv(dest / "shift.csv", index=False)
+        _draw_shift_graph(series, merged, "", "", dest)
+        return {"outputs": ["shift.csv", "graph.png"], "metadata": {"n_points": len(series)}}
+    _draw_example_map(csv_path, str(dest / "map.png"), merged)
+    return {"outputs": ["map.png"], "metadata": {}}
+
+
 EXAMPLE_KEYS = ("preprocessing", "map", "shift", "average", "difference")
 
 # Recipe presets. Map lists are the core's matrix2map numbers.

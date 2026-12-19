@@ -2,7 +2,8 @@
 
 The job worker is not involved. This process holds data/render-worker.lock.
 It does not write the session log. A render left running at startup is
-failed and its revision folder is removed.
+failed and its revision folder is removed. An example preview is drawn
+under data/sample-previews/ and does not use a job workspace check.
 """
 
 from __future__ import annotations
@@ -60,6 +61,20 @@ def _revision_folder(session_id: str, job_id: str, revision) -> Path:
     )
 
 
+def _preview_folder(preview_id: str, analysis: str, revision) -> Path:
+    from .core.dispatcher import preview_revision_dir
+
+    return preview_revision_dir(preview_id, analysis, revision)
+
+
+def _is_preview(render: dict) -> bool:
+    return (
+        not render.get("job_id")
+        and bool(render.get("example_key"))
+        and bool(render.get("preview_id"))
+    )
+
+
 def _remove_tree(folder: Path) -> None:
     if not folder.is_dir():
         return
@@ -89,6 +104,14 @@ def _cleanup_revision(session_id: str, job_id: str, revision) -> None:
         _rmdir_if_empty(folder.parent.parent)
 
 
+def _cleanup_preview_revision(preview_id: str, analysis: str, revision) -> None:
+    """Delete one preview revision folder, then empty parent folders."""
+    folder = _preview_folder(preview_id, analysis, revision)
+    _remove_tree(folder)
+    _rmdir_if_empty(folder.parent)
+    _rmdir_if_empty(folder.parent.parent)
+
+
 def _fail(render_id: int, message: str) -> None:
     try:
         renders.mark_render_failed(render_id, message)
@@ -106,15 +129,30 @@ def execute_render(
     """Draw one claimed render. A missing job does not start a child."""
     from . import worker
 
-    job = jobs.get_job(render["job_id"])
-    if job is None:
-        return
-    session_id = job["session_id"]
-    job_id = job["id"]
-    revision = render["revision"]
+    preview = _is_preview(render)
+    job = None
+    session_id = None
+    job_id = None
+    if preview:
+        revision = render["revision"]
+        payload = {
+            "preview": {
+                "analysis": render["example_key"],
+                "preview_id": render["preview_id"],
+                "revision": revision,
+                "params": render.get("params") or {},
+            }
+        }
+    else:
+        job = jobs.get_job(render["job_id"])
+        if job is None:
+            return
+        session_id = job["session_id"]
+        job_id = job["id"]
+        revision = render["revision"]
+        payload = {"job": job, "revision": revision, "params": render.get("params") or {}}
     result_file = _results_directory() / f"{render['id']}.json"
     target = runner or job_runner.run_render_child
-    payload = {"job": job, "revision": revision, "params": render.get("params") or {}}
     if timeout_seconds is None:
         timeout_seconds = float(config.JOB_TIMEOUT_SECONDS)
     context = multiprocessing.get_context("spawn")
@@ -124,11 +162,17 @@ def execute_render(
     )
     proc.start()
     if watchers is None:
-        watchers = (
-            lambda: limits_watch.workspace_watcher(job),
-            limits_watch.disk_watcher,
-            lambda: limits_watch.memory_watcher(proc),
-        )
+        if preview:
+            watchers = (
+                limits_watch.disk_watcher,
+                lambda: limits_watch.memory_watcher(proc),
+            )
+        else:
+            watchers = (
+                lambda: limits_watch.workspace_watcher(job),
+                limits_watch.disk_watcher,
+                lambda: limits_watch.memory_watcher(proc),
+            )
     drop_own = True
     previous = None
     interrupted = False
@@ -189,10 +233,20 @@ def execute_render(
             raise KeyboardInterrupt
     finally:
         if drop_own:
-            _cleanup_revision(session_id, job_id, revision)
+            if preview:
+                _cleanup_preview_revision(
+                    render["preview_id"], render["example_key"], revision
+                )
+            else:
+                _cleanup_revision(session_id, job_id, revision)
         elif previous is not None:
-            _remove_tree(_revision_folder(session_id, job_id, previous))
-            _rmdir_if_empty(_revision_folder(session_id, job_id, previous).parent)
+            if preview:
+                _cleanup_preview_revision(
+                    render["preview_id"], render["example_key"], previous
+                )
+            else:
+                _remove_tree(_revision_folder(session_id, job_id, previous))
+                _rmdir_if_empty(_revision_folder(session_id, job_id, previous).parent)
         for path in (result_file, result_file.with_suffix(result_file.suffix + ".tmp")):
             try:
                 path.unlink(missing_ok=True)
@@ -238,6 +292,13 @@ def recover_partial_folders() -> None:
     for item in renders.recover_running_renders():
         job_id = item.get("job_id")
         if not job_id:
+            preview_id = item.get("preview_id")
+            analysis = item.get("example_key")
+            if preview_id and analysis:
+                _cleanup_preview_revision(preview_id, analysis, item["revision"])
+                logger.warning(
+                    "Render %s was still running at startup and was failed.", item["id"]
+                )
             continue
         job = jobs.get_job(job_id)
         if job is None:
@@ -260,7 +321,7 @@ def run_once(*, runner=None, timeout_seconds: float | None = None, watchers=None
         if render is None:
             _error_streak = 0
             return False
-        if jobs.get_job(render["job_id"]) is None:
+        if not _is_preview(render) and jobs.get_job(render["job_id"]) is None:
             _error_streak = 0
             return True
         execute_render(
