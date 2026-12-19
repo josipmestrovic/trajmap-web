@@ -67,11 +67,11 @@
 {% if view.render and view.render.last_good_revision %}
 {% set rev = view.render.last_good_revision %}
 {% if view.function == "matrix2map" %}
-<p><a href="{{ url_for('api.download_render', token=token, revision=rev, name='map.png') }}">map.png</a></p>
+<p><a data-render-file="map.png" href="{{ url_for('api.download_render', token=token, revision=rev, name='map.png') }}">map.png</a> (<span data-render-size="map.png"></span> bytes)</p>
 <img src="{{ url_for('api.download_render', token=token, revision=rev, name='map.png') }}" class="result-image" alt="Trajectory map">
 {% elif view.function == "shift" %}
-<p><a href="{{ url_for('api.download_render', token=token, revision=rev, name='graph.png') }}">graph.png</a></p>
-<p><a href="{{ url_for('api.download_render', token=token, revision=rev, name='shift.csv') }}">shift.csv</a></p>
+<p><a data-render-file="graph.png" href="{{ url_for('api.download_render', token=token, revision=rev, name='graph.png') }}">graph.png</a> (<span data-render-size="graph.png"></span> bytes)</p>
+<p><a data-render-file="shift.csv" href="{{ url_for('api.download_render', token=token, revision=rev, name='shift.csv') }}">shift.csv</a> (<span data-render-size="shift.csv"></span> bytes)</p>
 <img src="{{ url_for('api.download_render', token=token, revision=rev, name='graph.png') }}" class="result-image" alt="Shift graph">
 {% endif %}
 {% endif %}
@@ -148,6 +148,9 @@
 {% endif %}
 {% endblock %}
 {% block scripts %}
+{% if edit %}
+<script src="{{ url_for('static', filename='result.js') }}"></script>
+{% endif %}
 {% if view is defined and (view.status == "queued" or view.status == "running") %}
 <script>
 const token = {{ token | tojson }};

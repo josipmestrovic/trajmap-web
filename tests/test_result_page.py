@@ -453,6 +453,7 @@ def test_the_edit_panel_is_only_on_a_finished_map_or_shift():
     assert 'id="edit-panel"' in map_page
     assert 'data-field="cmap"' in map_page
     assert 'data-error-for="vmax"' in map_page
+    assert "/static/result.js" in map_page
 
     shift_id = jobs.create_job(
         session_id, "shift", {"res1": 1, "res2": 2, "time1": 2, "time2": 4, "label": "pair"}
