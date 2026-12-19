@@ -32,3 +32,26 @@ def test_catalog_matrices_load_at_the_expected_shapes():
         shapes.add(tuple(csv2matrix(str(path)).shape))
     assert shapes == {(40, 250)}
     assert (SAMPLE / "test_protein.pdb").is_file()
+
+
+def test_manifest_matches_every_catalog_file():
+    import hashlib
+    import json
+
+    from app.samples import load_manifest, public_manifest
+
+    entries = load_manifest()
+    ids = [entry["id"] for entry in entries]
+    assert len(ids) == len(set(ids))
+    assert "sample_matrix" not in ids
+    raw = json.dumps(public_manifest())
+    assert "rel_path" not in raw
+    assert "sample_data" not in raw
+    for entry in entries:
+        path = SAMPLE / entry["rel_path"]
+        assert path.is_file()
+        assert not path.is_symlink()
+        data = path.read_bytes()
+        assert entry["size_bytes"] == len(data)
+        assert entry["sha256"] == hashlib.sha256(data).hexdigest()
+        assert ".." not in Path(entry["rel_path"]).parts

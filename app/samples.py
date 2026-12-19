@@ -1,0 +1,118 @@
+"""The public sample catalog.
+
+The manifest lists every committed catalog file. A download may send only a
+path that the manifest names, and only when that path is a regular file
+inside app/sample_data. A symlink is rejected.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from pathlib import Path
+
+from .core.errors import TrajMapError
+
+SAMPLE_DIR = Path(__file__).resolve().parent / "sample_data"
+MANIFEST_PATH = SAMPLE_DIR / "manifest.json"
+
+_ANALYSES = {"preprocessing", "map", "shift", "average", "difference"}
+_ROLES = {"topology", "trajectory", "matrix"}
+_PUBLIC_KEYS = (
+    "id",
+    "filename",
+    "display_name",
+    "size_bytes",
+    "roles",
+    "dimensions",
+    "description",
+    "analyses",
+    "sha256",
+)
+
+
+def _bad(message: str) -> None:
+    raise TrajMapError(message)
+
+
+def _safe_relative(relative: str) -> Path:
+    if not isinstance(relative, str) or not relative or relative.startswith(("/", "\\")):
+        _bad("Sample path is not allowed.")
+    path = Path(relative)
+    if path.is_absolute() or ".." in path.parts or path.drive:
+        _bad("Sample path is not allowed.")
+    return path
+
+
+def load_manifest() -> list[dict]:
+    """Validated manifest entries. Raises TrajMapError when the file is wrong."""
+    try:
+        raw = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise TrajMapError("The sample manifest could not be read.") from exc
+    entries = raw.get("files") if isinstance(raw, dict) else None
+    if not isinstance(entries, list) or not entries:
+        _bad("The sample manifest has no files.")
+    seen = set()
+    checked = []
+    root = SAMPLE_DIR.resolve()
+    for entry in entries:
+        if not isinstance(entry, dict):
+            _bad("The sample manifest has a bad entry.")
+        sample_id = entry.get("id")
+        if not isinstance(sample_id, str) or not sample_id or sample_id in seen:
+            _bad("Sample ids must be unique.")
+        seen.add(sample_id)
+        relative = _safe_relative(entry.get("rel_path"))
+        filename = entry.get("filename")
+        if not isinstance(filename, str) or filename != Path(filename).name or "/" in filename or "\\" in filename:
+            _bad("Sample filename is not allowed.")
+        path = SAMPLE_DIR / relative
+        if path.is_symlink() or not path.is_file():
+            _bad("Sample file is missing.")
+        resolved = path.resolve()
+        if root not in resolved.parents:
+            _bad("Sample path is not allowed.")
+        data = path.read_bytes()
+        if entry.get("size_bytes") != len(data):
+            _bad("Sample size does not match the manifest.")
+        if entry.get("sha256") != hashlib.sha256(data).hexdigest():
+            _bad("Sample hash does not match the manifest.")
+        roles = entry.get("roles")
+        if not isinstance(roles, list) or not roles or any(role not in _ROLES for role in roles):
+            _bad("Sample roles are not allowed.")
+        analyses = entry.get("analyses")
+        if not isinstance(analyses, list) or not analyses or any(item not in _ANALYSES for item in analyses):
+            _bad("Sample analyses are not allowed.")
+        checked.append(entry)
+    return checked
+
+
+def public_manifest() -> list[dict]:
+    """Manifest fields that may be sent to a browser. No filesystem path."""
+    public = []
+    for entry in load_manifest():
+        public.append({key: entry[key] for key in _PUBLIC_KEYS})
+    return public
+
+
+def path_for(sample_id: str) -> Path | None:
+    """The catalog file for one manifest id, or None."""
+    if not isinstance(sample_id, str) or not sample_id:
+        return None
+    for entry in load_manifest():
+        if entry["id"] == sample_id:
+            path = SAMPLE_DIR / entry["rel_path"]
+            if path.is_symlink() or not path.is_file():
+                return None
+            return path
+    return None
+
+
+def entry_for(sample_id: str) -> dict | None:
+    if not isinstance(sample_id, str) or not sample_id:
+        return None
+    for entry in load_manifest():
+        if entry["id"] == sample_id:
+            return entry
+    return None

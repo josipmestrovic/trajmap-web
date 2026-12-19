@@ -1,0 +1,193 @@
+{
+  "files": [
+    {
+      "id": "test_protein",
+      "filename": "test_protein.pdb",
+      "rel_path": "test_protein.pdb",
+      "display_name": "Single-chain protein",
+      "size_bytes": 979527,
+      "roles": [
+        "topology",
+        "trajectory"
+      ],
+      "dimensions": null,
+      "description": "A short simulation of a single-chain protein: 60 residues, 50 frames. Preprocessing turns the trajectory into a residue-by-frame CSV matrix. The first frame is the reference, so the matrix shows frames 2-50.",
+      "analyses": [
+        "preprocessing"
+      ],
+      "sha256": "b436bb08cd5f167fb566af50ef2dd02dbda32a5e06437bbc9eb551442d3616c1"
+    },
+    {
+      "id": "protein_matrix",
+      "filename": "protein_matrix.csv",
+      "rel_path": "protein_matrix.csv",
+      "display_name": "Protein matrix",
+      "size_bytes": 57477,
+      "roles": [
+        "matrix"
+      ],
+      "dimensions": {
+        "n_residues": 60,
+        "n_frames": 50
+      },
+      "description": "The trajectory map of the same protein. Each row is a residue, each column a frame, and the colour shows how far the residue moved from the reference frame.",
+      "analyses": [
+        "map",
+        "shift"
+      ],
+      "sha256": "0f39ca45708decde05734b484faa73ffa69e6180ed1bee6d9caad43a4aaed1ae"
+    },
+    {
+      "id": "avg1A",
+      "filename": "avg1A.csv",
+      "rel_path": "matrices/avg1A.csv",
+      "display_name": "DNA 30223 replica m0",
+      "size_bytes": 186678,
+      "roles": [
+        "matrix"
+      ],
+      "dimensions": {
+        "n_residues": 40,
+        "n_frames": 250
+      },
+      "description": "Three independent simulations of the same double-stranded DNA, averaged into one map, so features that appear in only one run fade out.",
+      "analyses": [
+        "average"
+      ],
+      "sha256": "d3070db91e3bc4050dca5540a2328239ecb2f4eb0ef823a899b1afaf79755900"
+    },
+    {
+      "id": "avg2A",
+      "filename": "avg2A.csv",
+      "rel_path": "matrices/avg2A.csv",
+      "display_name": "DNA 30223 replica m1",
+      "size_bytes": 187010,
+      "roles": [
+        "matrix"
+      ],
+      "dimensions": {
+        "n_residues": 40,
+        "n_frames": 250
+      },
+      "description": "Three independent simulations of the same double-stranded DNA, averaged into one map, so features that appear in only one run fade out.",
+      "analyses": [
+        "average"
+      ],
+      "sha256": "6cf6aeb2dfee5802a23928e0c3591e8fcaa9538401884fa53a58b42eab06e817"
+    },
+    {
+      "id": "avg3A",
+      "filename": "avg3A.csv",
+      "rel_path": "matrices/avg3A.csv",
+      "display_name": "DNA 30223 replica m2",
+      "size_bytes": 186456,
+      "roles": [
+        "matrix"
+      ],
+      "dimensions": {
+        "n_residues": 40,
+        "n_frames": 250
+      },
+      "description": "Three independent simulations of the same double-stranded DNA, averaged into one map, so features that appear in only one run fade out.",
+      "analyses": [
+        "average"
+      ],
+      "sha256": "266b1fffb6c51b8576b7e9cc3cda5394c54cb4939022362965d584f5fabedad3"
+    },
+    {
+      "id": "avg1B",
+      "filename": "avg1B.csv",
+      "rel_path": "matrices/avg1B.csv",
+      "display_name": "DNA 30671 replica m0",
+      "size_bytes": 187517,
+      "roles": [
+        "matrix"
+      ],
+      "dimensions": {
+        "n_residues": 40,
+        "n_frames": 250
+      },
+      "description": "The difference between the averaged maps of two DNA structures. Positive values mean structure 30223 moved more, negative that 30671 did.",
+      "analyses": [
+        "difference"
+      ],
+      "sha256": "a4785e6ffcbeac42c262d58f2d30131f0f428a80549d962cd9c69d931ba93111"
+    },
+    {
+      "id": "avg2B",
+      "filename": "avg2B.csv",
+      "rel_path": "matrices/avg2B.csv",
+      "display_name": "DNA 30671 replica m1",
+      "size_bytes": 186213,
+      "roles": [
+        "matrix"
+      ],
+      "dimensions": {
+        "n_residues": 40,
+        "n_frames": 250
+      },
+      "description": "The difference between the averaged maps of two DNA structures. Positive values mean structure 30223 moved more, negative that 30671 did.",
+      "analyses": [
+        "difference"
+      ],
+      "sha256": "b46234eda9295c1a31ef0e6a2db8ce051185759927eb1d2c9f0dd7b90941594f"
+    },
+    {
+      "id": "avg3B",
+      "filename": "avg3B.csv",
+      "rel_path": "matrices/avg3B.csv",
+      "display_name": "DNA 30671 replica m2",
+      "size_bytes": 187067,
+      "roles": [
+        "matrix"
+      ],
+      "dimensions": {
+        "n_residues": 40,
+        "n_frames": 250
+      },
+      "description": "The difference between the averaged maps of two DNA structures. Positive values mean structure 30223 moved more, negative that 30671 did.",
+      "analyses": [
+        "difference"
+      ],
+      "sha256": "9d5ca200daa367690339cd04887c50fee9eaa25d2acd957cd412d7a0ec69b4ef"
+    },
+    {
+      "id": "avg_30223",
+      "filename": "avg_30223.csv",
+      "rel_path": "matrices/avg_30223.csv",
+      "display_name": "Average of DNA 30223",
+      "size_bytes": 186462,
+      "roles": [
+        "matrix"
+      ],
+      "dimensions": {
+        "n_residues": 40,
+        "n_frames": 250
+      },
+      "description": "The difference between the averaged maps of two DNA structures. Positive values mean structure 30223 moved more, negative that 30671 did.",
+      "analyses": [
+        "difference"
+      ],
+      "sha256": "e0a3a3bb56322ee76f67ff0705c712b5cf0f313da96a2a580dd1aa48ecfd85dd"
+    },
+    {
+      "id": "avg_30671",
+      "filename": "avg_30671.csv",
+      "rel_path": "matrices/avg_30671.csv",
+      "display_name": "Average of DNA 30671",
+      "size_bytes": 186688,
+      "roles": [
+        "matrix"
+      ],
+      "dimensions": {
+        "n_residues": 40,
+        "n_frames": 250
+      },
+      "description": "The difference between the averaged maps of two DNA structures. Positive values mean structure 30223 moved more, negative that 30671 did.",
+      "analyses": [
+        "difference"
+      ],
+      "sha256": "cd0802f30aca9c8ff16c3299f326178674b212fad18f179500dbc4960a74f2c3"
+    }
+  ]
+}
