@@ -993,6 +993,49 @@ def test_an_expired_job_deletes_the_sidecar_with_the_upload(monkeypatch, tmp_pat
     assert not sidecar.exists()
 
 
+def test_a_job_stored_during_expire_keeps_the_matrix_it_reuses(monkeypatch, tmp_path):
+    data = _ready(monkeypatch, tmp_path)
+    from app import jobs
+    from app import retention
+
+    folder = _session(data, _SESSION_A)
+    owner = jobs.create_job(_SESSION_A, "preprocess", {}, expires_at=_PAST)
+    matrix = folder / "results" / owner
+    matrix.mkdir()
+    (matrix / "matrix.csv").write_text("m\n", encoding="utf-8")
+    created = {}
+    real = retention._protection_sets
+
+    def store_then_read(now=None):
+        if "id" not in created:
+            created["id"] = jobs.create_job(
+                _SESSION_A,
+                "matrix2map",
+                {"csv_path": f"results/{owner}/matrix.csv"},
+                expires_at=_FUTURE,
+            )
+        return real(now)
+
+    monkeypatch.setattr(retention, "_protection_sets", store_then_read)
+    assert retention.expire_jobs(_NOW) == [owner]
+    assert (matrix / "matrix.csv").is_file()
+    assert jobs.get_job(created["id"]) is not None
+    assert jobs.get_job(owner) is None
+
+
+def test_an_expired_preprocess_job_is_not_a_usable_parent(monkeypatch, tmp_path):
+    _ready(monkeypatch, tmp_path)
+    from app import jobs
+    from app.routes.api import _usable_parent
+
+    parent = jobs.create_job(
+        _SESSION_A, "preprocess", {}, expires_at=_PAST
+    )
+    jobs.mark_finished(parent, ["matrix.csv"], {})
+    assert jobs.effective_status(jobs.get_job(parent)) == "expired"
+    assert _usable_parent(jobs.get_job(parent)) is False
+
+
 def test_a_sidecar_without_its_upload_is_swept(monkeypatch, tmp_path):
     data = _ready(monkeypatch, tmp_path)
     from app.retention import sweep_orphan_uploads

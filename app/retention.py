@@ -6,9 +6,9 @@ folder with no job row and no file younger than the upload TTL, then
 tombstones older than the configured number of days. A queued or running
 job is kept, and so is a job whose render is still running, along with
 the files that render reads. That includes one that becomes queued or
-running while cleanup is looking. A job queued in the milliseconds
-between that second check and rmtree can keep its row after the files
-are gone; that window is accepted.
+running while cleanup is looking. Immediately before each expired job's
+files are deleted, the live references are read again, so a job stored
+after the first snapshot keeps the files it now names.
 Each run also deletes rows whose session folder is already missing, except
 queued and running. A database error is logged and tried again next time.
 A session that cannot be deleted is logged and skipped.
@@ -586,6 +586,28 @@ def _render_still_running(job_id: str) -> bool:
     return row is not None
 
 
+def _protection_sets(now=None) -> tuple[set[tuple[str, str]], set[str]]:
+    """Paths a job this run must not delete, and the ids still in the table.
+
+    Called again immediately before each expired job's files are deleted,
+    so a job stored after the first snapshot still protects its files.
+    """
+    live: set[tuple[str, str]] = set()
+    remaining: set[str] = set()
+    for job in _load_jobs():
+        if not sessions.is_hex_id(job["id"]) or not sessions.is_hex_id(job["session_id"]):
+            continue
+        remaining.add(job["id"])
+        if jobs.effective_status(job, now=now) == jobs.STATUS_EXPIRED:
+            if _render_still_running(job["id"]):
+                for relative in _input_paths(job):
+                    live.add((job["session_id"], relative))
+            continue
+        for relative in _input_paths(job):
+            live.add((job["session_id"], relative))
+    return live, remaining
+
+
 def expire_jobs(now=None, dry_run: bool = False) -> list[str]:
     """Delete every job whose effective_status is expired, and return those ids.
 
@@ -639,12 +661,12 @@ def expire_jobs(now=None, dry_run: bool = False) -> list[str]:
     deleted: list[str] = []
     try:
         for job in expired:
+            live, remaining = _protection_sets(now)
             if not _delete_job_files(job, live, remaining):
                 logger.error("Job %s was left in place because a file could not be deleted.", job["id"])
                 continue
             if not _drop_row(job):
                 continue
-            remaining.discard(job["id"])
             deleted.append(job["id"])
     finally:
         _restore_directory_times(recorded)
