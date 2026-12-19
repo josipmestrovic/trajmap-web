@@ -4,7 +4,7 @@
 # KillMode=mixed so systemd signals this process only. The worker then stops
 # its child with SIGTERM, then SIGKILL after the 5 second grace.
 # TimeoutStopSec is longer than that grace so the worker can mark the
-# current job failed after SIGTERM.
+# current job interrupted after SIGTERM.
 
 [Unit]
 Description=TrajMap job worker
