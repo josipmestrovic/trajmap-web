@@ -31,6 +31,11 @@ POST /api/jobs/<token>/renders queues one redraw of a finished map or shift.
 Only the fields the result page edits are stored. Path keys, dpi, and any
 other key are dropped. GET /api/jobs/<token>/renders/latest returns the
 newest request and the last good render. Both are token requests.
+
+POST /api/examples/<analysis>/renders queues one preview of a map, shift,
+or average example. The preview belongs to the session cookie and does not
+change the published example. Latest and the preview download need that
+same cookie. A miss is 404 and does not count toward the lookup limit.
 """
 
 from __future__ import annotations
@@ -51,7 +56,14 @@ from ..validation import (
     dims_from_parent,
     validate_params,
 )
-from ..result_view import build_result, latest_render_body, output_file, render_output_file
+from ..result_view import (
+    build_result,
+    latest_preview_body,
+    latest_render_body,
+    output_file,
+    preview_output_file,
+    render_output_file,
+)
 from ..core.dispatcher import FUNCTION_NAMES
 from ..sessions import get_or_create_session_id
 
@@ -72,6 +84,13 @@ _RENDER_KEYS = {
 
 _MATRIX_GONE = "The matrix for this job is no longer available."
 _NOT_RENDERABLE = "This job does not support rendering."
+_NOT_PREVIEWABLE = "This example does not support rendering."
+_PREVIEW_MISSING = "Preview not found."
+_PREVIEW_KEYS = {
+    "map": "matrix2map",
+    "shift": "shift",
+    "average": "matrix2map",
+}
 
 _DOWNLOAD_TYPES = {
     ".png": "image/png",
@@ -603,6 +622,158 @@ def download_render(token: str, revision: str, name: str):
         return _job_not_found()
     folder, safe_name = found
     return _send_result_file(folder, safe_name)
+
+
+def _preview_private(response):
+    """Keep a cookie-bound preview response out of shared caches."""
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Vary"] = "Cookie"
+    return response
+
+
+def _preview_not_found():
+    return _preview_private(jsonify({"error": _PREVIEW_MISSING})), 404
+
+
+def _existing_preview_id():
+    from flask import session as flask_session
+
+    sid = flask_session.get("sid")
+    if sessions.is_hex_id(sid):
+        return sid
+    return None
+
+
+def _preview_matrix(analysis: str):
+    from ..core import trajmap_core as core
+    from ..core.dispatcher import _preview_matrix_path
+
+    try:
+        return core.csv2matrix(_preview_matrix_path(analysis))
+    except (TrajMapError, OSError, ValueError):
+        return None
+
+
+def _admit_preview(analysis: str, preview_id: str):
+    """503 storage, then 503 queue, then 429 rate. None when the insert may run."""
+    if admission.storage_is_low():
+        return jsonify({
+            "error": "The server is temporarily out of storage. Please try again later.",
+        }), 503
+    latest = renders.latest_preview(analysis, preview_id)
+    replacing = latest is not None and latest.get("status") == renders.STATUS_QUEUED
+    if not replacing and renders.count_queued() >= config.MAX_QUEUED_RENDERS:
+        return jsonify({
+            "error": "The render queue is full. Please try again later.",
+        }), 503
+    limiter = current_app.extensions["trajmap_render_limiter"]
+    key = request.remote_addr or "unknown"
+    blocked, retry_after = limiter.check(
+        key,
+        config.RENDER_RATE_MAX,
+        config.RENDER_RATE_WINDOW_SECONDS,
+    )
+    if blocked:
+        response = jsonify({
+            "error": f"You are requesting renders too quickly. Please wait {retry_after} seconds.",
+        })
+        response.status_code = 429
+        response.headers["Retry-After"] = str(retry_after)
+        return response
+    limiter.record(key, config.RENDER_RATE_WINDOW_SECONDS)
+    return None
+
+
+@api_bp.route("/examples/<analysis>/renders", methods=["POST"], strict_slashes=False)
+def request_example_preview(analysis: str):
+    """Queue one example preview for this visitor. Published files stay."""
+    from ..samples import EXAMPLE_KEYS, load_examples
+
+    if analysis not in EXAMPLE_KEYS:
+        return _preview_not_found()
+    if analysis not in _PREVIEW_KEYS:
+        return jsonify({"error": _NOT_PREVIEWABLE}), 400
+    if load_examples() is None:
+        return _preview_not_found()
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict) or not isinstance(body.get("params"), dict):
+        return jsonify({
+            "error": "The render request must be a JSON object with params.",
+        }), 400
+    matrix = _preview_matrix(analysis)
+    if matrix is None:
+        return _preview_not_found()
+    function = _PREVIEW_KEYS[analysis]
+    params = _editable_render_params(function, body["params"])
+    from ..core.dispatcher import EXAMPLE_RECIPES, _merged_render_params
+
+    merged = _merged_render_params(EXAMPLE_RECIPES[analysis]["parameters"], params)
+    errors = validate_params(
+        function, merged, dims=matrix.shape, matrix_from_parent=True
+    )
+    if errors:
+        return _invalid_params(errors)
+    preview_id = get_or_create_session_id()
+    refused = _admit_preview(analysis, preview_id)
+    if refused is not None:
+        return refused
+    dropped = renders.forget_expired_preview(analysis, preview_id)
+    if dropped:
+        from ..retention import drop_preview_revisions
+
+        drop_preview_revisions(preview_id, analysis, dropped)
+    revision = renders.request_preview(analysis, preview_id, params)
+    response = jsonify({"revision": revision, "status": "queued"})
+    return _preview_private(response), 202
+
+
+@api_bp.route("/examples/<analysis>/renders/latest", methods=["GET"], strict_slashes=False)
+def latest_example_preview(analysis: str):
+    """The newest preview request and the last good preview for this cookie."""
+    from ..samples import EXAMPLE_KEYS
+
+    if analysis not in EXAMPLE_KEYS or analysis not in _PREVIEW_KEYS:
+        return _preview_not_found()
+    preview_id = _existing_preview_id()
+    if preview_id is None:
+        return _preview_not_found()
+    if renders.latest_preview(analysis, preview_id) is None and renders.last_good_preview(
+        analysis, preview_id
+    ) is None:
+        return _preview_private(jsonify({"latest": None, "last_good": None}))
+    return _preview_private(jsonify(latest_preview_body(analysis, preview_id)))
+
+
+@api_bp.route(
+    "/examples/<analysis>/renders/<revision>/<name>",
+    methods=["GET"],
+    strict_slashes=False,
+)
+def download_example_preview(analysis: str, revision: str, name: str):
+    """One file of this visitor's current preview. Every miss is the same 404."""
+    from ..samples import EXAMPLE_KEYS
+
+    if analysis not in EXAMPLE_KEYS or analysis not in _PREVIEW_KEYS:
+        return _preview_not_found()
+    preview_id = _existing_preview_id()
+    if preview_id is None:
+        return _preview_not_found()
+    found = preview_output_file(analysis, preview_id, revision, name)
+    if found is None:
+        return _preview_not_found()
+    folder, safe_name = found
+    mimetype = _DOWNLOAD_TYPES.get(Path(safe_name).suffix.lower())
+    if mimetype is None:
+        return _preview_not_found()
+    response = send_from_directory(
+        folder,
+        safe_name,
+        as_attachment=True,
+        download_name=safe_name,
+        mimetype=mimetype,
+    )
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    return _preview_private(response)
 
 
 @api_bp.route("/results/<path:rest>", strict_slashes=False)

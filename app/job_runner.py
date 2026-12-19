@@ -71,19 +71,28 @@ def run_render_child(payload: dict, result_path: str, data_dir: str) -> None:
     """Draw one revision and write a result file. The parent records the row."""
     signal.signal(signal.SIGINT, signal.SIG_IGN)
     apply_data_dir(data_dir)
-    from .core.dispatcher import draw_map_revision, draw_shift_revision
+    from .core.dispatcher import draw_example_preview, draw_map_revision, draw_shift_revision
 
-    job = payload["job"]
-    revision = payload["revision"]
-    params = payload["params"]
     path = Path(result_path)
     try:
-        if job.get("function") == "matrix2map":
-            result = draw_map_revision(job, revision, params)
-        elif job.get("function") == "shift":
-            result = draw_shift_revision(job, revision, params)
+        preview = payload.get("preview")
+        if isinstance(preview, dict):
+            result = draw_example_preview(
+                preview.get("analysis"),
+                preview.get("preview_id"),
+                preview.get("revision"),
+                preview.get("params") or {},
+            )
         else:
-            raise TrajMapError("This job does not support rendering.")
+            job = payload["job"]
+            revision = payload["revision"]
+            params = payload["params"]
+            if job.get("function") == "matrix2map":
+                result = draw_map_revision(job, revision, params)
+            elif job.get("function") == "shift":
+                result = draw_shift_revision(job, revision, params)
+            else:
+                raise TrajMapError("This job does not support rendering.")
     except TrajMapError as exc:
         write_result(path, {"status": "failed", "kind": "trajmap", "error": str(exc)})
         return

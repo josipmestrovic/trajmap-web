@@ -3,10 +3,14 @@
 const panel = document.getElementById("edit-panel");
 
 if (panel) {
-    const token = panel.dataset.token;
     const status = document.getElementById("render-status");
+    const postUrl = panel.dataset.renderUrl;
+    const latestUrl = panel.dataset.latestUrl;
+    const fileBase = panel.dataset.fileUrl;
     let timer = null;
     let seq = 0;
+    let pollSeq = 0;
+    const previewPanel = String(fileBase || "").indexOf("/api/examples/") === 0;
     let accepted = Number(panel.dataset.latestRevision || 0);
     let shownRevision = Number(panel.dataset.lastGood || 0);
     let inFlight = false;
@@ -130,7 +134,7 @@ if (panel) {
     }
 
     function renderUrl(revision, name) {
-        return `/api/results/${encodeURIComponent(token)}/render/${revision}/${name}`;
+        return `${fileBase}/${revision}/${name}`;
     }
 
     let swapWanted = 0;
@@ -154,11 +158,13 @@ if (panel) {
             const box = document.getElementById("render-downloads");
             if (box) box.hidden = false;
             (outputs || []).forEach((item) => {
-                const link = document.querySelector(`a[data-render-file="${item.label}"]`);
+                const fileName = item.label || item.name;
+                const link = document.querySelector(`a[data-render-file="${fileName}"]`);
                 if (!link) return;
-                link.href = renderUrl(revision, item.label);
-                const size = link.parentNode.querySelector("[data-render-size]");
-                if (size) size.textContent = String(item.size_bytes);
+                link.href = renderUrl(revision, fileName);
+                const size = link.parentNode.querySelector(`[data-render-size="${fileName}"]`)
+                    || link.parentNode.querySelector("[data-render-size]");
+                if (size) size.textContent = String(item.size_bytes ?? item.size);
             });
         };
         loader.onerror = () => {
@@ -169,8 +175,10 @@ if (panel) {
     }
 
     async function poll() {
+        const mine = ++pollSeq;
         try {
-            const res = await fetch(`/api/jobs/${encodeURIComponent(token)}/renders/latest`);
+            const res = await fetch(latestUrl);
+            if (mine !== pollSeq) return;
             if (res.status === 404) {
                 window.location.reload();
                 return;
@@ -181,6 +189,7 @@ if (panel) {
                 return;
             }
             const data = await res.json();
+            if (mine !== pollSeq) return;
             const latest = data.latest;
             if ((unconfirmed || keepFailure) && latest && latest.revision > lostBase) {
                 unconfirmed = false;
@@ -196,6 +205,10 @@ if (panel) {
                     keepFailure = true;
                 }
                 return;
+            }
+            if (previewPanel && latest && latest.revision < accepted) {
+                accepted = 0;
+                shownRevision = 0;
             }
             if (!latest || latest.revision < accepted) {
                 if (!inFlight && !refused && !keepFailure) setStatus("");
@@ -246,7 +259,7 @@ if (panel) {
         clearErrors();
         applySeismic();
         try {
-            const res = await fetch(`/api/jobs/${encodeURIComponent(token)}/renders`, {
+            const res = await fetch(postUrl, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ params: collect() }),
@@ -257,7 +270,12 @@ if (panel) {
             }
             const data = await res.json();
             if (res.status === 202) {
-                if (data.revision >= accepted) accepted = data.revision;
+                if (previewPanel && data.revision < accepted) {
+                    accepted = data.revision;
+                    shownRevision = 0;
+                } else if (data.revision >= accepted) {
+                    accepted = data.revision;
+                }
                 if (mine === seq) inFlight = false;
                 poll();
                 return;

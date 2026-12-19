@@ -2,15 +2,20 @@
 
 This module only stores rows. It does not check that the job is a map or a
 shift, and it does not delete files. A missing job is reported before insert.
-The foreign key remains the backstop.
+The foreign key remains the backstop. An example preview has no job id. Its
+pair is example_key and preview_id, and that pair expires after
+TRAJMAP_SAMPLE_PREVIEW_TTL_HOURS counted from its newest created_at.
 """
 
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
+from . import config
 from . import db as db_module
+
+PREVIEW_ANALYSES = ("map", "shift", "average")
 
 STATUS_QUEUED = "queued"
 STATUS_RUNNING = "running"
@@ -44,6 +49,58 @@ def _require_job_id(job_id) -> str:
     if not isinstance(job_id, str) or job_id == "":
         raise ValueError("Job was not found.")
     return job_id
+
+
+def _require_preview_ids(example_key, preview_id) -> tuple[str, str]:
+    from .sessions import is_hex_id
+
+    if example_key not in PREVIEW_ANALYSES:
+        raise ValueError("This example does not support rendering.")
+    if not is_hex_id(preview_id):
+        raise ValueError("Preview was not found.")
+    return example_key, preview_id
+
+
+def _as_utc(now=None) -> datetime:
+    if now is None:
+        return datetime.now(timezone.utc)
+    if isinstance(now, datetime):
+        if now.tzinfo is None:
+            return now.replace(tzinfo=timezone.utc)
+        return now
+    parsed = datetime.fromisoformat(str(now))
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=timezone.utc)
+    return parsed
+
+
+def preview_pair_expired(example_key, preview_id, now=None) -> bool:
+    """True when this preview pair has no row, or its newest row is past the TTL."""
+    if example_key not in PREVIEW_ANALYSES:
+        return True
+    from .sessions import is_hex_id
+
+    if not is_hex_id(preview_id):
+        return True
+    conn = db_module.get_connection()
+    try:
+        newest = conn.execute(
+            "SELECT MAX(created_at) FROM renders "
+            "WHERE job_id IS NULL AND example_key = ? AND preview_id = ?",
+            (example_key, preview_id),
+        ).fetchone()[0]
+    finally:
+        conn.close()
+    if not newest:
+        return True
+    try:
+        created = datetime.fromisoformat(newest)
+    except (TypeError, ValueError):
+        return True
+    if created.tzinfo is None:
+        created = created.replace(tzinfo=timezone.utc)
+    cutoff = _as_utc(now) - timedelta(hours=config.SAMPLE_PREVIEW_TTL_HOURS)
+    return created < cutoff
 
 
 def request_render(job_id, params: dict) -> int:
@@ -86,32 +143,140 @@ def request_render(job_id, params: dict) -> int:
         conn.close()
 
 
+def forget_expired_preview(example_key, preview_id) -> list[int]:
+    """Delete an expired preview pair that is not running. Returns deleted revisions.
+
+    The expiry check and the delete happen in one write transaction, so a
+    newer row inserted by another request is left alone. A later request
+    must not revive an old finished revision by writing a fresh created_at
+    onto the same pair.
+    """
+    try:
+        example_key, preview_id = _require_preview_ids(example_key, preview_id)
+    except ValueError:
+        return []
+    conn = db_module.get_connection()
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            newest = conn.execute(
+                "SELECT MAX(created_at) FROM renders "
+                "WHERE job_id IS NULL AND example_key = ? AND preview_id = ?",
+                (example_key, preview_id),
+            ).fetchone()[0]
+            if not newest:
+                conn.commit()
+                return []
+            try:
+                created = datetime.fromisoformat(newest)
+            except (TypeError, ValueError):
+                created = None
+            if created is not None and created.tzinfo is None:
+                created = created.replace(tzinfo=timezone.utc)
+            cutoff = _as_utc() - timedelta(hours=config.SAMPLE_PREVIEW_TTL_HOURS)
+            if created is not None and created >= cutoff:
+                conn.commit()
+                return []
+            running = conn.execute(
+                "SELECT 1 FROM renders WHERE job_id IS NULL AND example_key = ? "
+                "AND preview_id = ? AND status = ?",
+                (example_key, preview_id, STATUS_RUNNING),
+            ).fetchone()
+            if running is not None:
+                conn.commit()
+                return []
+            rows = conn.execute(
+                "SELECT revision FROM renders WHERE job_id IS NULL AND example_key = ? "
+                "AND preview_id = ?",
+                (example_key, preview_id),
+            ).fetchall()
+            conn.execute(
+                "DELETE FROM renders WHERE job_id IS NULL AND example_key = ? "
+                "AND preview_id = ?",
+                (example_key, preview_id),
+            )
+            conn.commit()
+            return [int(row["revision"]) for row in rows]
+        except Exception:
+            conn.rollback()
+            raise
+    finally:
+        conn.close()
+
+
+def request_preview(example_key, preview_id, params: dict) -> int:
+    """Store a queued preview and return its revision. The first revision is 1.
+
+    Older queued previews of this same pair become superseded. A running
+    preview is left as it is. A bad analysis or preview id is ValueError.
+    An expired pair is removed first, so the new request starts at 1.
+    """
+    example_key, preview_id = _require_preview_ids(example_key, preview_id)
+    forget_expired_preview(example_key, preview_id)
+    payload = json.dumps(params)
+    conn = db_module.get_connection()
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            revision = conn.execute(
+                "SELECT COALESCE(MAX(revision), 0) + 1 FROM renders "
+                "WHERE job_id IS NULL AND example_key = ? AND preview_id = ?",
+                (example_key, preview_id),
+            ).fetchone()[0]
+            conn.execute(
+                "UPDATE renders SET status = ?, finished_at = ? "
+                "WHERE job_id IS NULL AND example_key = ? AND preview_id = ? "
+                "AND status = ?",
+                (STATUS_SUPERSEDED, _now(), example_key, preview_id, STATUS_QUEUED),
+            )
+            conn.execute(
+                "INSERT INTO renders "
+                "(job_id, revision, params_json, status, created_at, example_key, preview_id) "
+                "VALUES (NULL, ?, ?, ?, ?, ?, ?)",
+                (int(revision), payload, STATUS_QUEUED, _now(), example_key, preview_id),
+            )
+            conn.commit()
+            return int(revision)
+        except Exception:
+            conn.rollback()
+            raise
+    finally:
+        conn.close()
+
+
 def count_queued(now=None) -> int:
     """Queued renders that claim_next_render would still start.
 
-    A row with no job id is not counted. A queued render whose job has
-    expired is not counted. This read and the later insert are not one
-    transaction, so concurrent requests can go a few past the cap.
+    A row with no job id and no preview pair is not counted. A queued
+    render whose job has expired is not counted. A queued preview whose
+    pair has expired is not counted. This read and the later insert are
+    not one transaction, so concurrent requests can go a few past the cap.
     """
     from . import jobs
 
     conn = db_module.get_connection()
     try:
         rows = conn.execute(
-            "SELECT job_id FROM renders WHERE status = ? AND job_id IS NOT NULL",
+            "SELECT job_id, example_key, preview_id FROM renders WHERE status = ?",
             (STATUS_QUEUED,),
         ).fetchall()
         count = 0
         for row in rows:
-            job_row = conn.execute(
-                "SELECT * FROM jobs WHERE id = ?", (row["job_id"],)
-            ).fetchone()
-            if job_row is None:
+            if row["job_id"]:
+                job_row = conn.execute(
+                    "SELECT * FROM jobs WHERE id = ?", (row["job_id"],)
+                ).fetchone()
+                if job_row is None:
+                    continue
+                job = jobs._row_to_dict(job_row)
+                if jobs.effective_status(job, now=now) == jobs.STATUS_EXPIRED:
+                    continue
+                count += 1
                 continue
-            job = jobs._row_to_dict(job_row)
-            if jobs.effective_status(job, now=now) == jobs.STATUS_EXPIRED:
-                continue
-            count += 1
+            if row["example_key"] and row["preview_id"]:
+                if preview_pair_expired(row["example_key"], row["preview_id"], now=now):
+                    continue
+                count += 1
         return count
     finally:
         conn.close()
@@ -134,11 +299,56 @@ def latest_render(job_id: str) -> dict | None:
     return _row_to_dict(row)
 
 
-def claim_next_render(now=None) -> dict | None:
-    """Take the oldest queued render whose job has not expired.
+def latest_preview(example_key, preview_id) -> dict | None:
+    """The highest revision for this preview pair, or None when it has expired."""
+    try:
+        example_key, preview_id = _require_preview_ids(example_key, preview_id)
+    except ValueError:
+        return None
+    if preview_pair_expired(example_key, preview_id):
+        return None
+    conn = db_module.get_connection()
+    try:
+        row = conn.execute(
+            "SELECT * FROM renders WHERE job_id IS NULL AND example_key = ? "
+            "AND preview_id = ? ORDER BY revision DESC LIMIT 1",
+            (example_key, preview_id),
+        ).fetchone()
+    finally:
+        conn.close()
+    if row is None:
+        return None
+    return _row_to_dict(row)
 
-    Rows with no job id are not part of this queue. An expired job leaves
-    its render queued. The returned row is running and includes started_at.
+
+def last_good_preview(example_key, preview_id) -> dict | None:
+    """The highest finished revision of an unexpired preview pair, or None."""
+    try:
+        example_key, preview_id = _require_preview_ids(example_key, preview_id)
+    except ValueError:
+        return None
+    if preview_pair_expired(example_key, preview_id):
+        return None
+    conn = db_module.get_connection()
+    try:
+        row = conn.execute(
+            "SELECT * FROM renders WHERE job_id IS NULL AND example_key = ? "
+            "AND preview_id = ? AND status = ? ORDER BY revision DESC LIMIT 1",
+            (example_key, preview_id, STATUS_FINISHED),
+        ).fetchone()
+    finally:
+        conn.close()
+    if row is None:
+        return None
+    return _row_to_dict(row)
+
+
+def claim_next_render(now=None) -> dict | None:
+    """Take the oldest queued render that is still allowed to start.
+
+    An expired job leaves its render queued. An expired preview pair does
+    the same. A row with no job id and no preview pair is skipped. The
+    returned row is running and includes started_at.
     """
     from . import jobs
 
@@ -147,19 +357,25 @@ def claim_next_render(now=None) -> dict | None:
         conn.execute("BEGIN IMMEDIATE")
         try:
             rows = conn.execute(
-                "SELECT * FROM renders WHERE status = ? AND job_id IS NOT NULL "
-                "ORDER BY created_at, id",
+                "SELECT * FROM renders WHERE status = ? ORDER BY created_at, id",
                 (STATUS_QUEUED,),
             ).fetchall()
             chosen = None
             for row in rows:
-                job_row = conn.execute(
-                    "SELECT * FROM jobs WHERE id = ?", (row["job_id"],)
-                ).fetchone()
-                if job_row is None:
+                if row["job_id"]:
+                    job_row = conn.execute(
+                        "SELECT * FROM jobs WHERE id = ?", (row["job_id"],)
+                    ).fetchone()
+                    if job_row is None:
+                        continue
+                    job = jobs._row_to_dict(job_row)
+                    if jobs.effective_status(job, now=now) == jobs.STATUS_EXPIRED:
+                        continue
+                    chosen = row
+                    break
+                if not row["example_key"] or not row["preview_id"]:
                     continue
-                job = jobs._row_to_dict(job_row)
-                if jobs.effective_status(job, now=now) == jobs.STATUS_EXPIRED:
+                if preview_pair_expired(row["example_key"], row["preview_id"], now=now):
                     continue
                 chosen = row
                 break
@@ -214,10 +430,17 @@ def mark_render_finished(render_id: int, outputs: list) -> dict:
                 return _unchanged_finish()
             job_id = row["job_id"]
             revision = int(row["revision"])
-            newer = conn.execute(
-                "SELECT 1 FROM renders WHERE job_id = ? AND revision > ?",
-                (job_id, revision),
-            ).fetchone()
+            if job_id:
+                newer = conn.execute(
+                    "SELECT 1 FROM renders WHERE job_id = ? AND revision > ?",
+                    (job_id, revision),
+                ).fetchone()
+            else:
+                newer = conn.execute(
+                    "SELECT 1 FROM renders WHERE job_id IS NULL AND example_key = ? "
+                    "AND preview_id = ? AND revision > ?",
+                    (row["example_key"], row["preview_id"], revision),
+                ).fetchone()
             if newer is not None:
                 conn.execute(
                     "UPDATE renders SET status = ?, finished_at = ? WHERE id = ?",
@@ -231,24 +454,33 @@ def mark_render_finished(render_id: int, outputs: list) -> dict:
                     "delete_own_folder": True,
                     "previous_revision": None,
                 }
-            previous = conn.execute(
-                "SELECT MAX(revision) FROM renders "
-                "WHERE job_id = ? AND status = ? AND id != ?",
-                (job_id, STATUS_FINISHED, render_id),
-            ).fetchone()[0]
+            if job_id:
+                previous = conn.execute(
+                    "SELECT MAX(revision) FROM renders "
+                    "WHERE job_id = ? AND status = ? AND id != ?",
+                    (job_id, STATUS_FINISHED, render_id),
+                ).fetchone()[0]
+            else:
+                previous = conn.execute(
+                    "SELECT MAX(revision) FROM renders "
+                    "WHERE job_id IS NULL AND example_key = ? AND preview_id = ? "
+                    "AND status = ? AND id != ?",
+                    (row["example_key"], row["preview_id"], STATUS_FINISHED, render_id),
+                ).fetchone()[0]
             conn.execute(
                 "UPDATE renders SET status = ?, finished_at = ? WHERE id = ?",
                 (STATUS_FINISHED, _now(), render_id),
             )
-            stored = {
-                "revision": revision,
-                "params": _parse_params(row["params_json"]),
-                "outputs": outputs,
-            }
-            conn.execute(
-                "UPDATE jobs SET render_json = ? WHERE id = ?",
-                (json.dumps(stored), job_id),
-            )
+            if job_id:
+                stored = {
+                    "revision": revision,
+                    "params": _parse_params(row["params_json"]),
+                    "outputs": outputs,
+                }
+                conn.execute(
+                    "UPDATE jobs SET render_json = ? WHERE id = ?",
+                    (json.dumps(stored), job_id),
+                )
             conn.commit()
             return {
                 "applied": True,
@@ -295,7 +527,8 @@ def recover_running_renders() -> list[dict]:
         conn.execute("BEGIN IMMEDIATE")
         try:
             rows = conn.execute(
-                "SELECT id, job_id, revision FROM renders WHERE status = ?",
+                "SELECT id, job_id, revision, example_key, preview_id "
+                "FROM renders WHERE status = ?",
                 (STATUS_RUNNING,),
             ).fetchall()
             if rows:
@@ -311,7 +544,13 @@ def recover_running_renders() -> list[dict]:
     finally:
         conn.close()
     return [
-        {"id": row["id"], "job_id": row["job_id"], "revision": row["revision"]}
+        {
+            "id": row["id"],
+            "job_id": row["job_id"],
+            "revision": row["revision"],
+            "example_key": row["example_key"],
+            "preview_id": row["preview_id"],
+        }
         for row in rows
     ]
 

@@ -104,6 +104,20 @@ def is_public_sample_request() -> bool:
     }
 
 
+def is_preview_read_request() -> bool:
+    """True for a preview latest or download request.
+
+    These reads use an existing session cookie. They do not create one.
+    A miss is not a token lookup.
+    """
+    from flask import request
+
+    return request.endpoint in {
+        "api.latest_example_preview",
+        "api.download_example_preview",
+    }
+
+
 class TokenBypassSessionInterface(SecureCookieSessionInterface):
     """Skip saving the cookie on a token request or a static file.
 
@@ -117,7 +131,12 @@ class TokenBypassSessionInterface(SecureCookieSessionInterface):
     def save_session(self, app, session, response):
         from flask import request
 
-        if request.endpoint == "static" or is_token_request() or is_public_sample_request():
+        if (
+            request.endpoint == "static"
+            or is_token_request()
+            or is_public_sample_request()
+            or is_preview_read_request()
+        ):
             return
         super().save_session(app, session, response)
 

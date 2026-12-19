@@ -266,10 +266,21 @@ def test_example_pages_and_files_are_public_and_a_miss_is_404(caplog):
         assert response.status_code == 200
         assert response.headers.getlist("Set-Cookie") == []
         assert "X-Robots-Tag" not in response.headers
-        assert response.headers.get("Cache-Control") != "no-store"
+        if key in ("map", "shift", "average"):
+            assert response.headers.get("Cache-Control") == "no-store"
+            assert response.headers.get("Vary") == "Cookie"
+        else:
+            assert response.headers.get("Cache-Control") != "no-store"
         text = response.get_data(as_text=True)
         assert "/samples/files/" in text
         assert "sample_data" not in text
+        if key in ("map", "shift", "average"):
+            assert 'id="edit-panel"' in text
+            assert "result.js" in text
+            assert f'data-render-url="/api/examples/{key}/renders"' in text
+        else:
+            assert 'id="edit-panel"' not in text
+            assert "result.js" not in text
     preprocessing = client.get("/example/preprocessing").get_data(as_text=True)
     assert "2-51" in preprocessing
     assert "2-50" not in preprocessing

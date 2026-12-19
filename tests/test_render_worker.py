@@ -525,3 +525,108 @@ def test_cleanup_keeps_a_job_while_its_render_is_running():
     mark_render_failed(running["id"], "done")
     delete_session_jobs(session_id)
     assert jobs.get_job(job["id"]) is None
+
+
+_PREVIEW = "ab" * 16
+
+
+def _build_examples():
+    import importlib.util
+    from pathlib import Path
+
+    from app import config
+
+    root = Path(__file__).resolve().parents[1]
+    spec = importlib.util.spec_from_file_location(
+        "build_samples", root / "scripts" / "build_samples.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    module.build_examples(Path(config.DATA_DIR))
+
+
+def _file_hashes(root):
+    import hashlib
+    from pathlib import Path
+
+    root = Path(root)
+    found = {}
+    if not root.is_dir():
+        return found
+    for path in root.rglob("*"):
+        if path.is_file():
+            found[str(path.relative_to(root))] = hashlib.sha256(path.read_bytes()).hexdigest()
+    return found
+
+
+def test_example_previews_draw_without_touching_published_files():
+    from pathlib import Path
+
+    from app import config
+    from app.render_worker import run_once
+    from app.renders import last_good_preview, request_preview
+
+    _init()
+    _build_examples()
+    catalog = _file_hashes(Path(__file__).resolve().parents[1] / "app" / "sample_data")
+    examples = _file_hashes(Path(config.DATA_DIR) / "samples" / "examples")
+    request_preview("map", _PREVIEW, {"title": "Preview map"})
+    request_preview("shift", _PREVIEW, {"title": "Preview shift"})
+    request_preview("average", _PREVIEW, {"title": "Preview average"})
+    assert run_once() is True
+    assert run_once() is True
+    assert run_once() is True
+    preview_root = config.DATA_DIR / "sample-previews" / _PREVIEW
+    assert (preview_root / "map" / "1" / "map.png").is_file()
+    assert (preview_root / "shift" / "1" / "graph.png").is_file()
+    assert (preview_root / "shift" / "1" / "shift.csv").is_file()
+    assert (preview_root / "average" / "1" / "map.png").is_file()
+    assert last_good_preview("map", _PREVIEW)["revision"] == 1
+    assert _file_hashes(Path(__file__).resolve().parents[1] / "app" / "sample_data") == catalog
+    assert _file_hashes(Path(config.DATA_DIR) / "samples" / "examples") == examples
+
+
+def test_a_newer_preview_revision_removes_the_previous_folder():
+    from app import config
+    from app.render_worker import run_once
+    from app.renders import request_preview
+
+    _init()
+    _build_examples()
+    request_preview("map", _PREVIEW, {"title": "One"})
+    assert run_once() is True
+    request_preview("map", _PREVIEW, {"title": "Two"})
+    assert run_once() is True
+    root = config.DATA_DIR / "sample-previews" / _PREVIEW / "map"
+    assert not (root / "1").exists()
+    assert (root / "2" / "map.png").is_file()
+
+
+def test_a_failed_preview_removes_its_revision_folder():
+    from app import config
+    from app.render_worker import run_once
+    from app.renders import request_preview
+
+    _init()
+    _build_examples()
+    request_preview("map", _PREVIEW, {"cmap": 99})
+    assert run_once() is True
+    folder = config.DATA_DIR / "sample-previews" / _PREVIEW / "map" / "1"
+    assert not folder.exists()
+
+
+def test_startup_recovery_removes_a_partial_preview_folder():
+    from app import config
+    from app.render_worker import recover_partial_folders
+    from app.renders import claim_next_render, latest_preview, request_preview
+
+    _init()
+    request_preview("map", _PREVIEW, {"title": "Partial"})
+    claimed = claim_next_render()
+    folder = config.DATA_DIR / "sample-previews" / _PREVIEW / "map" / "1"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "map.png").write_bytes(b"partial")
+    recover_partial_folders()
+    assert not folder.exists()
+    assert latest_preview("map", _PREVIEW)["status"] == "failed"
+    assert claimed["preview_id"] == _PREVIEW

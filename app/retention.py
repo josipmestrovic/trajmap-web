@@ -1,4 +1,4 @@
-"""Delete expired jobs, unused uploads, and empty session folders.
+"""Delete expired jobs, unused uploads, empty session folders, and expired example previews.
 
 The worker calls run_cleanup at start and on an interval. That deletes
 expired jobs first, then uploads no remaining job uses, then a session
@@ -13,6 +13,12 @@ Each run also deletes rows whose session folder is already missing, except
 queued and running. A database error is logged and tried again next time.
 A session that cannot be deleted is logged and skipped.
 The database file is outside this walk. The sample matrix ships with the app.
+Example previews live under data/sample-previews/. An analysis folder is
+deleted when that visitor's preview of that analysis is past
+TRAJMAP_SAMPLE_PREVIEW_TTL_HOURS, unless a render of that pair is still
+running. A folder with no database row is deleted when it is older than
+that same TTL. The visitor folder is removed once it is empty. Catalog
+files and published examples are not part of this walk.
 A .meta.json beside an upload is kept while that upload is still referenced,
 deleted with the upload, and swept once the upload is already gone.
 """
@@ -986,8 +992,146 @@ def _old_tombstone_hashes(cutoff: datetime) -> list[str]:
     return found
 
 
+def _preview_root() -> Path:
+    return Path(config.DATA_DIR) / "sample-previews"
+
+
+def _folder_mtime(path: Path) -> datetime | None:
+    try:
+        return datetime.fromtimestamp(path.stat().st_mtime, timezone.utc)
+    except OSError:
+        return None
+
+
+def drop_preview_revisions(preview_id: str, analysis: str, revisions: list[int]) -> None:
+    """Delete only the named revision folders of one preview pair."""
+    root = _preview_root() / preview_id / analysis
+    for revision in revisions:
+        folder = root / str(int(revision))
+        if folder.is_dir() and not folder.is_symlink():
+            try:
+                shutil.rmtree(folder)
+            except OSError:
+                logger.exception("Could not delete preview folder %s.", folder)
+    try:
+        root.rmdir()
+    except OSError:
+        pass
+    try:
+        (_preview_root() / preview_id).rmdir()
+    except OSError:
+        pass
+
+
+def sweep_example_previews(now=None, dry_run: bool = False) -> list[str]:
+    """Delete expired preview rows and folders. dry_run deletes nothing.
+
+    Each (preview_id, analysis) pair expires on its own. A running preview
+    is kept. An orphan folder with no row is deleted when it is older than
+    the TTL. The visitor folder is removed once it is empty.
+    """
+    moment = _as_utc(now)
+    cutoff = moment - timedelta(hours=config.SAMPLE_PREVIEW_TTL_HOURS)
+    removed: list[str] = []
+    conn = db.get_connection()
+    try:
+        pairs = conn.execute(
+            "SELECT DISTINCT preview_id, example_key FROM renders "
+            "WHERE job_id IS NULL AND preview_id IS NOT NULL AND example_key IS NOT NULL"
+        ).fetchall()
+        live_pairs = set()
+        for row in pairs:
+            preview_id = row["preview_id"]
+            analysis = row["example_key"]
+            live_pairs.add((preview_id, analysis))
+            running = conn.execute(
+                "SELECT 1 FROM renders WHERE job_id IS NULL AND preview_id = ? "
+                "AND example_key = ? AND status = 'running'",
+                (preview_id, analysis),
+            ).fetchone()
+            if running is not None:
+                continue
+            newest = conn.execute(
+                "SELECT MAX(created_at) FROM renders WHERE job_id IS NULL "
+                "AND preview_id = ? AND example_key = ?",
+                (preview_id, analysis),
+            ).fetchone()[0]
+            try:
+                created = datetime.fromisoformat(newest)
+            except (TypeError, ValueError):
+                created = cutoff - timedelta(seconds=1)
+            if created.tzinfo is None:
+                created = created.replace(tzinfo=timezone.utc)
+            if created >= cutoff:
+                continue
+            relative = f"{preview_id}/{analysis}"
+            removed.append(relative)
+            if dry_run:
+                continue
+            conn.execute(
+                "DELETE FROM renders WHERE job_id IS NULL AND preview_id = ? "
+                "AND example_key = ?",
+                (preview_id, analysis),
+            )
+            conn.commit()
+            folder = _preview_root() / preview_id / analysis
+            if folder.is_dir() and not folder.is_symlink():
+                try:
+                    shutil.rmtree(folder)
+                except OSError:
+                    logger.exception("Could not delete preview folder %s.", folder)
+            parent = _preview_root() / preview_id
+            try:
+                parent.rmdir()
+            except OSError:
+                pass
+    finally:
+        conn.close()
+
+    root = _preview_root()
+    if not root.is_dir() or root.is_symlink():
+        return removed
+    try:
+        visitors = list(root.iterdir())
+    except OSError:
+        logger.exception("Could not list %s.", root)
+        return removed
+    for visitor in visitors:
+        if visitor.is_symlink() or not visitor.is_dir():
+            continue
+        try:
+            analyses = list(visitor.iterdir())
+        except OSError:
+            logger.exception("Could not list %s.", visitor)
+            continue
+        for folder in analyses:
+            if folder.is_symlink() or not folder.is_dir():
+                continue
+            if (visitor.name, folder.name) in live_pairs:
+                continue
+            stamped = _folder_mtime(folder)
+            if stamped is None or stamped >= cutoff:
+                continue
+            relative = f"{visitor.name}/{folder.name}"
+            if relative not in removed:
+                removed.append(relative)
+            if dry_run:
+                continue
+            try:
+                shutil.rmtree(folder)
+            except OSError:
+                logger.exception("Could not delete orphan preview folder %s.", folder)
+        if dry_run:
+            continue
+        try:
+            visitor.rmdir()
+        except OSError:
+            pass
+    return removed
+
+
 def run_cleanup(now=None, dry_run: bool = False):
-    """Delete expired jobs, unused uploads, empty sessions, and old tombstones.
+    """Delete expired jobs, unused uploads, empty sessions, old tombstones, and expired previews.
 
     A failed step does not stop the next. dry_run reports what a real run
     would delete and deletes nothing. A real run returns the expired job ids.
@@ -1023,6 +1167,11 @@ def run_cleanup(now=None, dry_run: bool = False):
             delete_orphan_job_rows()
         except Exception:
             logger.exception("Could not delete rows for a missing session folder.")
+    previews: list[str] = []
+    try:
+        previews = sweep_example_previews(now, dry_run=dry_run)
+    except Exception:
+        logger.exception("Could not delete expired example previews.")
     if not dry_run:
         return deleted
     uploads: list[str] = []
@@ -1037,4 +1186,5 @@ def run_cleanup(now=None, dry_run: bool = False):
         "uploads": uploads,
         "sessions": emptied,
         "tombstones": tombstones,
+        "previews": previews,
     }
