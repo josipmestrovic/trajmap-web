@@ -169,6 +169,18 @@ def test_result_page_labels_only_sample_jobs():
     assert jobs.get_job(sample.get_json()["job_id"])["is_sample"] == 1
 
 
+def test_sample_preload_cancels_an_earlier_upload_and_waits_for_the_cap():
+    script = (Path(__file__).resolve().parents[1] / "app" / "static" / "analyze.js").read_text(
+        encoding="utf-8"
+    )
+    fill = script.split("function fillSampleSlot", 1)[1].split("function clearExtraAverageRows", 1)[0]
+    assert "cancelUpload(input)" in fill
+    average = script.split('analysis === "average"', 1)[1].split('analysis === "difference"', 1)[0]
+    assert "await loadAverageCap()" in average
+    assert "clearExtraAverageRows()" in average
+    assert "averageCap < 3" in average
+
+
 def test_analyze_sample_query_creates_no_job_or_upload():
     import sqlite3
 

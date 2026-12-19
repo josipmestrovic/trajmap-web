@@ -8,7 +8,9 @@
 // result stores a residue count and a frame count, the shift form uses them. The browser
 // polls /api/jobs/<token> while it waits and opens /result/<token>. Average
 // is its own section. Its cap comes from GET /api/limits and falls back to
-// eight. Difference is a later section and always uses exactly two, A minus B.
+// eight. /analyze?sample=<analysis> fills catalog files after that list loads.
+// A file chosen before the fill is cancelled so Run sends the sample id.
+// Difference is a later section and always uses exactly two, A minus B.
 // The page sends at most two uploads at once. A second Run click in a section
 // does nothing until the first one finishes. The Run button stays enabled.
 // While a job runs, the status line shows the elapsed time. Any status other
@@ -255,8 +257,19 @@ function showSampleName(input, filename) {
 }
 
 function fillSampleSlot(input, entry) {
+    cancelUpload(input);
+    input.value = "";
     sampleSlots.set(input, { sample: entry.id });
     showSampleName(input, entry.filename);
+}
+
+function clearExtraAverageRows() {
+    [...document.querySelectorAll("#average-extra .average-row")].forEach((row) => {
+        const file = row.querySelector("input[type=file]");
+        if (file) cancelUpload(file);
+        row.remove();
+    });
+    updateAverageControls();
 }
 
 async function applySampleMode() {
@@ -306,6 +319,12 @@ async function applySampleMode() {
         document.getElementById("y-min").value = "0";
         document.getElementById("y-max").value = "2";
     } else if (analysis === "average") {
+        await loadAverageCap();
+        if (averageCap < 3) {
+            note.textContent = "The average sample needs three matrices, and the current limit is lower.";
+            return;
+        }
+        clearExtraAverageRows();
         fillSampleSlot(document.getElementById("matrix-a-file"), byId.avg1A);
         fillSampleSlot(document.getElementById("matrix-b-file"), byId.avg2A);
         document.getElementById("average-add").click();
