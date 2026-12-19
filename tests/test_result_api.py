@@ -32,7 +32,7 @@ def test_build_result_for_a_finished_job_lists_files_and_hides_the_row():
     job_id = jobs.create_job(
         _SESSION,
         "matrix2map",
-        {"csv_path": f"uploads/{'a' * 32}_matrix.csv", "title": "secret"},
+        {"csv_path": f"uploads/{'a' * 32}_matrix.csv", "title": "Map"},
     )
     jobs.mark_finished(job_id, ["map.png", "missing.csv"], {"secret": "hidden"})
     folder = config.SESSIONS_DIR / _SESSION / "results" / job_id
@@ -54,8 +54,8 @@ def test_build_result_for_a_finished_job_lists_files_and_hides_the_row():
     assert "results/" not in raw
     assert job_id not in raw
     assert _SESSION not in raw
-    assert "secret" not in raw
     assert "hidden" not in raw
+    assert {"label": "Title", "value": "Map"} in body["params_summary"]
     assert body["render"] == {
         "latest_status": None,
         "latest_revision": None,
@@ -172,10 +172,12 @@ def test_unfinished_and_expired_jobs_have_no_metadata():
         _SESSION, "preprocess", {}, expires_at="2000-01-01T00:00:00+00:00"
     )
     jobs.mark_finished(expired, ["matrix.csv"], {"n_residues": 10, "n_frames": 5})
-    assert build_result(jobs.get_job(expired)["token"]) == {
+    expired_body = build_result(jobs.get_job(expired)["token"])
+    assert expired_body == {
         "status": "expired",
         "outputs": [],
     }
+    assert "params_summary" not in expired_body
 
 
 def test_get_by_token_returns_the_public_job():
@@ -423,3 +425,227 @@ def test_a_trailing_slash_on_a_token_url_sets_no_cookie():
     assert hex_response.get_json() == {"error": "Job not found."}
     assert hex_response.headers.getlist("Set-Cookie") == []
     assert hex_response.headers["X-Robots-Tag"] == "noindex, nofollow"
+
+
+def _summary(token):
+    body = build_result(token)
+    return {row["label"]: row["value"] for row in body["params_summary"]}
+
+
+def _assert_summary_is_public(job_id, token):
+    raw = json.dumps(build_result(token)["params_summary"])
+    assert "uploads/" not in raw
+    assert "results/" not in raw
+    assert "csv_from_job" not in raw
+    assert job_id not in raw
+    assert _SESSION not in raw
+
+
+def test_params_summary_covers_each_function_and_hides_paths():
+    _ready()
+    prefix = "a" * 32
+    cases = (
+        (
+            "preprocess",
+            {
+                "topology_path": f"uploads/{prefix}_top.pdb",
+                "trajectory_path": f"uploads/{prefix}_run.dcd",
+                "molecule": "dna",
+                "stride": 2,
+            },
+            {
+                "Analysis": "Preprocessing",
+                "Molecule": "DNA",
+                "Stride": "2",
+                "Topology": "top.pdb",
+                "Trajectory": "run.dcd",
+            },
+        ),
+        (
+            "matrix2map",
+            {
+                "csv_path": f"uploads/{prefix}_matrix.csv",
+                "cmap": 1,
+                "vmin": -2,
+                "vmax": 2,
+                "aspect": 1,
+                "x_major": 10,
+                "title": "Map",
+            },
+            {
+                "Analysis": "Trajectory map",
+                "Source": "matrix.csv",
+                "Colormap": "seismic",
+                "Value range": "-2 to 2",
+                "Aspect": "square",
+                "X major": "10",
+                "X minor": "auto",
+                "Title": "Map",
+            },
+        ),
+        (
+            "shift",
+            {
+                "csv_path": f"uploads/{prefix}_matrix.csv",
+                "res1": 4,
+                "res2": 4,
+                "time1": 2,
+                "time2": 8,
+                "roll_avg": 0,
+                "y_max": 3,
+                "dpi": 150,
+            },
+            {
+                "Analysis": "Shift graph",
+                "Residues": "4",
+                "Frames": "2–8",
+                "Rolling average": "off",
+                "Y range": "0 to 3",
+                "Color": "black",
+                "DPI": "150",
+            },
+        ),
+        (
+            "matrix_average",
+            {
+                "csv_paths": [
+                    f"uploads/{prefix}_one.csv",
+                    f"uploads/{prefix}_two.csv",
+                ],
+            },
+            {"Analysis": "Average", "Matrices": "2"},
+        ),
+        (
+            "matrix_subtract",
+            {
+                "csv_path_a": f"uploads/{prefix}_left.csv",
+                "csv_path_b": f"uploads/{prefix}_right.csv",
+            },
+            {"Analysis": "Difference", "Matrix A": "left.csv", "Matrix B": "right.csv"},
+        ),
+    )
+    for function, params, expected in cases:
+        job_id = jobs.create_job(_SESSION, function, params)
+        token = jobs.get_job(job_id)["token"]
+        summary = _summary(token)
+        for label, value in expected.items():
+            assert summary[label] == value
+        if function == "matrix_average":
+            values = [row["value"] for row in build_result(token)["params_summary"]]
+            assert "one.csv" in values
+            assert "two.csv" in values
+        if function == "preprocess":
+            assert summary["Source"] == "run.dcd"
+        _assert_summary_is_public(job_id, token)
+
+    single = jobs.create_job(
+        _SESSION,
+        "preprocess",
+        {
+            "topology_path": f"uploads/{prefix}_solo.pdb",
+            "trajectory_path": f"uploads/{prefix}_solo.pdb",
+            "molecule": "protein",
+        },
+    )
+    single_summary = _summary(jobs.get_job(single)["token"])
+    assert single_summary["Molecule"] == "Protein"
+    assert single_summary["Stride"] == "1"
+    assert "Trajectory" not in single_summary
+
+
+def test_params_summary_is_on_every_live_status():
+    _ready()
+    running = jobs.create_job(_SESSION, "shift", {"res1": 1, "res2": 2, "time1": 2, "time2": 4})
+    jobs.claim_next_job()
+    queued = jobs.create_job(_SESSION, "shift", {"res1": 1, "res2": 2, "time1": 2, "time2": 4})
+    failed = jobs.create_job(_SESSION, "shift", {"res1": 1, "res2": 2, "time1": 2, "time2": 4})
+    jobs.mark_failed(failed, "ended")
+    finished = jobs.create_job(_SESSION, "shift", {"res1": 1, "res2": 2, "time1": 2, "time2": 4})
+    jobs.mark_finished(finished, ["graph.png"], {})
+    for job_id, status in (
+        (queued, "queued"),
+        (running, "running"),
+        (failed, "failed"),
+        (finished, "finished"),
+    ):
+        body = build_result(jobs.get_job(job_id)["token"])
+        assert body["status"] == status
+        assert body["params_summary"][0] == {"label": "Analysis", "value": "Shift graph"}
+
+
+def test_params_summary_follows_the_render_the_page_shows():
+    from app import renders
+
+    _ready()
+    job_id = jobs.create_job(
+        _SESSION,
+        "matrix2map",
+        {"csv_path": "uploads/matrix.csv", "title": "Old", "cmap": 0},
+    )
+    jobs.mark_finished(job_id, ["map.png"], {})
+    token = jobs.get_job(job_id)["token"]
+    renders.request_render(job_id, {"title": "Queued", "cmap": 2})
+    assert _summary(token)["Title"] == "Queued"
+    assert _summary(token)["Colormap"] == "viridis capped"
+    claimed = renders.claim_next_render()
+    renders.mark_render_finished(claimed["id"], ["map.png"])
+    assert _summary(token)["Title"] == "Queued"
+
+    shift_id = jobs.create_job(
+        _SESSION,
+        "shift",
+        {
+            "csv_path": "uploads/matrix.csv",
+            "res1": 1,
+            "res2": 2,
+            "time1": 2,
+            "time2": 6,
+            "title": "First",
+        },
+    )
+    jobs.mark_finished(shift_id, ["graph.png"], {})
+    renders.request_render(shift_id, {"title": "Redraw", "time2": 9})
+    shift_token = jobs.get_job(shift_id)["token"]
+    assert _summary(shift_token)["Title"] == "Redraw"
+    assert _summary(shift_token)["Frames"] == "2–9"
+
+
+def test_params_summary_for_a_child_names_the_parent_file():
+    _ready()
+    parent = jobs.create_job(
+        _SESSION,
+        "preprocess",
+        {
+            "topology_path": "uploads/top.pdb",
+            "trajectory_path": "uploads/run.dcd",
+            "molecule": "protein",
+        },
+    )
+    jobs.mark_finished(parent, ["matrix.csv"], {})
+    child = jobs.create_job(
+        _SESSION,
+        "matrix2map",
+        {"csv_from_job": parent, "title": "Child"},
+        parent_job_id=parent,
+    )
+    token = jobs.get_job(child)["token"]
+    summary = _summary(token)
+    assert summary["Source"] == "run.dcd"
+    assert summary["Title"] == "Child"
+    _assert_summary_is_public(child, token)
+    assert parent not in json.dumps(build_result(token)["params_summary"])
+
+
+def test_params_summary_tolerates_broken_stored_params():
+    _ready()
+    job_id = jobs.create_job(
+        _SESSION,
+        "preprocess",
+        {"molecule": ["protein"], "stride": {"n": 1}, "topology_path": 12},
+    )
+    body = build_result(jobs.get_job(job_id)["token"])
+    assert body["params_summary"][0]["label"] == "Analysis"
+    summary = {row["label"]: row["value"] for row in body["params_summary"]}
+    assert summary["Stride"] == "1"
+    assert "Molecule" not in summary
+    assert "Topology" not in summary

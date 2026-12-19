@@ -1,21 +1,38 @@
 """What a token request may show or send.
 
 build_result is the public job. It never includes a session id, a filesystem
-path, or the stored metadata dict. A finished job may include n_residues
-and n_frames when those stored values are ints. A child adds the parent
-token, and a preprocess job adds the token of each live child. output_file
-is the one finished file a download may send. It does not create directories.
-latest_render_body is the public render status: the newest request and the
-last good render, with file ids and no paths.
+path, or the stored metadata dict. params_summary is a list of label and
+value rows for every status except expired. A finished job may include
+n_residues and n_frames when those stored values are ints. A child adds
+the parent token, and a preprocess job adds the token of each live child.
+output_file is the one finished file a download may send. It does not
+create directories. latest_render_body is the public render status: the
+newest request and the last good render, with file ids and no paths.
 """
 
 from __future__ import annotations
 
+import math
 from pathlib import Path
 
 from . import config, db, jobs, renders, sessions
 from .validation import map_color_limits
 from .limits import _whole_minutes
+
+_ANALYSIS_NAMES = {
+    "preprocess": "Preprocessing",
+    "matrix2map": "Trajectory map",
+    "shift": "Shift graph",
+    "matrix_average": "Average",
+    "matrix_subtract": "Difference",
+}
+_COLORMAPS = {
+    0: "magma",
+    1: "seismic",
+    2: "viridis capped",
+    3: "seismic capped",
+    4: "viridis segmented",
+}
 
 _FAILURE_STATUSES = {
     jobs.STATUS_FAILED,
@@ -471,6 +488,161 @@ def _public_metadata(job: dict) -> dict:
     return kept
 
 
+def _text(value) -> str:
+    """A public string, or empty when the stored value cannot be shown."""
+    if value is None or isinstance(value, bool):
+        return ""
+    if isinstance(value, int):
+        return str(value)
+    if isinstance(value, float):
+        if not math.isfinite(value):
+            return ""
+        if value.is_integer():
+            return str(int(value))
+        return str(value)
+    if isinstance(value, str):
+        return value
+    return ""
+
+
+def _add(rows: list[dict], label: str, value: str) -> None:
+    if value:
+        rows.append({"label": label, "value": value})
+
+
+def _file_name(value) -> str:
+    """Upload or sample file name. Empty when the stored value is not a file."""
+    try:
+        label = jobs._file_label(value)
+    except Exception:
+        return ""
+    if not isinstance(label, str) or not label:
+        return ""
+    if "/" in label or "\\" in label:
+        return ""
+    return label
+
+
+def _shown_or_job(job: dict) -> dict:
+    try:
+        shown = _shown_params(job)
+    except Exception:
+        shown = job.get("params") or {}
+    return shown if isinstance(shown, dict) else {}
+
+
+def _public_params_summary(job: dict) -> list[dict]:
+    """Label and value rows for one job. No path, session id, or internal id."""
+    rows: list[dict] = []
+    function = job.get("function")
+    name = _ANALYSIS_NAMES.get(function) if isinstance(function, str) else None
+    _add(rows, "Analysis", name or _text(function))
+    try:
+        source = _source_label(job)
+    except Exception:
+        source = ""
+    _add(rows, "Source", source if isinstance(source, str) else "")
+    params = job.get("params") if isinstance(job.get("params"), dict) else {}
+    try:
+        if function == "preprocess":
+            _preprocess_summary(rows, params)
+        elif function == "matrix2map":
+            _map_summary(rows, _shown_or_job(job))
+        elif function == "shift":
+            _shift_summary(rows, _shown_or_job(job))
+        elif function == "matrix_average":
+            _average_summary(rows, params)
+        elif function == "matrix_subtract":
+            _subtract_summary(rows, params)
+    except Exception:
+        return rows
+    return rows
+
+
+def _preprocess_summary(rows: list[dict], params: dict) -> None:
+    molecule = params.get("molecule")
+    if isinstance(molecule, str) and molecule.lower() == "protein":
+        _add(rows, "Molecule", "Protein")
+    elif isinstance(molecule, str) and molecule.lower() == "dna":
+        _add(rows, "Molecule", "DNA")
+    stride = params["stride"] if "stride" in params else 1
+    _add(rows, "Stride", _text(stride) or "1")
+    topology = params.get("topology_path")
+    trajectory = params.get("trajectory_path")
+    _add(rows, "Topology", _file_name(topology))
+    if trajectory is not None and trajectory != topology:
+        _add(rows, "Trajectory", _file_name(trajectory))
+
+
+def _map_summary(rows: list[dict], params: dict) -> None:
+    cmap = params.get("cmap", 0)
+    try:
+        code = int(cmap)
+    except (TypeError, ValueError):
+        code = None
+    if code in _COLORMAPS:
+        _add(rows, "Colormap", _COLORMAPS[code])
+        try:
+            vmin, vmax = map_color_limits(params, code)
+            _add(rows, "Value range", f"{_text(vmin)} to {_text(vmax)}")
+        except Exception:
+            pass
+    aspect = params.get("aspect", 0)
+    _add(rows, "Aspect", "square" if aspect == 1 or aspect == "1" else "auto")
+    for key, label in (
+        ("x_major", "X major"),
+        ("x_minor", "X minor"),
+        ("y_major", "Y major"),
+        ("y_minor", "Y minor"),
+    ):
+        if key not in params or params.get(key) is None:
+            _add(rows, label, "auto")
+        else:
+            _add(rows, label, _text(params.get(key)))
+    _add(rows, "Title", _text(params.get("title")))
+
+
+def _shift_summary(rows: list[dict], params: dict) -> None:
+    res1, res2 = _text(params.get("res1")), _text(params.get("res2"))
+    if res1 and res2:
+        _add(rows, "Residues", res1 if res1 == res2 else f"{res1}–{res2}")
+    time1, time2 = _text(params.get("time1")), _text(params.get("time2"))
+    if time1 and time2:
+        _add(rows, "Frames", f"{time1}–{time2}")
+    roll = params.get("roll_avg", 0)
+    _add(rows, "Rolling average", "off" if roll in (0, 0.0, None, "0") else _text(roll))
+    y_min = _text(params["y_min"]) if "y_min" in params and params.get("y_min") is not None else "0"
+    y_max = _text(params["y_max"]) if "y_max" in params and params.get("y_max") is not None else "auto"
+    _add(rows, "Y range", f"{y_min} to {y_max}")
+    color = _text(params.get("color")) or "black"
+    _add(rows, "Color", color)
+    _add(rows, "Title", _text(params.get("title")))
+    _add(rows, "Label", _text(params.get("label")))
+    for key, label in (
+        ("x_step", "X step"),
+        ("y_step", "Y step"),
+        ("x_tick", "X tick"),
+        ("y_tick", "Y tick"),
+        ("dpi", "DPI"),
+    ):
+        if key in params:
+            _add(rows, label, _text(params.get(key)))
+
+
+def _average_summary(rows: list[dict], params: dict) -> None:
+    paths = params.get("csv_paths")
+    if not isinstance(paths, list):
+        return
+    _add(rows, "Matrices", str(len(paths)))
+    for path in paths:
+        _add(rows, "Matrix", _file_name(path))
+
+
+def _subtract_summary(rows: list[dict], params: dict) -> None:
+    _add(rows, "Matrix A", _file_name(params.get("csv_path_a")))
+    _add(rows, "Matrix B", _file_name(params.get("csv_path_b")))
+
+
 def _expired() -> dict:
     return {"status": jobs.STATUS_EXPIRED, "outputs": []}
 
@@ -534,6 +706,7 @@ def build_result(token) -> dict | None:
         "jobs_ahead": _jobs_ahead(job),
         "max_runtime_minutes": _max_runtime_minutes(job["function"]),
         "params": {"source": _source_label(job)},
+        "params_summary": _public_params_summary(job),
         "sample_data": bool(job.get("is_sample")),
     }
     if status == jobs.STATUS_FINISHED:

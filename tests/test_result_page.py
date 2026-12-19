@@ -403,6 +403,10 @@ def test_a_finished_shift_names_the_matrix_file():
     text = app.test_client().get("/result/" + token).get_data(as_text=True)
     assert "Function: shift" in text
     assert "Source: sample_matrix.csv" in text
+    assert "uploads/" not in text
+    assert session_id not in text
+    assert job_id not in text
+    assert "params_summary" not in text
 
 
 def test_a_stored_shift_graph_names_its_csv():
