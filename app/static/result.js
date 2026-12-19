@@ -188,7 +188,10 @@ if (panel) {
                 if (good && good.revision > shownRevision) swapImage(good.revision, good.outputs);
                 setStatus("The render could not be started.");
                 if (Date.now() < unconfirmedUntil) setTimeout(poll, 500);
-                else unconfirmed = false;
+                else {
+                    unconfirmed = false;
+                    refused = true;
+                }
                 return;
             }
             if (!latest || latest.revision < accepted) {
@@ -224,6 +227,7 @@ if (panel) {
     async function send() {
         if (!limitsReady()) {
             inFlight = false;
+            unconfirmed = false;
             clearErrors();
             setStatus("");
             return;
