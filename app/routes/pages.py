@@ -13,7 +13,7 @@ from __future__ import annotations
 from flask import Blueprint, render_template
 
 from ..limits import current_limits
-from ..result_view import build_result
+from ..result_view import build_result, edit_panel
 
 pages_bp = Blueprint("pages", __name__)
 
@@ -80,4 +80,10 @@ def result_page(token: str):
         return page, 404
     if view.get("status") == "expired":
         return render_template("result.html", expired=True, message=_EXPIRED)
-    return render_template("result.html", view=view, when=_utc_label, token=token)
+    return render_template(
+        "result.html",
+        view=view,
+        when=_utc_label,
+        token=token,
+        edit=edit_panel(token),
+    )

@@ -276,7 +276,8 @@ def test_a_finished_map_links_the_file_and_shows_the_image(tmp_path):
         assert "sessions/" not in text
         assert "http://" not in text
         assert "https://" not in text
-        assert "hidden" not in text
+        assert 'class="field-error error"' in text
+        assert " hidden>" in text
         assert str(tmp_path) not in text
 
 
@@ -436,6 +437,48 @@ def test_a_finished_job_with_no_input_name_omits_the_source_line():
     text = app.test_client().get("/result/" + token).get_data(as_text=True)
     assert "Function: matrix2map" in text
     assert "Source:" not in text
+
+
+def test_the_edit_panel_is_only_on_a_finished_map_or_shift():
+    from app import create_app, jobs
+
+    _ready()
+    app = create_app()
+    client = app.test_client()
+    session_id = "cd" * 16
+    map_id = jobs.create_job(session_id, "matrix2map", {"title": "Map", "label": "region"})
+    jobs.mark_finished(map_id, ["map.png"], {})
+    map_token = jobs.get_job(map_id)["token"]
+    map_page = client.get("/result/" + map_token).get_data(as_text=True)
+    assert 'id="edit-panel"' in map_page
+    assert 'data-field="cmap"' in map_page
+    assert 'data-error-for="vmax"' in map_page
+
+    shift_id = jobs.create_job(
+        session_id, "shift", {"res1": 1, "res2": 2, "time1": 2, "time2": 4, "label": "pair"}
+    )
+    jobs.mark_finished(shift_id, ["shift.csv", "graph.png"], {})
+    shift_page = client.get("/result/" + jobs.get_job(shift_id)["token"]).get_data(as_text=True)
+    assert 'id="edit-panel"' in shift_page
+    assert 'data-field="label"' in shift_page
+    assert 'value="pair"' in shift_page
+
+    diff_id = jobs.create_job(session_id, "matrix_subtract", {})
+    jobs.mark_finished(diff_id, ["difference.csv"], {})
+    diff_page = client.get("/result/" + jobs.get_job(diff_id)["token"]).get_data(as_text=True)
+    assert 'id="edit-panel"' not in diff_page
+
+    pre_id = jobs.create_job(session_id, "preprocess", {})
+    jobs.mark_finished(pre_id, ["matrix.csv"], {})
+    pre_page = client.get("/result/" + jobs.get_job(pre_id)["token"]).get_data(as_text=True)
+    assert 'id="edit-panel"' not in pre_page
+
+    expired_id = jobs.create_job(
+        session_id, "matrix2map", {"title": "Old"}, expires_at="2000-01-01T00:00:00+00:00"
+    )
+    jobs.mark_finished(expired_id, ["map.png"], {})
+    expired_page = client.get("/result/" + jobs.get_job(expired_id)["token"]).get_data(as_text=True)
+    assert 'id="edit-panel"' not in expired_page
 
 
 def test_a_finished_map_shows_the_last_good_render_image():
