@@ -87,7 +87,7 @@ A token lookup is that page, those downloads, `GET /api/jobs/<token>`, and the t
 
 `/samples` lists the committed catalog. The files live in `app/sample_data/` and are not deleted with a job. `GET /api/samples` returns the same list as JSON, without a filesystem path. `GET /samples/files/<id>` downloads one file. `GET /samples/bundle.zip` downloads `data/samples/trajmap-sample-data.zip`. That zip is not committed. Build it with `python scripts/build_samples.py zip`, or `python scripts/build_samples.py zip --data-dir <folder>`. A missing zip is 404. These pages set no session cookie. A miss does not count toward the token lookup limit.
 
-`python scripts/build_samples.py matrices --source <folder>` regenerates the catalog from the original trajectory files. `python scripts/build_samples.py verify` checks every catalog matrix. The older `app/sample_data/sample_matrix.csv` and `POST /api/sample` are unchanged.
+`python scripts/build_samples.py matrices --source <folder>` regenerates the catalog from the original trajectory files. `python scripts/build_samples.py verify` checks every catalog matrix. Catalog files keep LF line endings, and the manifest size and SHA-256 are those bytes. The older `app/sample_data/sample_matrix.csv` and `POST /api/sample` are unchanged.
 
 ## Tests
 

@@ -3,6 +3,8 @@
 The source directory is passed with --source. This script does not assume
 where those files live. Preprocessing runs in a temporary directory because
 the core writes traj2pdb_output.pdb in the current working directory.
+Catalog files are written with LF line endings so the published size and
+hash stay the same on every platform.
 
     python scripts/build_samples.py matrices --source <trajectory-folder>
     python scripts/build_samples.py verify
@@ -45,6 +47,12 @@ CATALOG_MATRICES = (
 )
 
 
+def _keep_lf(path: Path) -> None:
+    """Store catalog text with LF so the published size and hash stay stable."""
+    data = path.read_bytes().replace(b"\r\n", b"\n").replace(b"\r", b"\n")
+    path.write_bytes(data)
+
+
 def _require_source(source: Path, relative: str) -> Path:
     path = source / relative
     if not path.is_file():
@@ -65,21 +73,28 @@ def build_matrices(source: Path) -> None:
     SAMPLE_DIR.mkdir(parents=True, exist_ok=True)
     target_pdb = SAMPLE_DIR / "test_protein.pdb"
     target_pdb.write_bytes(protein.read_bytes())
-    _preprocess(target_pdb, target_pdb, 1, "protein", SAMPLE_DIR / "protein_matrix.csv")
+    _keep_lf(target_pdb)
+    protein_csv = SAMPLE_DIR / "protein_matrix.csv"
+    _preprocess(target_pdb, target_pdb, 1, "protein", protein_csv)
+    _keep_lf(protein_csv)
     for name, topology, trajectory in DNA_RUNS:
+        out_csv = MATRIX_DIR / f"{name}.csv"
         _preprocess(
             _require_source(source, "test_data/" + topology),
             _require_source(source, "test_data/" + trajectory),
             2,
             "dna",
-            MATRIX_DIR / f"{name}.csv",
+            out_csv,
         )
+        _keep_lf(out_csv)
     from app.core.core_adapter import average
     from app.core.trajmap_core import csv2matrix
 
     for label, names in (("avg_30223", ("avg1A", "avg2A", "avg3A")), ("avg_30671", ("avg1B", "avg2B", "avg3B"))):
         frames = [csv2matrix(str(MATRIX_DIR / f"{name}.csv")) for name in names]
-        average(frames).to_csv(MATRIX_DIR / f"{label}.csv", index=False)
+        out_csv = MATRIX_DIR / f"{label}.csv"
+        average(frames).to_csv(out_csv, index=False)
+        _keep_lf(out_csv)
 
 
 def verify() -> None:
@@ -125,6 +140,7 @@ def build_zip(data_dir: Path) -> Path:
     fd, tmp_name = tempfile.mkstemp(prefix="trajmap-sample-", suffix=".zip", dir=folder)
     os.close(fd)
     tmp_path = Path(tmp_name)
+    replaced = False
     try:
         with zipfile.ZipFile(tmp_path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
             for entry in entries:
@@ -136,10 +152,11 @@ def build_zip(data_dir: Path) -> Path:
                     raise SystemExit(f"Manifest file is not a regular file: {relative}")
                 archive.write(source, arcname=relative.replace("\\", "/"))
         os.replace(tmp_path, target)
-    except Exception:
-        if tmp_path.exists():
+        replaced = True
+    finally:
+        # SystemExit is not an Exception, so a rejected path must still drop the temp zip.
+        if not replaced and tmp_path.exists():
             tmp_path.unlink()
-        raise
     return target
 
 

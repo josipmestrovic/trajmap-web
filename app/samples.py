@@ -2,7 +2,8 @@
 
 The manifest lists every committed catalog file. A download may send only a
 path that the manifest names, and only when that path is a regular file
-inside app/sample_data. A symlink is rejected.
+inside app/sample_data. A symlink is rejected. The size and SHA-256 are the
+bytes on disk, so checkout must not change those files' line endings.
 """
 
 from __future__ import annotations

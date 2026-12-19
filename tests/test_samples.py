@@ -1,4 +1,4 @@
-"""The committed sample catalog. Serving the files arrives in later commits."""
+"""The committed sample catalog and the routes that serve it."""
 
 from pathlib import Path
 
@@ -52,6 +52,7 @@ def test_manifest_matches_every_catalog_file():
         assert path.is_file()
         assert not path.is_symlink()
         data = path.read_bytes()
+        assert b"\r" not in data
         assert entry["size_bytes"] == len(data)
         assert entry["sha256"] == hashlib.sha256(data).hexdigest()
         assert ".." not in Path(entry["rel_path"]).parts
@@ -177,3 +178,38 @@ def test_cleanup_leaves_the_sample_zip_and_catalog():
 
 def test_the_old_sample_matrix_is_still_in_place():
     assert (SAMPLE / "sample_matrix.csv").is_file()
+
+
+def test_each_catalog_description_matches_the_file():
+    from app.samples import load_manifest
+
+    by_id = {entry["id"]: entry for entry in load_manifest()}
+    assert "frames 2-51" in by_id["test_protein"]["description"]
+    assert "frames 2-50" not in by_id["test_protein"]["description"]
+    for sample_id in ("avg1A", "avg2A", "avg3A", "avg1B", "avg2B", "avg3B"):
+        text = by_id[sample_id]["description"].lower()
+        assert "replica" in text
+        assert "averaged into one map" not in text
+        assert "difference between" not in text
+    for sample_id in ("avg_30223", "avg_30671"):
+        text = by_id[sample_id]["description"].lower()
+        assert "average" in text
+        assert "difference between the averaged maps" not in text
+
+
+def test_failed_zip_build_removes_the_temp_file(tmp_path, monkeypatch):
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("build_samples", ROOT / "scripts" / "build_samples.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    monkeypatch.setattr(module, "_manifest_entries", lambda: [{"rel_path": "../outside.csv"}])
+    data_dir = tmp_path / "data"
+    try:
+        module.build_zip(data_dir)
+    except SystemExit:
+        pass
+    else:
+        raise AssertionError("A bad manifest path must stop the zip build.")
+    leftovers = list((data_dir / "samples").glob("trajmap-sample-*.zip"))
+    assert leftovers == []
