@@ -1,0 +1,193 @@
+{
+  "files": [
+    {
+      "id": "test_protein",
+      "filename": "test_protein.pdb",
+      "rel_path": "test_protein.pdb",
+      "display_name": "Single-chain protein",
+      "size_bytes": 967235,
+      "roles": [
+        "topology",
+        "trajectory"
+      ],
+      "dimensions": null,
+      "description": "A short simulation of a single-chain protein: 60 residues, 50 frames. Preprocessing turns the trajectory into a residue-by-frame CSV matrix. The first frame is the reference, so the matrix shows frames 2-51.",
+      "analyses": [
+        "preprocessing"
+      ],
+      "sha256": "565558e28dfe3d8861d2bd126489328aa7e6c9dbfeb15b6e661aea7ce8a134ad"
+    },
+    {
+      "id": "protein_matrix",
+      "filename": "protein_matrix.csv",
+      "rel_path": "protein_matrix.csv",
+      "display_name": "Protein matrix",
+      "size_bytes": 57416,
+      "roles": [
+        "matrix"
+      ],
+      "dimensions": {
+        "n_residues": 60,
+        "n_frames": 50
+      },
+      "description": "The trajectory map of the same protein. Each row is a residue, each column a frame, and the colour shows how far the residue moved from the reference frame.",
+      "analyses": [
+        "map",
+        "shift"
+      ],
+      "sha256": "0dd6e0ed44587536763c4fbd09b552513e89d35ae3a62691e67c0c19762cd4a5"
+    },
+    {
+      "id": "avg1A",
+      "filename": "avg1A.csv",
+      "rel_path": "matrices/avg1A.csv",
+      "display_name": "DNA 30223 replica m0",
+      "size_bytes": 186637,
+      "roles": [
+        "matrix"
+      ],
+      "dimensions": {
+        "n_residues": 40,
+        "n_frames": 250
+      },
+      "description": "One replica of double-stranded DNA structure 30223 (model m0). The average example combines this matrix with the other two 30223 replicas.",
+      "analyses": [
+        "average"
+      ],
+      "sha256": "bcfbbe06d6e6a87a10926973277f5de18053769f045b459c26df7e7ac07f63ec"
+    },
+    {
+      "id": "avg2A",
+      "filename": "avg2A.csv",
+      "rel_path": "matrices/avg2A.csv",
+      "display_name": "DNA 30223 replica m1",
+      "size_bytes": 186969,
+      "roles": [
+        "matrix"
+      ],
+      "dimensions": {
+        "n_residues": 40,
+        "n_frames": 250
+      },
+      "description": "One replica of double-stranded DNA structure 30223 (model m1). The average example combines this matrix with the other two 30223 replicas.",
+      "analyses": [
+        "average"
+      ],
+      "sha256": "8cfd583ecea7c6de15dfdc268fe58c25360d6335deaa3e09f700bfe08934d2f0"
+    },
+    {
+      "id": "avg3A",
+      "filename": "avg3A.csv",
+      "rel_path": "matrices/avg3A.csv",
+      "display_name": "DNA 30223 replica m2",
+      "size_bytes": 186415,
+      "roles": [
+        "matrix"
+      ],
+      "dimensions": {
+        "n_residues": 40,
+        "n_frames": 250
+      },
+      "description": "One replica of double-stranded DNA structure 30223 (model m2). The average example combines this matrix with the other two 30223 replicas.",
+      "analyses": [
+        "average"
+      ],
+      "sha256": "7faba94139b7a27fdcf3ff4725e96aa035704c90eb0d0f10dd3e838e783d1c10"
+    },
+    {
+      "id": "avg1B",
+      "filename": "avg1B.csv",
+      "rel_path": "matrices/avg1B.csv",
+      "display_name": "DNA 30671 replica m0",
+      "size_bytes": 187476,
+      "roles": [
+        "matrix"
+      ],
+      "dimensions": {
+        "n_residues": 40,
+        "n_frames": 250
+      },
+      "description": "One replica of double-stranded DNA structure 30671 (model m0). The difference example averages this matrix with the other two 30671 replicas.",
+      "analyses": [
+        "difference"
+      ],
+      "sha256": "78fe737df0b40841edb4a7f4f52dc69aa75efe6495a4f86dfec793c662a88d06"
+    },
+    {
+      "id": "avg2B",
+      "filename": "avg2B.csv",
+      "rel_path": "matrices/avg2B.csv",
+      "display_name": "DNA 30671 replica m1",
+      "size_bytes": 186172,
+      "roles": [
+        "matrix"
+      ],
+      "dimensions": {
+        "n_residues": 40,
+        "n_frames": 250
+      },
+      "description": "One replica of double-stranded DNA structure 30671 (model m1). The difference example averages this matrix with the other two 30671 replicas.",
+      "analyses": [
+        "difference"
+      ],
+      "sha256": "6ba35b86d76a4741b30898c17c4f9bb9476c6c67651c99b3f47db00ee354712d"
+    },
+    {
+      "id": "avg3B",
+      "filename": "avg3B.csv",
+      "rel_path": "matrices/avg3B.csv",
+      "display_name": "DNA 30671 replica m2",
+      "size_bytes": 187026,
+      "roles": [
+        "matrix"
+      ],
+      "dimensions": {
+        "n_residues": 40,
+        "n_frames": 250
+      },
+      "description": "One replica of double-stranded DNA structure 30671 (model m2). The difference example averages this matrix with the other two 30671 replicas.",
+      "analyses": [
+        "difference"
+      ],
+      "sha256": "e6c67cbf401c90c0994104d51b8ddbdbede163914e1bb09f58ccec2e78943104"
+    },
+    {
+      "id": "avg_30223",
+      "filename": "avg_30223.csv",
+      "rel_path": "matrices/avg_30223.csv",
+      "display_name": "Average of DNA 30223",
+      "size_bytes": 186421,
+      "roles": [
+        "matrix"
+      ],
+      "dimensions": {
+        "n_residues": 40,
+        "n_frames": 250
+      },
+      "description": "The average of the three DNA 30223 replica matrices. The difference example subtracts the 30671 average from this matrix.",
+      "analyses": [
+        "difference"
+      ],
+      "sha256": "90a3e1db4a57eeea040ae361c56e42003c2171bbee1b4ff7d598ab7e9f4dfad1"
+    },
+    {
+      "id": "avg_30671",
+      "filename": "avg_30671.csv",
+      "rel_path": "matrices/avg_30671.csv",
+      "display_name": "Average of DNA 30671",
+      "size_bytes": 186647,
+      "roles": [
+        "matrix"
+      ],
+      "dimensions": {
+        "n_residues": 40,
+        "n_frames": 250
+      },
+      "description": "The average of the three DNA 30671 replica matrices. The difference example subtracts this matrix from the 30223 average.",
+      "analyses": [
+        "difference"
+      ],
+      "sha256": "89d6c3d7bc58d500e4dcd2ccf79a947f171c20478fd0efa9ab5f48870fd79daa"
+    }
+  ]
+}

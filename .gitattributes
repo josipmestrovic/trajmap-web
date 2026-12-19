@@ -1,0 +1,5 @@
+# Catalog files are published with a size and a SHA-256. Git must not
+# rewrite their line endings on checkout.
+app/sample_data/test_protein.pdb -text
+app/sample_data/protein_matrix.csv -text
+app/sample_data/matrices/*.csv -text

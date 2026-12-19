@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}Samples — TrajMap{% endblock %}
+{% block content %}
+<h1>Samples</h1>
+<p><a href="/samples/bundle.zip">Download all (.zip)</a></p>
+<ul>
+{% for item in files %}
+<li>
+<p>{{ item.display_name }}</p>
+<p>{{ item.description }}</p>
+<p>{{ item.size_bytes }} bytes{% if item.dimensions %}, {{ item.dimensions.n_residues }} residues, {{ item.dimensions.n_frames }} frames{% endif %}</p>
+<p><a href="/samples/files/{{ item.id }}">Download {{ item.filename }}</a></p>
+</li>
+{% endfor %}
+</ul>
+{% endblock %}
