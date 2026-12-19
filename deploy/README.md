@@ -147,7 +147,7 @@ sudo -u trajmap-web -H bash -c 'cd /home/trajmap-web/trajmap-web && cp data/traj
 Git and pip run as `trajmap-web`, inside the app directory. If root runs them, git refuses with "dubious ownership", or root leaves files the service cannot change.
 
 ```bash
-sudo -u trajmap-web -H bash -c 'cd /home/trajmap-web/trajmap-web && git fetch origin && git checkout v0.1.0 && . .venv/bin/activate && pip install -r requirements.txt'
+sudo -u trajmap-web -H bash -c 'cd /home/trajmap-web/trajmap-web && git fetch origin && git checkout v0.1.0 && . .venv/bin/activate && pip install -r requirements.txt && python scripts/build_samples.py zip'
 ```
 
 You are the admin user again. Start the three services:

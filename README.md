@@ -83,6 +83,12 @@ A token lookup is that page, those downloads, `GET /api/jobs/<token>`, and the t
 
 `GET /api/limits` reports the current limits as JSON. `TRAJMAP_MAX_FILE_MIB` is shown there and enforced on upload. The request cap is one MiB above that file cap. `TRAJMAP_MAX_JOB_INPUT_MIB` and `TRAJMAP_MAX_FILES_PER_JOB` are placeholders shown there and enforced when a job is submitted. `TRAJMAP_MAX_AVERAGE_MATRICES` is enforced when a job is submitted and again when the worker runs it. Lowering it fails a job that was already queued with more matrices. The analyze page reads this limit from `GET /api/limits` and falls back to eight if that request fails. Choosing a file uploads it then. The page sends at most two uploads at a time and shows the detected size under the input. A failed upload can be chosen again, and Run repeats that failure. Run ignores a second click until the first one finishes. A failed limits request skips the page's own size check and leaves the 413 to the server. `TRAJMAP_MAX_TICKS` (default 100) is not shown there. An explicit map tick step that would draw more marks than that is rejected once the matrix size is known from the upload sidecar, or from the parent's stored residue and frame counts for a child, including a minor step derived from an explicit major step. The x count includes the reference column and the pad column the picture adds. Automatic ticks stay within the default. A shift range outside that size is rejected on res1 and res2, on time1 and time2, or on both pairs. The shift graph is not capped by this setting.
 
+## Samples
+
+`/samples` lists the committed catalog. The files live in `app/sample_data/` and are not deleted with a job. `GET /api/samples` returns the same list as JSON, without a filesystem path. `GET /samples/files/<id>` downloads one file. `GET /samples/bundle.zip` downloads `data/samples/trajmap-sample-data.zip`. That zip is not committed. Build it with `python scripts/build_samples.py zip`, or `python scripts/build_samples.py zip --data-dir <folder>`. A missing zip is 404. These pages set no session cookie. A miss does not count toward the token lookup limit.
+
+`python scripts/build_samples.py matrices --source <folder>` regenerates the catalog from the original trajectory files. `python scripts/build_samples.py verify` checks every catalog matrix. The older `app/sample_data/sample_matrix.csv` and `POST /api/sample` are unchanged.
+
 ## Tests
 
 ```powershell
