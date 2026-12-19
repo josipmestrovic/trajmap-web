@@ -5,7 +5,8 @@ SCHEMA is version 0. Later changes are functions in MIGRATIONS.
 The schema version is PRAGMA user_version. init_db applies pending
 migrations when the web app and the worker start. Migrations only add
 columns and tables. Version 2 adds the renders table and jobs.render_json.
-A user_version newer than this code is left unchanged.
+Version 3 adds jobs.is_sample. A user_version newer than this code is left
+unchanged.
 
 A backup must copy a file that already exists. sqlite3.connect creates
 an empty database if the path is missing, so check first: Test-Path
@@ -111,8 +112,13 @@ def migration_2(conn: sqlite3.Connection) -> None:
     conn.execute("ALTER TABLE jobs ADD COLUMN render_json TEXT")
 
 
+def migration_3(conn: sqlite3.Connection) -> None:
+    """Add jobs.is_sample. Existing jobs stay ordinary jobs."""
+    conn.execute("ALTER TABLE jobs ADD COLUMN is_sample INTEGER NOT NULL DEFAULT 0")
+
+
 # One function per schema version, in order. Version 0 is SCHEMA above.
-MIGRATIONS: list = [migration_1, migration_2]
+MIGRATIONS: list = [migration_1, migration_2, migration_3]
 
 
 def migrate(conn: sqlite3.Connection) -> None:

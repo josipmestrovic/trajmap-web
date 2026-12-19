@@ -99,6 +99,7 @@ def create_job(
     *,
     parent_job_id: str | None = None,
     expires_at: str | None = None,
+    is_sample: bool = False,
 ) -> str:
     """Create a queued job and return its 32-hex id.
 
@@ -115,8 +116,8 @@ def create_job(
         conn.execute(
             "INSERT INTO jobs ("
             "id, session_id, function, params_json, status, created_at, "
-            "token, expires_at, parent_job_id"
-            ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "token, expires_at, parent_job_id, is_sample"
+            ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 job_id,
                 session_id,
@@ -127,6 +128,7 @@ def create_job(
                 new_token(),
                 expires_at,
                 parent_job_id,
+                1 if is_sample else 0,
             ),
         )
         conn.commit()
@@ -142,6 +144,7 @@ def create_child_job(
     *,
     parent_job_id: str,
     expires_at: str | None,
+    is_sample: bool = False,
 ) -> dict:
     """Insert a child, or return the live child of the same function.
 
@@ -176,8 +179,8 @@ def create_child_job(
             conn.execute(
                 "INSERT INTO jobs ("
                 "id, session_id, function, params_json, status, created_at, "
-                "token, expires_at, parent_job_id"
-                ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "token, expires_at, parent_job_id, is_sample"
+                ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     job_id,
                     session_id,
@@ -188,6 +191,7 @@ def create_child_job(
                     token,
                     expires_at,
                     parent_job_id,
+                    1 if is_sample else 0,
                 ),
             )
             conn.execute("COMMIT")
