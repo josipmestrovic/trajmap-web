@@ -388,7 +388,11 @@ function showSectionErrors(section, fields) {
 function onFieldEdited(event) {
     const field = event.target.getAttribute("data-field");
     if (!field) return;
-    clearFieldError(sectionOf(event.target), field);
+    const section = sectionOf(event.target);
+    clearFieldError(section, field);
+    if (field !== "csv_paths" || !section) return;
+    const index = averageEntries().indexOf(event.target);
+    if (index >= 0) clearFieldError(section, `csv_paths[${index}]`);
 }
 
 document.addEventListener("input", onFieldEdited);
@@ -664,11 +668,35 @@ function averageEntries() {
     return fixed.concat(extra);
 }
 
+function averageErrorSlot(input) {
+    const row = input.closest(".average-row");
+    if (row) return row.querySelector(".field-error");
+    let node = input.closest("label");
+    node = node ? node.nextElementSibling : null;
+    while (node && !node.classList.contains("field-error")) {
+        node = node.nextElementSibling;
+    }
+    return node;
+}
+
 function renumberAverageRows() {
+    const section = document.getElementById("average-section");
+    averageEntries().forEach((input, index) => {
+        const slot = averageErrorSlot(input);
+        if (slot) slot.setAttribute("data-error-for", `csv_paths[${index}]`);
+    });
     [...document.querySelectorAll("#average-extra .average-row")].forEach((row, index) => {
         const letter = matrixLetter(index + 2);
         row.querySelector(".row-file-label").textContent = `Matrix ${letter} file`;
     });
+    if (section) {
+        section.querySelectorAll("[data-error-for^='csv_paths[']").forEach((slot) => {
+            const match = /^csv_paths\[(\d+)\]$/.exec(slot.getAttribute("data-error-for") || "");
+            if (match && Number(match[1]) >= averageEntries().length) {
+                slot.remove();
+            }
+        });
+    }
 }
 
 function updateAverageControls() {
@@ -690,6 +718,9 @@ document.getElementById("average-add").addEventListener("click", () => {
     file.type = "file";
     file.setAttribute("data-field", "csv_paths");
     fileLabel.append(fileText, file);
+    const error = document.createElement("p");
+    error.className = "field-error error";
+    error.hidden = true;
     const remove = document.createElement("button");
     remove.type = "button";
     remove.className = "remove-row";
@@ -700,8 +731,9 @@ document.getElementById("average-add").addEventListener("click", () => {
         renumberAverageRows();
         updateAverageControls();
     });
-    row.append(fileLabel, remove);
+    row.append(fileLabel, error, remove);
     document.getElementById("average-extra").appendChild(row);
+    renumberAverageRows();
     updateAverageControls();
 });
 

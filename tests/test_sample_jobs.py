@@ -87,6 +87,16 @@ def test_unknown_sample_wrong_role_and_from_token_are_400():
     })
     assert unknown.status_code == 400
     assert unknown.get_json()["fields"]["csv_path"] == "Unknown sample file."
+    average = client.post("/api/jobs", json={
+        "function": "matrix_average",
+        "params": {
+            "csv_paths": [{"sample": "avg1A"}, {"sample": "no-such-file"}],
+            "comparable_confirmed": True,
+        },
+    })
+    assert average.status_code == 400
+    assert average.get_json()["fields"]["csv_paths[1]"] == "Unknown sample file."
+    assert "csv_paths" not in average.get_json()["fields"]
     wrong = client.post("/api/jobs", json={
         "function": "matrix2map",
         "params": {"csv_path": {"sample": "test_protein"}},

@@ -97,7 +97,9 @@
     <h2>4) Average</h2>
     <p id="average-intro">Mean of two or more matrices of the same shape, up to eight.</p>
     <label>Matrix A <input type="file" id="matrix-a-file" data-field="csv_paths"></label>
+    <p class="field-error error" data-error-for="csv_paths[0]" hidden></p>
     <label>Matrix B <input type="file" id="matrix-b-file" data-field="csv_paths"></label>
+    <p class="field-error error" data-error-for="csv_paths[1]" hidden></p>
     <p class="field-error error" data-error-for="csv_paths" hidden></p>
     <div id="average-extra"></div>
     <button class="button" type="button" id="average-add">Add matrix</button>

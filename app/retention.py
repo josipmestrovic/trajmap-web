@@ -6,9 +6,9 @@ folder with no job row and no file younger than the upload TTL, then
 tombstones older than the configured number of days. A queued or running
 job is kept, and so is a job whose render is still running, along with
 the files that render reads. That includes one that becomes queued or
-running while cleanup is looking. A job queued in the milliseconds
-between that second check and rmtree can keep its row after the files
-are gone; that window is accepted.
+running while cleanup is looking. Immediately before each expired job's
+files are deleted, the live references are read again, so a job stored
+after the first snapshot keeps the files it now names.
 Each run also deletes rows whose session folder is already missing, except
 queued and running. A database error is logged and tried again next time.
 A session that cannot be deleted is logged and skipped.
@@ -26,7 +26,6 @@ deleted with the upload, and swept once the upload is already gone.
 from __future__ import annotations
 
 import logging
-import os
 import shutil
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -34,38 +33,6 @@ from pathlib import Path
 from . import config, db, jobs, sessions
 
 logger = logging.getLogger("trajmap.retention")
-
-
-def _directory_times(root: Path) -> list[tuple[Path, float, float]]:
-    """Times of this session's directories, taken before any file is deleted."""
-    recorded = []
-    if not root.is_dir() or root.is_symlink():
-        return recorded
-    paths = [root]
-    try:
-        paths.extend(path for path in root.rglob("*"))
-    except OSError:
-        logger.exception("Could not list %s before deleting job files.", root)
-    for path in paths:
-        if path.is_symlink() or not path.is_dir():
-            continue
-        try:
-            stat = path.stat()
-        except OSError:
-            continue
-        recorded.append((path, stat.st_atime, stat.st_mtime))
-    return recorded
-
-
-def _restore_directory_times(recorded: list[tuple[Path, float, float]]) -> None:
-    """Put directory times back. Unlinking a file would otherwise look like activity."""
-    for path, atime, mtime in recorded:
-        if path.is_symlink() or not path.is_dir():
-            continue
-        try:
-            os.utime(path, (atime, mtime))
-        except OSError:
-            logger.exception("Could not restore the time on %s.", path)
 
 
 def delete_session_jobs(session_id: str) -> None:
@@ -586,6 +553,28 @@ def _render_still_running(job_id: str) -> bool:
     return row is not None
 
 
+def _protection_sets(now=None) -> tuple[set[tuple[str, str]], set[str]]:
+    """Paths a job this run must not delete, and the ids still in the table.
+
+    Called again immediately before each expired job's files are deleted,
+    so a job stored after the first snapshot still protects its files.
+    """
+    live: set[tuple[str, str]] = set()
+    remaining: set[str] = set()
+    for job in _load_jobs():
+        if not sessions.is_hex_id(job["id"]) or not sessions.is_hex_id(job["session_id"]):
+            continue
+        remaining.add(job["id"])
+        if jobs.effective_status(job, now=now) == jobs.STATUS_EXPIRED:
+            if _render_still_running(job["id"]):
+                for relative in _input_paths(job):
+                    live.add((job["session_id"], relative))
+            continue
+        for relative in _input_paths(job):
+            live.add((job["session_id"], relative))
+    return live, remaining
+
+
 def expire_jobs(now=None, dry_run: bool = False) -> list[str]:
     """Delete every job whose effective_status is expired, and return those ids.
 
@@ -596,8 +585,7 @@ def expire_jobs(now=None, dry_run: bool = False) -> list[str]:
     too, and so are the files that render reads, including a parent matrix.
     dry_run deletes nothing and returns the same ids a real run would try.
     A path outside the session does not keep the row. A file that cannot
-    be deleted does. Directory times are put
-    back after the deletes, so this pass is not session activity.
+    be deleted does. Session cleanup does not use directory times.
     """
     loaded = _load_jobs()
     live: set[tuple[str, str]] = set()
@@ -628,26 +616,15 @@ def expire_jobs(now=None, dry_run: bool = False) -> list[str]:
     ]
     if dry_run:
         return [job["id"] for job in expired]
-    recorded: list[tuple[Path, float, float]] = []
-    seen: set[Path] = set()
-    for job in expired:
-        root = _session_root(job["session_id"])
-        if root is None or root in seen:
-            continue
-        seen.add(root)
-        recorded.extend(_directory_times(root))
     deleted: list[str] = []
-    try:
-        for job in expired:
-            if not _delete_job_files(job, live, remaining):
-                logger.error("Job %s was left in place because a file could not be deleted.", job["id"])
-                continue
-            if not _drop_row(job):
-                continue
-            remaining.discard(job["id"])
-            deleted.append(job["id"])
-    finally:
-        _restore_directory_times(recorded)
+    for job in expired:
+        live, remaining = _protection_sets(now)
+        if not _delete_job_files(job, live, remaining):
+            logger.error("Job %s was left in place because a file could not be deleted.", job["id"])
+            continue
+        if not _drop_row(job):
+            continue
+        deleted.append(job["id"])
     return deleted
 
 
@@ -701,19 +678,18 @@ def sweep_orphan_uploads(now=None, dry_run: bool = False) -> list[str]:
     """Delete upload files older than the TTL that no remaining job names.
 
     A symlink is never followed, and its target is never deleted because of
-    the link.     The link stays when a remaining job names that symlink path or
+    the link. The link stays when a remaining job names that symlink path or
     names the file it points to. A young link stays too. A symlink loop does
     not stop the sweep: the link is removed when it is old and unnamed, and
     kept when it is young or named. A path that resolves outside the session
-    is logged and left alone. Directory times are put back so this deletion
-    is not session activity. A .meta.json stays while the upload it describes
-    is still referenced, and it is swept when that upload is already gone.
+    is logged and left alone. Session cleanup does not use directory times.
+    A .meta.json stays while the upload it describes is still referenced,
+    and it is swept when that upload is already gone.
     """
     moment = _as_utc(now)
     hours = config.ORPHAN_UPLOAD_TTL_HOURS
     lexical, canonical = _upload_refs(moment)
     doomed: list[str] = []
-    recorded: list[tuple[Path, float, float]] = []
     root_dir = config.SESSIONS_DIR
     if not root_dir.is_dir():
         return doomed
@@ -726,7 +702,6 @@ def sweep_orphan_uploads(now=None, dry_run: bool = False) -> list[str]:
         uploads = root / "uploads"
         if uploads.is_symlink() or not uploads.is_dir():
             continue
-        recorded.extend(_directory_times(root))
         try:
             candidates = list(uploads.rglob("*"))
         except OSError:
@@ -765,8 +740,6 @@ def sweep_orphan_uploads(now=None, dry_run: bool = False) -> list[str]:
                 continue
             if _remove_file(path, root):
                 doomed.append(relative)
-    if not dry_run:
-        _restore_directory_times(recorded)
     return doomed
 
 
