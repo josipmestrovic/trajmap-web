@@ -197,6 +197,54 @@ def test_each_catalog_description_matches_the_file():
         assert "difference between the averaged maps" not in text
 
 
+def _build_module():
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("build_samples", ROOT / "scripts" / "build_samples.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_examples_build_twice_and_leave_the_catalog_unchanged():
+    import hashlib
+    import json
+
+    from app import config
+    from app.samples import load_manifest
+
+    before = {
+        entry["id"]: hashlib.sha256((SAMPLE / entry["rel_path"]).read_bytes()).hexdigest()
+        for entry in load_manifest()
+    }
+    module = _build_module()
+    first = module.build_examples(Path(config.DATA_DIR))
+    second = module.build_examples(Path(config.DATA_DIR))
+    assert first == second
+    assert first.is_dir()
+    record = json.loads((first / "examples.json").read_text(encoding="utf-8"))
+    assert list(record["analyses"]) == [
+        "preprocessing", "map", "shift", "average", "difference",
+    ]
+    assert [item["name"] for item in record["analyses"]["preprocessing"]["outputs"]] == ["matrix.csv"]
+    assert not (first / "preprocessing" / "traj2pdb_output.pdb").exists()
+    assert [item["name"] for item in record["analyses"]["difference"]["outputs"]] == ["difference.csv"]
+    assert "map.png" not in [item["name"] for item in record["analyses"]["difference"]["outputs"]]
+    raw = json.dumps(record)
+    assert "sample_data" not in raw
+    assert ":\\" not in raw
+    shift = record["analyses"]["shift"]["parameters"]
+    assert shift["res1"] == 46 and shift["res2"] == 47
+    assert shift["time1"] == 2 and shift["time2"] == 51
+    for entry in load_manifest():
+        digest = hashlib.sha256((SAMPLE / entry["rel_path"]).read_bytes()).hexdigest()
+        assert digest == before[entry["id"]]
+        assert digest == entry["sha256"]
+    leftovers = list((Path(config.DATA_DIR) / "samples").glob("trajmap-examples-*"))
+    leftovers += list((Path(config.DATA_DIR) / "samples").glob("examples.old"))
+    assert leftovers == []
+
+
 def test_failed_zip_build_removes_the_temp_file(tmp_path, monkeypatch):
     import importlib.util
 

@@ -241,15 +241,8 @@ def _shift_range_error(n_residues: int, n_frames: int) -> TrajMapError:
     )
 
 
-def _adjusted_shift(params: dict, session_id: str) -> pd.DataFrame:
-    """Validate the range once and return the series with frames increased by 2.
-
-    The form uses the core's numbers: residue 1 is row 0, frame 2 is column 0.
-    The extra 2 is the empty reference frame. Callers write shift.csv from this
-    series and draw the graph from it, without reading that file back.
-    csv_from_job names a finished preprocess job and is not a path.
-    """
-    csv_path = _analysis_csv(params, session_id)
+def _shift_series(csv_path: str, params: dict) -> pd.DataFrame:
+    """Shift series for one matrix file. Frames are the form numbers, from 2."""
     matrix = core.csv2matrix(csv_path)
     n_residues, n_frames = matrix.shape
     res1 = _whole_number(params.get("res1"), "res1")
@@ -273,6 +266,17 @@ def _adjusted_shift(params: dict, session_id: str) -> pd.DataFrame:
     shift_data = shift_data.copy()
     shift_data["frame"] = shift_data["frame"] + 2
     return shift_data
+
+
+def _adjusted_shift(params: dict, session_id: str) -> pd.DataFrame:
+    """Validate the range once and return the series with frames increased by 2.
+
+    The form uses the core's numbers: residue 1 is row 0, frame 2 is column 0.
+    The extra 2 is the empty reference frame. Callers write shift.csv from this
+    series and draw the graph from it, without reading that file back.
+    csv_from_job names a finished preprocess job and is not a path.
+    """
+    return _shift_series(_analysis_csv(params, session_id), params)
 
 
 def _write_shift_csv(
@@ -433,3 +437,115 @@ def draw_map_revision(job: dict, revision: int, params: dict) -> dict:
 def draw_shift_revision(job: dict, revision: int, params: dict) -> dict:
     """Draw shift.csv and graph.png for one revision."""
     return _draw_revision(job, revision, params, "shift")
+
+
+EXAMPLE_KEYS = ("preprocessing", "map", "shift", "average", "difference")
+
+# Recipe presets. Map lists are the core's matrix2map numbers.
+# The shift uses the web form: residues 46-47 and frames 2-51.
+EXAMPLE_RECIPES = {
+    "preprocessing": {
+        "inputs": ["test_protein"],
+        "parameters": {"molecule": "protein", "stride": 1},
+    },
+    "map": {
+        "inputs": ["protein_matrix"],
+        "parameters": {
+            "x_major": 20, "x_minor": 10, "y_major": 5, "y_minor": 1,
+            "vmin": 0, "vmax": 5, "cmap": 0, "aspect": 0,
+            "title": "Map of a single-chain protein",
+        },
+    },
+    "shift": {
+        "inputs": ["protein_matrix"],
+        "parameters": {
+            "res1": 46, "res2": 47, "time1": 2, "time2": 51,
+            "y_min": 0, "y_max": 2, "y_step": 0.5, "y_tick": 0.1,
+            "x_step": 5, "x_tick": 1, "roll_avg": 3, "color": "purple",
+            "title": "Shift graph residues 46-47", "label": "res 46-47",
+        },
+    },
+    "average": {
+        "inputs": ["avg1A", "avg2A", "avg3A"],
+        "parameters": {
+            "x_major": 20, "x_minor": 5, "y_major": 5, "y_minor": 1,
+            "vmin": 0, "vmax": 10, "cmap": 2, "aspect": 0,
+            "title": "Average of three DNA replicas",
+        },
+    },
+    "difference": {
+        "inputs": ["avg_30223", "avg_30671"],
+        "parameters": {},
+    },
+}
+
+
+def _example_input(sample_id: str) -> str:
+    from ..samples import path_for
+
+    path = path_for(sample_id)
+    if path is None:
+        raise TrajMapError(f"Sample file is missing: {sample_id}")
+    return str(path)
+
+
+def _draw_example_map(csv_path: str, output_path: str, params: dict) -> None:
+    matrix = core.csv2matrix(csv_path)
+    cmap = _whole_number(params.get("cmap", 0), "cmap")
+    vmin, vmax = _map_color_limits(params, cmap)
+    n_residues, n_frames = matrix.shape
+    x_major, x_minor = _axis_ticks(params, "x_major", "x_minor", n_frames)
+    y_major, y_minor = _axis_ticks(params, "y_major", "y_minor", n_residues)
+    _reject_dense_map_ticks(params, n_residues, n_frames)
+    render_map(
+        matrix,
+        output_path,
+        params.get("title", ""),
+        x_major=x_major,
+        x_minor=x_minor,
+        y_major=y_major,
+        y_minor=y_minor,
+        vmin=vmin,
+        vmax=vmax,
+        cmap=cmap,
+        aspect=_whole_number(params.get("aspect", 0), "aspect"),
+    )
+
+
+def run_example(analysis: str, output_dir) -> list[str]:
+    """Write one recipe into output_dir. Does not create a session or a job.
+
+    Preprocessing runs in a work folder under output_dir. The core's
+    traj2pdb_output.pdb stays in that folder and is not a published output.
+    """
+    if analysis not in EXAMPLE_RECIPES:
+        raise TrajMapError(f"Unknown example: {analysis}")
+    folder = Path(output_dir)
+    folder.mkdir(parents=True, exist_ok=True)
+    recipe = EXAMPLE_RECIPES[analysis]
+    params = dict(recipe["parameters"])
+    if analysis == "preprocessing":
+        pdb = _example_input("test_protein")
+        work = folder / "_work"
+        work.mkdir(parents=True, exist_ok=True)
+        preprocess(pdb, pdb, 1, "protein", str(folder / "matrix.csv"), str(work))
+        return ["matrix.csv"]
+    if analysis == "map":
+        _draw_example_map(_example_input("protein_matrix"), str(folder / "map.png"), params)
+        return ["map.png"]
+    if analysis == "shift":
+        series = _shift_series(_example_input("protein_matrix"), params)
+        series.to_csv(folder / "shift.csv", index=False)
+        _draw_shift_graph(series, params, "", "", folder)
+        return ["shift.csv", "graph.png"]
+    if analysis == "average":
+        frames = [core.csv2matrix(_example_input(sample_id)) for sample_id in recipe["inputs"]]
+        averaged = average(frames)
+        csv_path = folder / "average.csv"
+        averaged.to_csv(csv_path, index=False)
+        _draw_example_map(str(csv_path), str(folder / "map.png"), params)
+        return ["average.csv", "map.png"]
+    left = core.csv2matrix(_example_input("avg_30223"))
+    right = core.csv2matrix(_example_input("avg_30671"))
+    difference(left, right).to_csv(folder / "difference.csv", index=False)
+    return ["difference.csv"]
