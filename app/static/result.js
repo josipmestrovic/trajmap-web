@@ -45,6 +45,8 @@ if (panel) {
         return code === "1" || code === "3";
     }
 
+    let editedLimit = null;
+
     function applySeismic() {
         if (panel.dataset.function !== "matrix2map") return;
         const code = field("cmap").value;
@@ -53,7 +55,8 @@ if (panel) {
         if (typeof vmin !== "number" || typeof vmax !== "number") return;
         const symmetric = Math.abs(vmin + vmax) < 1e-9 && vmax > 0;
         if (isSeismic(code) && !symmetric) {
-            let magnitude = Math.max(Math.abs(vmin ?? 0), Math.abs(vmax ?? 0));
+            const source = editedLimit === "vmin" ? vmin : vmax;
+            let magnitude = Math.abs(source);
             if (!Number.isFinite(magnitude) || magnitude === 0) magnitude = 7;
             field("vmin").value = String(-magnitude);
             field("vmax").value = String(magnitude);
@@ -195,7 +198,16 @@ if (panel) {
         }
     }
 
+    function limitsReady() {
+        if (panel.dataset.function !== "matrix2map") return true;
+        return typeof numberOrNull("vmin") === "number" && typeof numberOrNull("vmax") === "number";
+    }
+
     async function send() {
+        if (!limitsReady()) {
+            setStatus("");
+            return;
+        }
         const mine = ++seq;
         inFlight = true;
         setStatus("Updating...");
@@ -241,13 +253,22 @@ if (panel) {
 
     panel.addEventListener("input", (event) => {
         const name = event.target.getAttribute("data-field");
-        if (name === "vmin" || name === "vmax") seismicUntouched = false;
+        if (name === "vmin" || name === "vmax") {
+            seismicUntouched = false;
+            editedLimit = name;
+        }
         schedule();
     });
     panel.addEventListener("change", (event) => {
         const name = event.target.getAttribute("data-field");
-        if (name === "vmin" || name === "vmax") mirrorLimit(event.target);
-        if (name === "cmap") applySeismic();
+        if (name === "vmin" || name === "vmax") {
+            editedLimit = name;
+            mirrorLimit(event.target);
+        }
+        if (name === "cmap") {
+            editedLimit = null;
+            applySeismic();
+        }
         schedule();
     });
 
