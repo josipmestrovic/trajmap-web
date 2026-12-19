@@ -55,8 +55,10 @@ if (panel) {
         if (typeof vmin !== "number" || typeof vmax !== "number") return;
         const symmetric = Math.abs(vmin + vmax) < 1e-9 && vmax > 0;
         if (isSeismic(code) && !symmetric) {
-            const source = editedLimit === "vmin" ? vmin : vmax;
-            let magnitude = Math.abs(source);
+            let magnitude = 0;
+            if (editedLimit === "vmin" && vmin !== 0) magnitude = Math.abs(vmin);
+            else if (editedLimit === "vmax" && vmax !== 0) magnitude = Math.abs(vmax);
+            else magnitude = Math.max(Math.abs(vmin), Math.abs(vmax));
             if (!Number.isFinite(magnitude) || magnitude === 0) magnitude = 7;
             field("vmin").value = String(-magnitude);
             field("vmax").value = String(magnitude);
@@ -205,6 +207,9 @@ if (panel) {
 
     async function send() {
         if (!limitsReady()) {
+            seq += 1;
+            inFlight = false;
+            clearErrors();
             setStatus("");
             return;
         }
