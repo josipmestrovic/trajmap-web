@@ -207,7 +207,6 @@ if (panel) {
 
     async function send() {
         if (!limitsReady()) {
-            seq += 1;
             inFlight = false;
             clearErrors();
             setStatus("");
@@ -224,12 +223,18 @@ if (panel) {
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ params: collect() }),
             });
-            if (mine !== seq) return;
             if (res.status === 404) {
                 window.location.reload();
                 return;
             }
             const data = await res.json();
+            if (res.status === 202) {
+                if (data.revision >= accepted) accepted = data.revision;
+                if (mine === seq) inFlight = false;
+                poll();
+                return;
+            }
+            if (mine !== seq || !limitsReady()) return;
             if (res.status === 422) {
                 inFlight = false;
                 setStatus("");
