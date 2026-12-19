@@ -13,6 +13,7 @@ if (panel) {
     let refused = false;
     let unconfirmed = false;
     let unconfirmedUntil = 0;
+    let keepFailure = false;
     let formGen = 0;
     let seismicUntouched = true;
 
@@ -174,14 +175,15 @@ if (panel) {
                 return;
             }
             if (!res.ok) {
-                if (!refused) setStatus("The render status could not be read.");
+                if (!refused && !keepFailure) setStatus("The render status could not be read.");
                 setTimeout(poll, 500);
                 return;
             }
             const data = await res.json();
             const latest = data.latest;
-            if (unconfirmed && latest && (latest.revision > shownRevision || latest.status === "queued" || latest.status === "running")) {
+            if ((unconfirmed || keepFailure) && latest && (latest.revision > shownRevision || latest.status === "queued" || latest.status === "running")) {
                 unconfirmed = false;
+                keepFailure = false;
             }
             if (unconfirmed) {
                 const good = data.last_good;
@@ -190,16 +192,16 @@ if (panel) {
                 if (Date.now() < unconfirmedUntil) setTimeout(poll, 500);
                 else {
                     unconfirmed = false;
-                    refused = true;
+                    keepFailure = true;
                 }
                 return;
             }
             if (!latest || latest.revision < accepted) {
-                if (!inFlight && !refused) setStatus("");
+                if (!inFlight && !refused && !keepFailure) setStatus("");
                 return;
             }
             if (latest.status === "queued" || latest.status === "running") {
-                if (!refused) setStatus("Updating...");
+                if (!refused && !keepFailure) setStatus("Updating...");
                 if (latest.revision > accepted) accepted = latest.revision;
                 setTimeout(poll, 500);
                 return;
@@ -212,9 +214,9 @@ if (panel) {
                 setStatus(latest.error_message || "The render failed.");
                 return;
             }
-            if (!inFlight && !refused) setStatus("");
+            if (!inFlight && !refused && !keepFailure) setStatus("");
         } catch (error) {
-            if (!refused) setStatus("The render status could not be read.");
+            if (!refused && !keepFailure) setStatus("The render status could not be read.");
             setTimeout(poll, 500);
         }
     }
@@ -237,6 +239,7 @@ if (panel) {
         inFlight = true;
         refused = false;
         unconfirmed = false;
+        keepFailure = false;
         setStatus("Updating...");
         clearErrors();
         applySeismic();
