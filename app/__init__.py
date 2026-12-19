@@ -21,6 +21,7 @@ from .ratelimit import SlidingWindow
 from .sessions import (
     TokenBypassSessionInterface,
     get_or_create_session_id,
+    is_public_sample_request,
     is_token_request,
 )
 
@@ -59,7 +60,7 @@ def create_app(*, debug: bool = False) -> Flask:
     @app.before_request
     def _ensure_session():
         """Slide the cookie on an ordinary request. A token request is left alone."""
-        if request.endpoint == "static" or is_token_request():
+        if request.endpoint == "static" or is_token_request() or is_public_sample_request():
             return
         get_or_create_session_id()
         flask_session.modified = True

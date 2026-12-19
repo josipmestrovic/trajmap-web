@@ -85,6 +85,23 @@ def is_token_request() -> bool:
     return False
 
 
+def is_public_sample_request() -> bool:
+    """True for a public sample URL.
+
+    These pages send no session cookie. They are not token requests, so a
+    miss does not count toward the lookup limit and the response does not
+    get the token privacy headers.
+    """
+    from flask import request
+
+    return request.endpoint in {
+        "api.list_samples",
+        "pages.samples_page",
+        "pages.download_sample_file",
+        "pages.download_sample_bundle",
+    }
+
+
 class TokenBypassSessionInterface(SecureCookieSessionInterface):
     """Skip saving the cookie on a token request or a static file.
 
@@ -98,7 +115,7 @@ class TokenBypassSessionInterface(SecureCookieSessionInterface):
     def save_session(self, app, session, response):
         from flask import request
 
-        if request.endpoint == "static" or is_token_request():
+        if request.endpoint == "static" or is_token_request() or is_public_sample_request():
             return
         super().save_session(app, session, response)
 

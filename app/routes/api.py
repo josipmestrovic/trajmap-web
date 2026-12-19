@@ -81,6 +81,14 @@ _DOWNLOAD_TYPES = {
 }
 
 
+@api_bp.route("/samples", methods=["GET"])
+def list_samples():
+    """Public sample catalog. No filesystem path is included."""
+    from ..samples import public_manifest
+
+    return jsonify({"files": public_manifest()})
+
+
 @api_bp.route("/limits", methods=["GET"])
 def limits():
     """Numbers for the limits panel.

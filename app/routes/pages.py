@@ -10,7 +10,7 @@ its parent.
 
 from __future__ import annotations
 
-from flask import Blueprint, render_template
+from flask import Blueprint, abort, render_template, send_file
 
 from ..limits import current_limits
 from ..result_view import build_result, edit_panel
@@ -62,6 +62,36 @@ def help_page():
         sections=HELP_SECTIONS,
         limits=current_limits(),
     )
+
+
+_SAMPLE_TYPES = {
+    ".csv": "text/csv",
+    ".pdb": "chemical/x-pdb",
+}
+
+
+@pages_bp.route("/samples/files/<path:sample_id>", strict_slashes=False)
+def download_sample_file(sample_id: str):
+    """One catalog file. An unknown id, a path, or a symlink is 404."""
+    from ..samples import entry_for, path_for
+
+    if not sample_id or "/" in sample_id or "\\" in sample_id or ".." in sample_id:
+        abort(404)
+    entry = entry_for(sample_id)
+    path = path_for(sample_id)
+    if entry is None or path is None:
+        abort(404)
+    mimetype = _SAMPLE_TYPES.get(path.suffix.lower())
+    if mimetype is None:
+        abort(404)
+    response = send_file(
+        path,
+        as_attachment=True,
+        download_name=entry["filename"],
+        mimetype=mimetype,
+    )
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    return response
 
 
 @pages_bp.route("/result/<path:token>", strict_slashes=False)

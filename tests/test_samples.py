@@ -55,3 +55,50 @@ def test_manifest_matches_every_catalog_file():
         assert entry["size_bytes"] == len(data)
         assert entry["sha256"] == hashlib.sha256(data).hexdigest()
         assert ".." not in Path(entry["rel_path"]).parts
+
+
+def _client():
+    from app import create_app
+
+    app = create_app()
+    return app, app.test_client()
+
+
+def test_sample_api_lists_files_without_paths_or_a_cookie():
+    _app, client = _client()
+    response = client.get("/api/samples")
+    assert response.status_code == 200
+    assert response.headers.getlist("Set-Cookie") == []
+    assert "X-Robots-Tag" not in response.headers
+    assert "Cache-Control" not in response.headers or response.headers.get("Cache-Control") != "no-store"
+    body = response.get_json()
+    ids = [item["id"] for item in body["files"]]
+    assert "avg1A" in ids
+    assert "test_protein" in ids
+    raw = response.get_data(as_text=True)
+    assert "rel_path" not in raw
+    assert "sample_data" not in raw
+    assert ":\\" not in raw
+
+
+def test_sample_file_download_is_an_attachment_and_a_miss_is_404():
+    from app.samples import load_manifest
+
+    app, client = _client()
+    for entry in load_manifest():
+        response = client.get("/samples/files/" + entry["id"])
+        assert response.status_code == 200
+        assert response.headers.getlist("Set-Cookie") == []
+        assert response.headers["X-Content-Type-Options"] == "nosniff"
+        assert entry["filename"] in response.headers["Content-Disposition"]
+        assert "matrices/" not in response.headers["Content-Disposition"]
+        assert response.data == (SAMPLE / entry["rel_path"]).read_bytes()
+    for bad in ("does-not-exist", "../app/config.py", "avg1A/extra", "sample_matrix"):
+        missing = client.get("/samples/files/" + bad)
+        assert missing.status_code == 404
+        assert missing.headers.getlist("Set-Cookie") == []
+    limiter = app.extensions["trajmap_lookup_limiter"]
+    before = len(limiter._events.get("127.0.0.1", []))
+    client.get("/samples/files/does-not-exist")
+    after = len(limiter._events.get("127.0.0.1", []))
+    assert after == before
