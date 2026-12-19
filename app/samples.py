@@ -124,3 +124,90 @@ def entry_for(sample_id: str) -> dict | None:
         if entry["id"] == sample_id:
             return entry
     return None
+
+
+EXAMPLE_KEYS = ("preprocessing", "map", "shift", "average", "difference")
+
+EXAMPLE_COPY = {
+    "preprocessing": (
+        "A short simulation of a single-chain protein: 60 residues, 50 frames. "
+        "Preprocessing turns the trajectory into a residue-by-frame CSV matrix. "
+        "The first frame is the reference, so the matrix shows frames 2-51."
+    ),
+    "map": (
+        "The trajectory map of the same protein. Each row is a residue, each "
+        "column a frame, and the colour shows how far the residue moved from "
+        "the reference frame."
+    ),
+    "shift": (
+        "How residues 46-47 of the protein move over the whole simulation, "
+        "with a 3-frame rolling average."
+    ),
+    "average": (
+        "Three independent simulations of the same double-stranded DNA, "
+        "averaged into one map, so features that appear in only one run fade out."
+    ),
+    "difference": (
+        "The difference between the averaged maps of two DNA structures. "
+        "Positive values mean structure 30223 moved more, negative that 30671 did."
+    ),
+}
+
+
+def examples_dir() -> Path:
+    """Generated example outputs. Read at call time so a test can move DATA_DIR."""
+    from . import config
+
+    return Path(config.DATA_DIR) / "samples" / "examples"
+
+
+def load_examples() -> dict | None:
+    """examples.json, or None when the examples have not been built."""
+    path = examples_dir() / "examples.json"
+    if path.is_symlink() or not path.is_file():
+        return None
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    analyses = raw.get("analyses") if isinstance(raw, dict) else None
+    if not isinstance(analyses, dict):
+        return None
+    return analyses
+
+
+def example_record(analysis: str) -> dict | None:
+    if analysis not in EXAMPLE_KEYS:
+        return None
+    analyses = load_examples()
+    if analyses is None:
+        return None
+    record = analyses.get(analysis)
+    if not isinstance(record, dict):
+        return None
+    return record
+
+
+def example_output_path(analysis: str, filename: str) -> Path | None:
+    """One published example file, or None."""
+    if not isinstance(filename, str) or not filename or filename != Path(filename).name:
+        return None
+    if "/" in filename or "\\" in filename or ".." in filename:
+        return None
+    record = example_record(analysis)
+    if record is None:
+        return None
+    outputs = record.get("outputs")
+    if not isinstance(outputs, list):
+        return None
+    names = [item.get("name") for item in outputs if isinstance(item, dict)]
+    if filename not in names:
+        return None
+    folder = (examples_dir() / analysis).resolve()
+    path = folder / filename
+    if path.is_symlink() or not path.is_file():
+        return None
+    resolved = path.resolve()
+    if folder not in resolved.parents and resolved != folder:
+        return None
+    return path

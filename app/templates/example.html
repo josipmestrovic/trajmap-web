@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}Example {{ analysis }} — TrajMap{% endblock %}
+{% block content %}
+<h1>Example: {{ analysis }}</h1>
+<p>{{ description }}</p>
+<h2>Inputs</h2>
+<ul>
+{% for item in inputs %}
+<li>
+<p>{{ item.display_name }}</p>
+<p>{{ item.description }}</p>
+<p><a href="/samples/files/{{ item.id }}">Download {{ item.filename }}</a></p>
+</li>
+{% endfor %}
+</ul>
+<h2>Parameters</h2>
+{% if parameters %}
+<ul>
+{% for key, value in parameters.items() %}
+<li>{{ key }}: {{ value }}</li>
+{% endfor %}
+</ul>
+{% else %}
+<p>This example uses the two average matrices and writes a CSV.</p>
+{% endif %}
+<h2>Outputs</h2>
+<ul>
+{% for item in outputs %}
+<li>
+{% if item.name.endswith(".png") %}
+<p><img src="/samples/examples/{{ analysis }}/{{ item.name }}" alt="{{ item.name }}"></p>
+{% endif %}
+<p><a href="/samples/examples/{{ analysis }}/{{ item.name }}">{{ item.name }}</a> ({{ item.size_bytes }} bytes)</p>
+</li>
+{% endfor %}
+</ul>
+<p><a href="/samples">Back to samples</a></p>
+{% endblock %}
