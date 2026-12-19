@@ -267,16 +267,20 @@ def check_sample_inputs(function: str, params: dict) -> dict[str, str]:
     for key in keys:
         value = params.get(key)
         values = value if key == "csv_paths" and isinstance(value, list) else [value]
-        for item in values:
+        for index, item in enumerate(values):
             if not isinstance(item, dict):
                 continue
+            field = f"csv_paths[{index}]" if key == "csv_paths" else key
             if analysis is None:
-                errors[key] = "This sample file cannot fill that input."
-                break
+                errors[field] = "This sample file cannot fill that input."
+                if key != "csv_paths":
+                    break
+                continue
             message = sample_input_error(item, role=_KEY_ROLE[key], analysis=analysis)
             if message:
-                errors[key] = message
-                break
+                errors[field] = message
+                if key != "csv_paths":
+                    break
     return errors
 
 

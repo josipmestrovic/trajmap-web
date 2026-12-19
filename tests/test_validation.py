@@ -807,3 +807,75 @@ def test_a_child_shift_uses_the_parent_counts():
     assert response.get_json()["fields"]["res1"] == _RANGE
     assert response.get_json()["fields"]["res2"] == _RANGE
     assert "time1" not in response.get_json()["fields"]
+
+
+def _average_csv(root, name, text="a,b\n1,2\n"):
+    uploads = root / "uploads"
+    uploads.mkdir(parents=True, exist_ok=True)
+    (uploads / name).write_text(text, encoding="utf-8")
+    return f"uploads/{name}"
+
+
+def test_an_average_names_each_bad_matrix_and_hides_the_path():
+    client, _session_id, root = _session_client()
+    good = _average_csv(root, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa_good.csv")
+    missing = "uploads/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb_gone.csv"
+    other = "uploads/cccccccccccccccccccccccccccccccc_also.csv"
+    response = client.post("/api/jobs", json={
+        "function": "matrix_average",
+        "params": {
+            "csv_paths": [good, missing, other],
+            "comparable_confirmed": True,
+        },
+    })
+    assert response.status_code == 422
+    body = response.get_json()
+    assert body["fields"]["csv_paths[1]"] == "gone.csv: The CSV file was not found."
+    assert body["fields"]["csv_paths[2]"] == "also.csv: The CSV file was not found."
+    assert "csv_paths[0]" not in body["fields"]
+    assert "csv_paths" not in body["fields"]
+    raw = str(body)
+    assert "uploads/" not in raw
+    assert "results/" not in raw
+
+
+def test_an_average_size_error_names_the_file_that_crossed_the_limit(monkeypatch):
+    from app import config
+
+    client, _session_id, root = _session_client()
+    monkeypatch.setattr(config, "MAX_JOB_INPUT_MIB", 1)
+    first = _average_csv(root, "dddddddddddddddddddddddddddddddd_small.csv", "a,b\n1,2\n")
+    uploads = root / "uploads"
+    (uploads / "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee_big.csv").write_bytes(b"x" * (1024 * 1024 + 1))
+    response = client.post("/api/jobs", json={
+        "function": "matrix_average",
+        "params": {
+            "csv_paths": [first, "uploads/eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee_big.csv"],
+            "comparable_confirmed": True,
+        },
+    })
+    assert response.status_code == 422
+    body = response.get_json()
+    assert body["fields"]["csv_paths"] == (
+        "This job's files are 2 MiB. The maximum is 1 MiB. "
+        "big.csv pushed the job over the limit."
+    )
+    assert "uploads/" not in str(body)
+
+
+def test_one_average_matrix_still_uses_the_list_field():
+    errors = validate_params("matrix_average", {
+        "csv_paths": ["uploads/a.csv"],
+        "comparable_confirmed": True,
+    })
+    assert errors["csv_paths"] == "At least 2 matrices are required for an average."
+    assert "csv_paths[0]" not in errors
+
+
+def test_the_analyze_page_has_a_slot_for_each_starting_average_matrix():
+    from app import create_app
+
+    text = create_app().test_client().get("/analyze").get_data(as_text=True)
+    assert 'data-error-for="csv_paths[0]"' in text
+    assert 'data-error-for="csv_paths[1]"' in text
+    assert 'data-error-for="csv_paths"' in text

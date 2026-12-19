@@ -151,17 +151,6 @@ def _path(errors: dict[str, str], params: dict, key: str) -> bool:
     return True
 
 
-def _path_list(errors: dict[str, str], params: dict, key: str) -> bool:
-    value = params.get(key)
-    if key not in params or not isinstance(value, list) or not value:
-        _keep(errors, key, f"{key} is required.")
-        return False
-    if any(not _is_input_ref(item) for item in value):
-        _keep(errors, key, f"{key} must be a file path.")
-        return False
-    return True
-
-
 def _preprocess(params: dict, errors: dict[str, str]) -> None:
     if "topology_path" not in params or "trajectory_path" not in params:
         message = "topology_path and trajectory_path are required."
@@ -613,8 +602,14 @@ def validate_params(
     elif function == "shift":
         _shift(params, errors, matrix_from_parent=matrix_from_parent, dims=dims)
     elif function == "matrix_average":
-        if _path_list(errors, params, "csv_paths"):
-            count = len(params["csv_paths"])
+        paths = params.get("csv_paths")
+        if "csv_paths" not in params or not isinstance(paths, list) or not paths:
+            _keep(errors, "csv_paths", "csv_paths is required.")
+        else:
+            for index, item in enumerate(paths):
+                if not _is_input_ref(item):
+                    errors[f"csv_paths[{index}]"] = "csv_paths must be a file path."
+            count = len(paths)
             if count < 2:
                 _keep(errors, "csv_paths", "At least 2 matrices are required for an average.")
             elif count > config.MAX_AVERAGE_MATRICES:
@@ -742,6 +737,31 @@ def dims_from_parent(parent: dict) -> tuple[int, int] | None:
     return rows, frames
 
 
+def _average_file_label(session_id: str, relative) -> str:
+    """Display name for one average input. Empty when no safe name exists."""
+    from . import jobs
+    from .samples import entry_for, sample_id_of
+
+    sample_id = sample_id_of(relative)
+    if sample_id is not None:
+        entry = entry_for(sample_id)
+        label = entry["filename"] if entry is not None else sample_id
+    elif isinstance(relative, str):
+        label = jobs._input_label(relative, session_id, set())
+    else:
+        label = ""
+    if not isinstance(label, str) or not label or "/" in label or "\\" in label:
+        return ""
+    return label
+
+
+def _named_average_message(session_id: str, relative, message: str) -> str:
+    label = _average_file_label(session_id, relative)
+    if not label:
+        return message
+    return f"{label}: {message}"
+
+
 def check_input_files(
     function: str,
     params: dict,
@@ -753,9 +773,9 @@ def check_input_files(
 
     A path outside the session names that fact. A missing file, a directory,
     or a symlink uses the same message the core uses when it cannot open the
-    file. A path ending in .meta.json is rejected. csv_paths keeps the first
-    failure on that one field. A child that reads the parent matrix has no
-    path to check.
+    file. A path ending in .meta.json is rejected. Each average file that
+    fails is reported on csv_paths[i], with the file's display name and
+    never a path. A child that reads the parent matrix has no path to check.
     """
     errors: dict[str, str] = {}
     if function == "preprocess":
@@ -767,8 +787,11 @@ def check_input_files(
         if not matrix_from_parent:
             _keep_file(errors, "csv_path", session_id, params["csv_path"], _CSV_MISSING)
     elif function == "matrix_average":
-        for relative in params["csv_paths"]:
-            _keep_file(errors, "csv_paths", session_id, relative, _CSV_MISSING)
+        for index, relative in enumerate(params["csv_paths"]):
+            key = f"csv_paths[{index}]"
+            message = _existing_file(session_id, relative, _CSV_MISSING)
+            if message:
+                errors[key] = _named_average_message(session_id, relative, message)
     elif function == "matrix_subtract":
         for key in ("csv_path_a", "csv_path_b"):
             _keep_file(errors, key, session_id, params[key], _CSV_MISSING)
@@ -817,6 +840,9 @@ def check_job_budget(
     """
     fields: list[str] = []
     sizes: dict[Path, int] = {}
+    crossing = None
+    running = 0
+    limit = config.MAX_JOB_INPUT_MIB * 1024 * 1024
     for field, relative in _budget_entries(function, params, matrix_from_parent):
         if field not in fields:
             fields.append(field)
@@ -826,6 +852,9 @@ def check_job_budget(
         if resolved in sizes:
             continue
         sizes[resolved] = resolved.stat().st_size
+        running += sizes[resolved]
+        if crossing is None and running > limit:
+            crossing = relative
     if not fields:
         return {}
     count = len(sizes)
@@ -835,11 +864,14 @@ def check_job_budget(
         )
         return {field: message for field in fields}
     total = sum(sizes.values())
-    limit = config.MAX_JOB_INPUT_MIB * 1024 * 1024
     if total > limit:
         message = (
             f"This job's files are {_whole_mib(total)} MiB. "
             f"The maximum is {config.MAX_JOB_INPUT_MIB} MiB."
         )
+        if function == "matrix_average" and crossing is not None:
+            label = _average_file_label(session_id, crossing)
+            if label:
+                message = f"{message} {label} pushed the job over the limit."
         return {field: message for field in fields}
     return {}
