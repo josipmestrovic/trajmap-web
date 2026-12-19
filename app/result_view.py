@@ -5,13 +5,15 @@ path, or the stored metadata dict. A finished job may include n_residues
 and n_frames when those stored values are ints. A child adds the parent
 token, and a preprocess job adds the token of each live child. output_file
 is the one finished file a download may send. It does not create directories.
+latest_render_body is the public render status: the newest request and the
+last good render, with file ids and no paths.
 """
 
 from __future__ import annotations
 
 from pathlib import Path
 
-from . import config, db, jobs, sessions
+from . import config, db, jobs, renders, sessions
 from .limits import _whole_minutes
 
 _FAILURE_STATUSES = {
@@ -97,6 +99,57 @@ def _output_files(job: dict) -> list[dict]:
             continue
         items.append({"id": name, "label": name, "size_bytes": path.stat().st_size})
     return items
+
+
+def render_outputs(job: dict, revision: int, names: list) -> list[dict]:
+    """Files of one render revision. Names only, no paths.
+
+    The id is render/<revision>/<name>, which is the download path after
+    the token. A missing file is left out.
+    """
+    folder = sessions.existing_job_results_dir(job.get("session_id") or "", job["id"])
+    if folder is None:
+        return []
+    render_dir = folder / "render" / str(int(revision))
+    items = []
+    for name in names:
+        if not isinstance(name, str) or not name or name != name.strip():
+            continue
+        if "/" in name or "\\" in name or name in (".", ".."):
+            continue
+        path = render_dir / name
+        if not path.is_file():
+            continue
+        if path.resolve().parent != render_dir.resolve():
+            continue
+        items.append({
+            "id": f"render/{int(revision)}/{name}",
+            "label": name,
+            "size_bytes": path.stat().st_size,
+        })
+    return items
+
+
+def latest_render_body(job: dict) -> dict:
+    """Public latest render and last good render for one finished job."""
+    latest = renders.latest_render(job["id"])
+    latest_body = None
+    if latest is not None:
+        latest_body = {
+            "revision": latest["revision"],
+            "status": latest["status"],
+            "params": latest.get("params") or {},
+            "error_message": latest.get("error_message"),
+        }
+    stored = renders.last_good_render(job["id"])
+    last_good = None
+    if isinstance(stored, dict) and isinstance(stored.get("revision"), int):
+        last_good = {
+            "revision": stored["revision"],
+            "params": stored.get("params") or {},
+            "outputs": render_outputs(job, stored["revision"], stored.get("outputs") or []),
+        }
+    return {"latest": latest_body, "last_good": last_good}
 
 
 def output_file(token: str, name: str) -> tuple[Path, str] | None:

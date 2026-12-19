@@ -26,6 +26,11 @@ miss is the same JSON 404, including an expired job and the old files URL.
 The response sets no cookie, sends the privacy headers, and sets
 X-Content-Type-Options to nosniff. The type comes from the extension, not
 from the operating system.
+
+POST /api/jobs/<token>/renders queues one redraw of a finished map or shift.
+Only the fields the result page edits are stored. Path keys, dpi, and any
+other key are dropped. GET /api/jobs/<token>/renders/latest returns the
+newest request and the last good render. Both are token requests.
 """
 
 from __future__ import annotations
@@ -35,7 +40,7 @@ from pathlib import Path
 
 from flask import Blueprint, current_app, jsonify, request, send_from_directory
 
-from .. import config, csv_info, jobs, sessions
+from .. import config, csv_info, jobs, renders, sessions
 from .. import admission
 from ..core.errors import TrajMapError
 from ..limits import current_limits
@@ -46,7 +51,7 @@ from ..validation import (
     dims_from_parent,
     validate_params,
 )
-from ..result_view import build_result, output_file
+from ..result_view import build_result, latest_render_body, output_file
 from ..core.dispatcher import FUNCTION_NAMES
 from ..core.sample_data import get_sample_csv_path
 from ..sessions import get_or_create_session_id
@@ -54,6 +59,20 @@ from ..sessions import get_or_create_session_id
 api_bp = Blueprint("api", __name__)
 
 _CHILD_FUNCTIONS = {"matrix2map", "shift"}
+
+_RENDER_KEYS = {
+    "matrix2map": (
+        "title", "vmin", "vmax", "cmap", "aspect",
+        "x_major", "x_minor", "y_major", "y_minor",
+    ),
+    "shift": (
+        "res1", "res2", "time1", "time2", "roll_avg",
+        "y_min", "y_max", "color", "title", "label",
+    ),
+}
+
+_MATRIX_GONE = "The matrix for this job is no longer available."
+_NOT_RENDERABLE = "This job does not support rendering."
 
 _DOWNLOAD_TYPES = {
     ".png": "image/png",
@@ -425,6 +444,116 @@ def load_sample():
     })
     token = jobs.get_job(job_id)["token"]
     return jsonify({"job_id": job_id, "token": token})
+
+
+def _render_job(token: str):
+    """The finished job for a render route, or a JSON error response.
+
+    Unknown, expired, and unfinished jobs are the same 404 as a missing job.
+    A finished job that is not a map or a shift is 400.
+    """
+    if not jobs.is_token(token):
+        return None, _job_not_found()
+    if jobs.is_tombstoned(token):
+        return None, _job_not_found()
+    job = jobs.get_job_by_token(token)
+    if job is None or jobs.effective_status(job) != jobs.STATUS_FINISHED:
+        return None, _job_not_found()
+    if job.get("function") not in _RENDER_KEYS:
+        return None, (jsonify({"error": _NOT_RENDERABLE}), 400)
+    return job, None
+
+
+def _editable_render_params(function: str, params: dict) -> dict:
+    """Keep only the keys the result page edits for this function."""
+    allowed = _RENDER_KEYS[function]
+    return {key: params[key] for key in allowed if key in params}
+
+
+def _render_matrix(job: dict):
+    """The job matrix, or None when the file cannot be read."""
+    from ..core import dispatcher
+    from ..core import trajmap_core as core
+
+    try:
+        path = dispatcher._analysis_csv(job.get("params") or {}, job["session_id"])
+        return core.csv2matrix(path)
+    except (TrajMapError, OSError, ValueError):
+        return None
+
+
+def _admit_render(job: dict):
+    """503 storage, then 503 queue, then 429 rate. None when the insert may run.
+
+    A queued render of this same job is replaced, so it does not fill the
+    queue. A refusal does not record a rate event. The rate key is the
+    client address.
+    """
+    if admission.storage_is_low():
+        return jsonify({
+            "error": "The server is temporarily out of storage. Please try again later.",
+        }), 503
+    latest = renders.latest_render(job["id"])
+    replacing = latest is not None and latest.get("status") == renders.STATUS_QUEUED
+    if not replacing and renders.count_queued() >= config.MAX_QUEUED_RENDERS:
+        return jsonify({
+            "error": "The render queue is full. Please try again later.",
+        }), 503
+    limiter = current_app.extensions["trajmap_render_limiter"]
+    key = request.remote_addr or "unknown"
+    blocked, retry_after = limiter.check(
+        key,
+        config.RENDER_RATE_MAX,
+        config.RENDER_RATE_WINDOW_SECONDS,
+    )
+    if blocked:
+        response = jsonify({
+            "error": f"You are requesting renders too quickly. Please wait {retry_after} seconds.",
+        })
+        response.status_code = 429
+        response.headers["Retry-After"] = str(retry_after)
+        return response
+    limiter.record(key, config.RENDER_RATE_WINDOW_SECONDS)
+    return None
+
+
+@api_bp.route("/jobs/<token>/renders", methods=["POST"], strict_slashes=False)
+def request_render(token: str):
+    """Queue one redraw. The matrix comes from the job, not from the request."""
+    job, error = _render_job(token)
+    if error is not None:
+        return error
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict) or not isinstance(body.get("params"), dict):
+        return jsonify({
+            "error": "The render request must be a JSON object with params.",
+        }), 400
+    matrix = _render_matrix(job)
+    if matrix is None:
+        return jsonify({"error": _MATRIX_GONE}), 409
+    params = _editable_render_params(job["function"], body["params"])
+    from ..core.dispatcher import _merged_render_params
+
+    merged = _merged_render_params(job.get("params") or {}, params)
+    errors = validate_params(
+        job["function"], merged, dims=matrix.shape, matrix_from_parent=True
+    )
+    if errors:
+        return _invalid_params(errors)
+    refused = _admit_render(job)
+    if refused is not None:
+        return refused
+    revision = renders.request_render(job["id"], params)
+    return jsonify({"revision": revision, "status": "queued"}), 202
+
+
+@api_bp.route("/jobs/<token>/renders/latest", methods=["GET"], strict_slashes=False)
+def latest_render(token: str):
+    """The newest render request and the last good render."""
+    job, error = _render_job(token)
+    if error is not None:
+        return error
+    return jsonify(latest_render_body(job))
 
 
 @api_bp.route("/results/<path:rest>", strict_slashes=False)
