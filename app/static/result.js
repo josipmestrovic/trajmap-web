@@ -181,7 +181,7 @@ if (panel) {
             }
             const data = await res.json();
             const latest = data.latest;
-            if ((unconfirmed || keepFailure) && latest && (latest.revision > shownRevision || latest.status === "queued" || latest.status === "running")) {
+            if ((unconfirmed || keepFailure) && latest && latest.revision > accepted) {
                 unconfirmed = false;
                 keepFailure = false;
             }
