@@ -12,6 +12,7 @@ if (panel) {
     let inFlight = false;
     let refused = false;
     let unconfirmed = false;
+    let unconfirmedUntil = 0;
     let formGen = 0;
     let seismicUntouched = true;
 
@@ -185,6 +186,9 @@ if (panel) {
             if (unconfirmed) {
                 const good = data.last_good;
                 if (good && good.revision > shownRevision) swapImage(good.revision, good.outputs);
+                setStatus("The render could not be started.");
+                if (Date.now() < unconfirmedUntil) setTimeout(poll, 500);
+                else unconfirmed = false;
                 return;
             }
             if (!latest || latest.revision < accepted) {
@@ -269,6 +273,7 @@ if (panel) {
             if (mine !== seq || gen !== formGen) return;
             inFlight = false;
             unconfirmed = true;
+            unconfirmedUntil = Date.now() + 30000;
             setStatus("The render could not be started.");
             poll();
         }
