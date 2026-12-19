@@ -56,14 +56,25 @@
 <li>
 <span class="result-line"><a href="{{ url_for('api.download_by_token', rest=token ~ '/' ~ item.id) }}">{% if item.id == "traj2pdb_output.pdb" %}Aligned trajectory (PDB){% else %}{{ item.label }}{% endif %}</a>
 ({{ item.size_bytes }} bytes)</span>
-{% if item.id == "map.png" %}
+{% if item.id == "map.png" and not (view.render and view.render.last_good_revision) %}
 <img src="{{ url_for('api.download_by_token', rest=token ~ '/' ~ item.id) }}" class="result-image" alt="Trajectory map">
-{% elif item.id == "graph.png" %}
+{% elif item.id == "graph.png" and not (view.render and view.render.last_good_revision) %}
 <img src="{{ url_for('api.download_by_token', rest=token ~ '/' ~ item.id) }}" class="result-image" alt="Shift graph">
 {% endif %}
 </li>
 {% endfor %}
 </ul>
+{% if view.render and view.render.last_good_revision %}
+{% set rev = view.render.last_good_revision %}
+{% if view.function == "matrix2map" %}
+<p><a href="{{ url_for('api.download_render', token=token, revision=rev, name='map.png') }}">map.png</a></p>
+<img src="{{ url_for('api.download_render', token=token, revision=rev, name='map.png') }}" class="result-image" alt="Trajectory map">
+{% elif view.function == "shift" %}
+<p><a href="{{ url_for('api.download_render', token=token, revision=rev, name='graph.png') }}">graph.png</a></p>
+<p><a href="{{ url_for('api.download_render', token=token, revision=rev, name='shift.csv') }}">shift.csv</a></p>
+<img src="{{ url_for('api.download_render', token=token, revision=rev, name='graph.png') }}" class="result-image" alt="Shift graph">
+{% endif %}
+{% endif %}
 {% else %}
 <p class="error">{{ view.error_message or ("The job ended with status " ~ view.status ~ ".") }}</p>
 <p>Reference ID: {{ view.reference_id }}</p>

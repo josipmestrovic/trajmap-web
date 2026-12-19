@@ -53,6 +53,26 @@ def _stored_params(job_id: str) -> dict:
     return json.loads(raw)
 
 
+def test_render_routes_are_token_requests():
+    from flask import request
+
+    from app import sessions
+
+    app, client = _client()
+    seen = {}
+
+    @app.before_request
+    def record():
+        seen[request.path] = sessions.is_token_request()
+
+    client.post("/api/jobs/" + ("A" * 43) + "/renders", json={"params": {}})
+    client.get("/api/jobs/" + ("A" * 43) + "/renders/latest")
+    client.get("/api/results/" + ("A" * 43) + "/render/1/map.png")
+    assert seen["/api/jobs/" + ("A" * 43) + "/renders"] is True
+    assert seen["/api/jobs/" + ("A" * 43) + "/renders/latest"] is True
+    assert seen["/api/results/" + ("A" * 43) + "/render/1/map.png"] is True
+
+
 def test_a_render_request_returns_the_revision_and_sets_no_cookie():
     _app, client = _client()
     job = _finished()
@@ -240,3 +260,39 @@ def test_latest_shows_a_queued_render_and_sets_no_cookie():
     assert latest["latest"]["status"] == "queued"
     assert latest["latest"]["params"] == {"title": "Queued"}
     assert latest["last_good"] is None
+
+
+def test_post_run_latest_and_download_replace_the_previous_revision():
+    from app import config
+    from app.render_worker import run_once
+
+    _app, client = _client()
+    job = _finished()
+    original = config.SESSIONS_DIR / job["session_id"] / "results" / job["id"]
+    original.mkdir(parents=True)
+    (original / "map.png").write_bytes(b"original")
+    assert client.post(
+        f"/api/jobs/{job['token']}/renders",
+        json={"params": {"title": "One", "vmin": 0, "vmax": 7, "cmap": 0}},
+    ).status_code == 202
+    assert run_once() is True
+    latest = client.get(f"/api/jobs/{job['token']}/renders/latest").get_json()
+    assert latest["latest"]["status"] == "finished"
+    assert latest["last_good"]["revision"] == 1
+    first = client.get(f"/api/results/{job['token']}/render/1/map.png")
+    assert first.status_code == 200
+    assert first.headers.getlist("Set-Cookie") == []
+    assert first.headers["X-Robots-Tag"] == "noindex, nofollow"
+    assert first.headers["Referrer-Policy"] == "no-referrer"
+    assert first.headers["Cache-Control"] == "no-store"
+    assert first.headers["X-Content-Type-Options"] == "nosniff"
+    assert client.post(
+        f"/api/jobs/{job['token']}/renders",
+        json={"params": {"title": "Two", "vmin": 0, "vmax": 6, "cmap": 0}},
+    ).status_code == 202
+    assert run_once() is True
+    assert client.get(f"/api/results/{job['token']}/render/1/map.png").status_code == 404
+    assert client.get(f"/api/results/{job['token']}/render/2/map.png").status_code == 200
+    kept = client.get(f"/api/results/{job['token']}/map.png")
+    assert kept.status_code == 200
+    assert kept.data == b"original"

@@ -438,6 +438,30 @@ def test_a_finished_job_with_no_input_name_omits_the_source_line():
     assert "Source:" not in text
 
 
+def test_a_finished_map_shows_the_last_good_render_image():
+    from app import config, create_app, jobs
+    from app.renders import mark_render_finished, request_render, claim_next_render
+
+    _ready()
+    app = create_app()
+    session_id = "cd" * 16
+    job_id = jobs.create_job(session_id, "matrix2map", {"title": "Map"})
+    jobs.mark_finished(job_id, ["map.png"], {})
+    folder = config.SESSIONS_DIR / session_id / "results" / job_id
+    folder.mkdir(parents=True)
+    (folder / "map.png").write_bytes(b"original")
+    request_render(job_id, {"title": "Again"})
+    claimed = claim_next_render()
+    render_dir = folder / "render" / "1"
+    render_dir.mkdir(parents=True)
+    (render_dir / "map.png").write_bytes(b"render")
+    mark_render_finished(claimed["id"], ["map.png"])
+    token = jobs.get_job(job_id)["token"]
+    text = app.test_client().get("/result/" + token).get_data(as_text=True)
+    assert f"/api/results/{token}/render/1/map.png" in text
+    assert text.count('class="result-image"') == 1
+
+
 def test_a_finished_difference_has_a_link_and_no_image():
     from app import config, create_app, jobs
 

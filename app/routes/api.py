@@ -51,7 +51,7 @@ from ..validation import (
     dims_from_parent,
     validate_params,
 )
-from ..result_view import build_result, latest_render_body, output_file
+from ..result_view import build_result, latest_render_body, output_file, render_output_file
 from ..core.dispatcher import FUNCTION_NAMES
 from ..core.sample_data import get_sample_csv_path
 from ..sessions import get_or_create_session_id
@@ -556,6 +556,36 @@ def latest_render(token: str):
     return jsonify(latest_render_body(job))
 
 
+def _send_result_file(folder, safe_name: str):
+    """One result file, with a fixed type and nosniff."""
+    mimetype = _DOWNLOAD_TYPES.get(Path(safe_name).suffix.lower())
+    if mimetype is None:
+        return _job_not_found()
+    response = send_from_directory(
+        folder,
+        safe_name,
+        as_attachment=True,
+        download_name=safe_name,
+        mimetype=mimetype,
+    )
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    return response
+
+
+@api_bp.route(
+    "/results/<token>/render/<revision>/<name>",
+    methods=["GET"],
+    strict_slashes=False,
+)
+def download_render(token: str, revision: str, name: str):
+    """One file of the current render. Every miss is the same JSON 404."""
+    found = render_output_file(token, revision, name)
+    if found is None:
+        return _job_not_found()
+    folder, safe_name = found
+    return _send_result_file(folder, safe_name)
+
+
 @api_bp.route("/results/<path:rest>", strict_slashes=False)
 def download_by_token(rest: str):
     """One public file for a finished job. Every miss is the same 404.
@@ -572,15 +602,4 @@ def download_by_token(rest: str):
     if found is None:
         return _job_not_found()
     folder, safe_name = found
-    mimetype = _DOWNLOAD_TYPES.get(Path(safe_name).suffix.lower())
-    if mimetype is None:
-        return _job_not_found()
-    response = send_from_directory(
-        folder,
-        safe_name,
-        as_attachment=True,
-        download_name=safe_name,
-        mimetype=mimetype,
-    )
-    response.headers["X-Content-Type-Options"] = "nosniff"
-    return response
+    return _send_result_file(folder, safe_name)

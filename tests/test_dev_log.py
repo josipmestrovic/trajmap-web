@@ -23,11 +23,15 @@ def test_a_werkzeug_style_record_masks_every_path_segment():
         "/result/" + "A" * 43,
         "/api/jobs/" + "B" * 42,
         "/api/results/" + "ab" * 16 + "/map.png",
+        "/api/jobs/" + "C" * 43 + "/renders/latest",
+        "/api/results/" + "D" * 43 + "/render/1/map.png",
     )
     expected = (
         "/result/<token>",
         "/api/jobs/<token>",
         "/api/results/<token>/map.png",
+        "/api/jobs/<token>/renders/latest",
+        "/api/results/<token>/render/1/map.png",
     )
     mask = TokenPathFilter()
     for path, masked in zip(paths, expected):

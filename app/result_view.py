@@ -152,6 +152,35 @@ def latest_render_body(job: dict) -> dict:
     return {"latest": latest_body, "last_good": last_good}
 
 
+def render_output_file(token: str, revision: str, name: str) -> tuple[Path, str] | None:
+    """The current render folder and file name, or None.
+
+    Only the revision stored in render_json can be downloaded. An older
+    revision, a name that is not one of its files, and a bad revision are
+    all a miss. This does not create directories.
+    """
+    if not jobs.is_token(token):
+        return None
+    if jobs.is_tombstoned(token):
+        return None
+    job = jobs.get_job_by_token(token)
+    if job is None or jobs.effective_status(job) != jobs.STATUS_FINISHED:
+        return None
+    if not isinstance(revision, str) or not revision.isdigit():
+        return None
+    wanted = int(revision)
+    stored = renders.last_good_render(job["id"])
+    if not isinstance(stored, dict) or stored.get("revision") != wanted:
+        return None
+    for item in render_outputs(job, wanted, stored.get("outputs") or []):
+        if item["label"] == name:
+            folder = sessions.existing_job_results_dir(job["session_id"], job["id"])
+            if folder is None:
+                return None
+            return folder / "render" / str(wanted), name
+    return None
+
+
 def output_file(token: str, name: str) -> tuple[Path, str] | None:
     """The results folder and file name for one finished job, or None.
 
@@ -274,4 +303,12 @@ def build_result(token) -> dict | None:
         body["error_message"] = job.get("error_message")
         body["error_code"] = job.get("error_code")
         body["reference_id"] = job["id"]
+    if status == jobs.STATUS_FINISHED and job.get("function") in ("matrix2map", "shift"):
+        latest = renders.latest_render(job["id"])
+        stored = renders.last_good_render(job["id"])
+        body["render"] = {
+            "latest_status": None if latest is None else latest.get("status"),
+            "latest_revision": None if latest is None else latest.get("revision"),
+            "last_good_revision": None if not isinstance(stored, dict) else stored.get("revision"),
+        }
     return body
