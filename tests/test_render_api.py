@@ -193,6 +193,19 @@ def test_a_missing_matrix_is_409():
     assert response.get_json()["error"] == "The matrix for this job is no longer available."
 
 
+def test_a_stored_dense_shift_step_is_rejected_on_redraw():
+    _app, client = _client()
+    job = _finished("shift", {"x_tick": 0.01})
+    response = client.post(
+        f"/api/jobs/{job['token']}/renders",
+        json={"params": {"title": "Redraw"}},
+    )
+    assert response.status_code == 422
+    assert response.get_json()["fields"]["x_tick"] == (
+        "Too many tick marks (max 100). Use a larger step."
+    )
+
+
 def test_a_stored_non_positive_dpi_is_rejected_on_redraw():
     _app, client = _client()
     job = _finished("shift", {"dpi": 0})

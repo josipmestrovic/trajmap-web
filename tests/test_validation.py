@@ -473,7 +473,44 @@ def test_an_explicit_map_step_over_the_cap_names_the_axis(monkeypatch):
         "time2": 500,
         "x_step": 1,
     })
-    assert "x_step" not in shift
+    assert shift["x_step"] == "Too many tick marks (max 100). Use a larger step."
+
+
+def test_an_explicit_shift_step_over_the_cap_is_rejected():
+    params = {
+        "csv_path": "uploads/a.csv",
+        "res1": 1,
+        "res2": 1,
+        "time1": 2,
+        "time2": 51,
+    }
+    dense = "Too many tick marks (max 100). Use a larger step."
+    wide = validate_params("shift", {**params, "time2": 200, "x_step": 1})
+    assert wide["x_step"] == dense
+    assert validate_params("shift", {**params, "x_tick": 0.4})["x_tick"] == dense
+    assert validate_params("shift", {**params, "y_max": 20, "y_step": 0.1})["y_step"] == dense
+    assert validate_params("shift", {**params, "y_max": 2, "y_tick": 0.01})["y_tick"] == dense
+    assert "x_step" not in validate_params("shift", params)
+    assert "y_tick" not in validate_params("shift", {**params, "y_tick": 0.01})
+    example = validate_params("shift", {
+        **params,
+        "y_min": 0,
+        "y_max": 2,
+        "y_step": 0.5,
+        "y_tick": 0.1,
+        "x_step": 5,
+        "x_tick": 1,
+    })
+    assert example == {}
+    one = validate_params("shift", {
+        "csv_path": "uploads/a.csv",
+        "res1": 1,
+        "res2": 1,
+        "time1": 2,
+        "time2": 2,
+        "x_tick": 0.001,
+    })
+    assert one["x_tick"] == dense
 
 
 def test_the_worker_rejects_a_dense_explicit_map_step(monkeypatch):

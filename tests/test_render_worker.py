@@ -144,6 +144,23 @@ def test_invalid_params_fail_with_the_validator_message():
     )
     with pytest.raises(TrajMapError, match=r"^dpi must be greater than 0\.$"):
         draw_shift_revision(stored, 1, {"title": "Redraw"})
+    dense = _finish(
+        session_id,
+        "shift",
+        {
+            "csv_path": relative,
+            "res1": 1,
+            "res2": 1,
+            "time1": 2,
+            "time2": 4,
+            "y_tick": 0.001,
+        },
+        ["shift.csv"],
+    )
+    with pytest.raises(
+        TrajMapError, match=r"^Too many tick marks \(max 100\)\. Use a larger step\.$",
+    ):
+        draw_shift_revision(dense, 1, {"title": "Redraw"})
 
 
 def test_an_unsupported_function_is_rejected():

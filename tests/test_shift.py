@@ -378,6 +378,33 @@ def test_frame_tick_does_not_widen_the_x_axis(monkeypatch, tmp_path):
     assert 50 not in list(captured["ax"].get_xticks())
 
 
+def test_the_worker_rejects_a_dense_explicit_tick_on_an_automatic_axis(
+    monkeypatch, tmp_path,
+):
+    data = _point_data_at(monkeypatch, tmp_path)
+    from app.core import dispatcher
+
+    csv_path = _matrix(data)
+    base = {
+        "csv_path": csv_path,
+        "res1": 1,
+        "res2": 1,
+        "time1": 2,
+        "time2": 3,
+        "title": "Shift",
+        "label": "region",
+    }
+    with pytest.raises(
+        TrajMapError, match=r"^Too many tick marks \(max 100\)\. Use a larger step\.$",
+    ):
+        dispatcher.run_job(
+            "shift", {**base, "y_tick": 0.001}, "session-one", "job-dense",
+        )
+    dispatcher.run_job("shift", base, "session-one", "job-default")
+    graph = data / "sessions" / "session-one" / "results" / "job-default" / "graph.png"
+    assert graph.is_file()
+
+
 def test_the_worker_rejects_a_non_positive_dpi_or_tick(monkeypatch, tmp_path):
     data = _point_data_at(monkeypatch, tmp_path)
     from app.core import dispatcher

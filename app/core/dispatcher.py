@@ -14,9 +14,11 @@ The private names below are aliases."""
 
 from __future__ import annotations
 
+import math
 from pathlib import Path
 from typing import Callable
 
+import numpy as np
 import pandas as pd
 
 from . import trajmap_core as core
@@ -31,6 +33,7 @@ from ..validation import (
     map_color_limits as _map_color_limits,
     capped_tick_errors,
     minor_step as _minor_step,
+    shift_tick_errors,
     validate_params,
     whole_number as _whole_number,
 )
@@ -287,6 +290,29 @@ def _write_shift_csv(
     shift_data.to_csv(_out_path(session_id, job_id, "shift.csv", output_dir), index=False)
 
 
+def _auto_shift_y_max(shift_data: pd.DataFrame, y_min: float, y_step: float, roll_avg: int):
+    """The automatic top shift2graph will use, or None when nothing is finite.
+
+    The formula matches trajmap_core.shift2graph. A missing finite value is
+    left for that function to reject.
+    """
+    values = shift_data["shift"].astype("float64")
+    draw_rolling = len(shift_data) > 1 and roll_avg >= 1
+    finite = values.to_numpy()
+    finite = finite[np.isfinite(finite)]
+    if draw_rolling:
+        rolled = values.rolling(roll_avg).mean().to_numpy()
+        finite = np.concatenate((finite, rolled[np.isfinite(rolled)]))
+    if finite.size == 0:
+        return None
+    data_max = float(np.max(finite))
+    target = data_max + 0.05 * (data_max - y_min)
+    steps = math.ceil((target - y_min) / y_step - 1e-12)
+    if steps < 1:
+        steps = 1
+    return y_min + steps * y_step
+
+
 def _draw_shift_graph(
     shift_data: pd.DataFrame, params: dict, session_id: str, job_id: str, output_dir=None
 ) -> dict:
@@ -326,6 +352,17 @@ def _draw_shift_graph(
     else:
         y_max = None
 
+    y_step = _finite_number(params.get("y_step", 1.0), "y_step")
+    roll_avg = _whole_number(params.get("roll_avg", 0), "roll_avg")
+    drawn_y_max = y_max
+    if drawn_y_max is None and y_step > 0:
+        drawn_y_max = _auto_shift_y_max(shift_data, y_min, y_step, roll_avg)
+    dense = shift_tick_errors(
+        params, x_min=x_min, x_max=x_max, y_min=y_min, y_max=drawn_y_max,
+    )
+    if dense:
+        raise TrajMapError(next(iter(dense.values())))
+
     return core.shift2graph(
         shift_data,
         output_path,
@@ -333,13 +370,13 @@ def _draw_shift_graph(
         label=params.get("label", ""),
         y_min=y_min,
         y_max=y_max,
-        y_step=_finite_number(params.get("y_step", 1.0), "y_step"),
+        y_step=y_step,
         y_tick=_finite_number(params.get("y_tick", 0.1), "y_tick"),
         x_min=x_min,
         x_max=x_max,
         x_step=_whole_number(params.get("x_step", 20), "x_step"),
         x_tick=_finite_number(params.get("x_tick", 10.0), "x_tick"),
-        roll_avg=_whole_number(params.get("roll_avg", 0), "roll_avg"),
+        roll_avg=roll_avg,
         color=params.get("color", "black"),
         dpi=_whole_number(params.get("dpi", 300), "dpi"),
     )
