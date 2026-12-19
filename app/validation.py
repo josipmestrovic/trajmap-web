@@ -429,8 +429,8 @@ def shift_tick_errors(
     limit = config.MAX_TICKS
     message = f"Too many tick marks (max {limit}). Use a larger step."
 
-    def check(key: str, span, parser) -> None:
-        if key not in params or span is None or span <= 0:
+    def check(key: str, low, high, parser) -> None:
+        if key not in params or low is None or high is None or high <= low:
             return
         try:
             step = parser(params[key], key)
@@ -438,20 +438,18 @@ def shift_tick_errors(
             return
         if step <= 0:
             return
-        ratio = span / step
-        # A huge span or a tiny step can overflow the ratio to infinity.
-        # math.floor cannot convert that, and the count is already over the cap.
+        # Divide each end before subtracting. high - low can overflow to
+        # infinity even when the tick count itself is small.
+        ratio = (high / step) - (low / step)
         if not math.isfinite(ratio) or math.floor(ratio) + 1 > limit:
             errors[key] = message
 
     if x_min is not None and x_max is not None and x_max > x_min:
-        span = x_max - x_min
-        check("x_step", span, whole_number)
-        check("x_tick", span, finite_number)
+        check("x_step", x_min, x_max, whole_number)
+        check("x_tick", x_min, x_max, finite_number)
     if y_min is not None and y_max is not None and y_max > y_min:
-        span = y_max - y_min
-        check("y_step", span, finite_number)
-        check("y_tick", span, finite_number)
+        check("y_step", y_min, y_max, finite_number)
+        check("y_tick", y_min, y_max, finite_number)
     return errors
 
 
