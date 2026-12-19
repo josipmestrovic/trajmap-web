@@ -1,4 +1,4 @@
-"""Expired jobs are deleted with their files. That deletion is not session activity."""
+"""Expired jobs are deleted with their files. Session cleanup uses file times, not directory times."""
 
 import os
 from datetime import datetime, timedelta, timezone
@@ -1034,6 +1034,88 @@ def test_an_expired_preprocess_job_is_not_a_usable_parent(monkeypatch, tmp_path)
     jobs.mark_finished(parent, ["matrix.csv"], {})
     assert jobs.effective_status(jobs.get_job(parent)) == "expired"
     assert _usable_parent(jobs.get_job(parent)) is False
+
+
+def _expired_parent_with_child(data, child_status):
+    from app import jobs
+
+    parent_folder = _session(data, _SESSION_A)
+    parent = jobs.create_job(_SESSION_A, "preprocess", {}, expires_at=_PAST)
+    matrix = parent_folder / "results" / parent
+    matrix.mkdir()
+    (matrix / "matrix.csv").write_text("m\n", encoding="utf-8")
+    jobs.mark_finished(parent, ["matrix.csv"], {})
+    child = jobs.create_job(
+        _SESSION_A,
+        "shift",
+        {"csv_from_job": parent},
+        parent_job_id=parent,
+        expires_at=_FUTURE,
+    )
+    if child_status == "running":
+        jobs.claim_next_job()
+    elif child_status == "finished":
+        jobs.mark_finished(child, ["shift.csv", "graph.png"], {})
+    _age(parent_folder, datetime(2000, 1, 1, tzinfo=timezone.utc))
+    return parent, matrix
+
+
+def test_dry_run_keeps_a_parent_session_while_a_child_is_queued(monkeypatch, tmp_path):
+    data = _ready(monkeypatch, tmp_path)
+    from app import jobs
+    from app.retention import run_cleanup
+
+    parent, matrix = _expired_parent_with_child(data, "queued")
+    report = run_cleanup(_NOW, dry_run=True)
+    assert _SESSION_A not in report["sessions"]
+    assert parent not in report["jobs"]
+    assert run_cleanup(_NOW) == []
+    assert jobs.get_job(parent) is not None
+    assert (matrix / "matrix.csv").is_file()
+
+
+def test_dry_run_keeps_a_parent_session_while_a_child_is_running(monkeypatch, tmp_path):
+    data = _ready(monkeypatch, tmp_path)
+    from app import jobs
+    from app.retention import run_cleanup
+
+    parent, matrix = _expired_parent_with_child(data, "running")
+    report = run_cleanup(_NOW, dry_run=True)
+    assert _SESSION_A not in report["sessions"]
+    assert parent not in report["jobs"]
+    assert run_cleanup(_NOW) == []
+    assert jobs.get_job(parent) is not None
+    assert (matrix / "matrix.csv").is_file()
+
+
+def test_dry_run_keeps_a_parent_session_while_a_child_is_finished(monkeypatch, tmp_path):
+    data = _ready(monkeypatch, tmp_path)
+    from app import jobs
+    from app.retention import run_cleanup
+
+    parent, matrix = _expired_parent_with_child(data, "finished")
+    report = run_cleanup(_NOW, dry_run=True)
+    assert _SESSION_A not in report["sessions"]
+    assert parent not in report["jobs"]
+    assert run_cleanup(_NOW) == []
+    assert jobs.get_job(parent) is not None
+    assert (matrix / "matrix.csv").is_file()
+
+
+def test_a_young_symlink_stays_and_its_target_is_not_deleted(monkeypatch, tmp_path):
+    data = _ready(monkeypatch, tmp_path)
+    from app.retention import run_cleanup
+
+    folder = _session(data, _SESSION_A)
+    target = folder / "uploads" / "young-target.csv"
+    target.write_text("t\n", encoding="utf-8")
+    link = folder / "uploads" / "young-link.csv"
+    _symlink(link, target)
+    _stamp(link, _NOW)
+    _stamp(target, _NOW)
+    assert run_cleanup(_NOW) == []
+    assert link.is_symlink()
+    assert target.is_file()
 
 
 def test_a_sidecar_without_its_upload_is_swept(monkeypatch, tmp_path):
