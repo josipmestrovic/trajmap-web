@@ -30,7 +30,8 @@ def test_result_js_reads_the_panel_urls():
     assert "panel.dataset.latestUrl" in text
     assert "panel.dataset.fileUrl" in text
     assert "/api/jobs/" not in text
-    assert "latest.revision < accepted" in text
+    assert "previewPanel && latest && latest.revision < accepted" in text
+    assert "pollSeq" in text
 
 
 def test_the_front_end_has_no_old_result_links():

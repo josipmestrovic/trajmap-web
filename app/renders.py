@@ -143,22 +143,40 @@ def request_render(job_id, params: dict) -> int:
         conn.close()
 
 
-def forget_expired_preview(example_key, preview_id) -> bool:
-    """Delete an expired preview pair that is not running. True when rows were removed.
+def forget_expired_preview(example_key, preview_id) -> list[int]:
+    """Delete an expired preview pair that is not running. Returns deleted revisions.
 
-    A later request must not revive an old finished revision by writing a
-    fresh created_at onto the same pair.
+    The expiry check and the delete happen in one write transaction, so a
+    newer row inserted by another request is left alone. A later request
+    must not revive an old finished revision by writing a fresh created_at
+    onto the same pair.
     """
     try:
         example_key, preview_id = _require_preview_ids(example_key, preview_id)
     except ValueError:
-        return False
-    if not preview_pair_expired(example_key, preview_id):
-        return False
+        return []
     conn = db_module.get_connection()
     try:
         conn.execute("BEGIN IMMEDIATE")
         try:
+            newest = conn.execute(
+                "SELECT MAX(created_at) FROM renders "
+                "WHERE job_id IS NULL AND example_key = ? AND preview_id = ?",
+                (example_key, preview_id),
+            ).fetchone()[0]
+            if not newest:
+                conn.commit()
+                return []
+            try:
+                created = datetime.fromisoformat(newest)
+            except (TypeError, ValueError):
+                created = None
+            if created is not None and created.tzinfo is None:
+                created = created.replace(tzinfo=timezone.utc)
+            cutoff = _as_utc() - timedelta(hours=config.SAMPLE_PREVIEW_TTL_HOURS)
+            if created is not None and created >= cutoff:
+                conn.commit()
+                return []
             running = conn.execute(
                 "SELECT 1 FROM renders WHERE job_id IS NULL AND example_key = ? "
                 "AND preview_id = ? AND status = ?",
@@ -166,14 +184,19 @@ def forget_expired_preview(example_key, preview_id) -> bool:
             ).fetchone()
             if running is not None:
                 conn.commit()
-                return False
-            deleted = conn.execute(
+                return []
+            rows = conn.execute(
+                "SELECT revision FROM renders WHERE job_id IS NULL AND example_key = ? "
+                "AND preview_id = ?",
+                (example_key, preview_id),
+            ).fetchall()
+            conn.execute(
                 "DELETE FROM renders WHERE job_id IS NULL AND example_key = ? "
                 "AND preview_id = ?",
                 (example_key, preview_id),
             )
             conn.commit()
-            return deleted.rowcount > 0
+            return [int(row["revision"]) for row in rows]
         except Exception:
             conn.rollback()
             raise

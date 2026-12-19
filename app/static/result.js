@@ -9,6 +9,8 @@ if (panel) {
     const fileBase = panel.dataset.fileUrl;
     let timer = null;
     let seq = 0;
+    let pollSeq = 0;
+    const previewPanel = String(fileBase || "").indexOf("/api/examples/") === 0;
     let accepted = Number(panel.dataset.latestRevision || 0);
     let shownRevision = Number(panel.dataset.lastGood || 0);
     let inFlight = false;
@@ -173,8 +175,10 @@ if (panel) {
     }
 
     async function poll() {
+        const mine = ++pollSeq;
         try {
             const res = await fetch(latestUrl);
+            if (mine !== pollSeq) return;
             if (res.status === 404) {
                 window.location.reload();
                 return;
@@ -201,7 +205,7 @@ if (panel) {
                 }
                 return;
             }
-            if (latest && latest.revision < accepted) {
+            if (previewPanel && latest && latest.revision < accepted) {
                 accepted = 0;
                 shownRevision = 0;
             }
@@ -265,7 +269,7 @@ if (panel) {
             }
             const data = await res.json();
             if (res.status === 202) {
-                if (data.revision < accepted) {
+                if (previewPanel && data.revision < accepted) {
                     accepted = data.revision;
                     shownRevision = 0;
                 } else if (data.revision >= accepted) {

@@ -717,10 +717,11 @@ def request_example_preview(analysis: str):
     refused = _admit_preview(analysis, preview_id)
     if refused is not None:
         return refused
-    if renders.forget_expired_preview(analysis, preview_id):
-        from ..retention import drop_preview_folder
+    dropped = renders.forget_expired_preview(analysis, preview_id)
+    if dropped:
+        from ..retention import drop_preview_revisions
 
-        drop_preview_folder(preview_id, analysis)
+        drop_preview_revisions(preview_id, analysis, dropped)
     revision = renders.request_preview(analysis, preview_id, params)
     response = jsonify({"revision": revision, "status": "queued"})
     return _preview_private(response), 202

@@ -1003,17 +1003,22 @@ def _folder_mtime(path: Path) -> datetime | None:
         return None
 
 
-def drop_preview_folder(preview_id: str, analysis: str) -> None:
-    """Delete one preview analysis folder and the visitor folder if it is empty."""
-    folder = _preview_root() / preview_id / analysis
-    if folder.is_dir() and not folder.is_symlink():
-        try:
-            shutil.rmtree(folder)
-        except OSError:
-            logger.exception("Could not delete preview folder %s.", folder)
-    parent = _preview_root() / preview_id
+def drop_preview_revisions(preview_id: str, analysis: str, revisions: list[int]) -> None:
+    """Delete only the named revision folders of one preview pair."""
+    root = _preview_root() / preview_id / analysis
+    for revision in revisions:
+        folder = root / str(int(revision))
+        if folder.is_dir() and not folder.is_symlink():
+            try:
+                shutil.rmtree(folder)
+            except OSError:
+                logger.exception("Could not delete preview folder %s.", folder)
     try:
-        parent.rmdir()
+        root.rmdir()
+    except OSError:
+        pass
+    try:
+        (_preview_root() / preview_id).rmdir()
     except OSError:
         pass
 
