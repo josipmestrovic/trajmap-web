@@ -511,6 +511,13 @@ def test_an_explicit_shift_step_over_the_cap_is_rejected():
         "x_tick": 0.001,
     })
     assert one["x_tick"] == dense
+    overflow = validate_params("shift", {
+        **params,
+        "x_min": -1e308,
+        "x_max": 1e308,
+        "x_tick": 1e-20,
+    })
+    assert overflow["x_tick"] == dense
 
 
 def test_the_worker_rejects_a_dense_explicit_map_step(monkeypatch):

@@ -438,7 +438,10 @@ def shift_tick_errors(
             return
         if step <= 0:
             return
-        if math.floor(span / step) + 1 > limit:
+        ratio = span / step
+        # A huge span or a tiny step can overflow the ratio to infinity.
+        # math.floor cannot convert that, and the count is already over the cap.
+        if not math.isfinite(ratio) or math.floor(ratio) + 1 > limit:
             errors[key] = message
 
     if x_min is not None and x_max is not None and x_max > x_min:

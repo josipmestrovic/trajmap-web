@@ -89,6 +89,24 @@ def test_a_dense_explicit_shift_step_is_422():
         "Too many tick marks (max 100). Use a larger step."
     )
     assert _rows() == 0
+    overflow = client.post("/api/jobs", json={
+        "function": "shift",
+        "params": {
+            "csv_path": "uploads/a.csv",
+            "res1": 1,
+            "res2": 1,
+            "time1": 2,
+            "time2": 3,
+            "x_min": -1e308,
+            "x_max": 1e308,
+            "x_tick": 1e-20,
+        },
+    })
+    assert overflow.status_code == 422
+    assert overflow.get_json()["fields"]["x_tick"] == (
+        "Too many tick marks (max 100). Use a larger step."
+    )
+    assert _rows() == 0
 
 
 def test_a_non_positive_shift_dpi_or_tick_is_422():
