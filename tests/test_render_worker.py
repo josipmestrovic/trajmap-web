@@ -31,6 +31,20 @@ def _finish(session_id: str, function: str, params: dict, outputs: list[str]):
     return jobs.get_job(job_id)
 
 
+def test_a_null_render_param_clears_the_job_value():
+    from app.core.dispatcher import _merged_render_params
+
+    merged = _merged_render_params(
+        {"x_major": 5, "title": "Old", "csv_path": "uploads/a.csv"},
+        {"x_major": None, "title": "New", "csv_path": "uploads/other.csv"},
+    )
+    assert "x_major" not in merged
+    assert merged["title"] == "New"
+    assert merged["csv_path"] == "uploads/a.csv"
+    kept = _merged_render_params({"x_major": 5}, {"title": "New"})
+    assert kept["x_major"] == 5
+
+
 def test_a_map_render_writes_the_revision_and_keeps_the_original():
     from app import config
     from app.core.dispatcher import draw_map_revision

@@ -153,6 +153,16 @@ SUBMIT_RATE_WINDOW_SECONDS = env_int(
     "TRAJMAP_SUBMIT_RATE_WINDOW_SECONDS", 60, minimum=1
 )
 # Placeholder until the client gives a value. Not shown by GET /api/limits.
+# Queued renders whose job has not expired. A new request for the same job
+# replaces that job's queued render, so it does not add to this count.
+MAX_QUEUED_RENDERS = env_int("TRAJMAP_MAX_QUEUED_RENDERS", 20, minimum=1)
+# Placeholder until the client gives a value. Not shown by GET /api/limits.
+# Higher than the job submit rate, because the result page posts after a short pause.
+RENDER_RATE_MAX = env_int("TRAJMAP_RENDER_RATE_MAX", 60, minimum=1)
+RENDER_RATE_WINDOW_SECONDS = env_int(
+    "TRAJMAP_RENDER_RATE_WINDOW_SECONDS", 60, minimum=1
+)
+# Placeholder until the client gives a value. Not shown by GET /api/limits.
 MAX_TOTAL_DATA_GIB = env_int("TRAJMAP_MAX_TOTAL_DATA_GIB", 50, minimum=1)
 MIN_FREE_DISK_GIB = env_int("TRAJMAP_MIN_FREE_DISK_GIB", 2, minimum=1)
 # Placeholder until the client gives a value. Not shown by GET /api/limits.

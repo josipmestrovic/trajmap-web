@@ -5,13 +5,16 @@ path, or the stored metadata dict. A finished job may include n_residues
 and n_frames when those stored values are ints. A child adds the parent
 token, and a preprocess job adds the token of each live child. output_file
 is the one finished file a download may send. It does not create directories.
+latest_render_body is the public render status: the newest request and the
+last good render, with file ids and no paths.
 """
 
 from __future__ import annotations
 
 from pathlib import Path
 
-from . import config, db, jobs, sessions
+from . import config, db, jobs, renders, sessions
+from .validation import map_color_limits
 from .limits import _whole_minutes
 
 _FAILURE_STATUSES = {
@@ -97,6 +100,178 @@ def _output_files(job: dict) -> list[dict]:
             continue
         items.append({"id": name, "label": name, "size_bytes": path.stat().st_size})
     return items
+
+
+def render_outputs(job: dict, revision: int, names: list) -> list[dict]:
+    """Files of one render revision. Names only, no paths.
+
+    The id is render/<revision>/<name>, which is the download path after
+    the token. A missing file is left out.
+    """
+    folder = sessions.existing_job_results_dir(job.get("session_id") or "", job["id"])
+    if folder is None:
+        return []
+    render_dir = folder / "render" / str(int(revision))
+    items = []
+    for name in names:
+        if not isinstance(name, str) or not name or name != name.strip():
+            continue
+        if "/" in name or "\\" in name or name in (".", ".."):
+            continue
+        path = render_dir / name
+        if not path.is_file():
+            continue
+        if path.resolve().parent != render_dir.resolve():
+            continue
+        items.append({
+            "id": f"render/{int(revision)}/{name}",
+            "label": name,
+            "size_bytes": path.stat().st_size,
+        })
+    return items
+
+
+def latest_render_body(job: dict) -> dict:
+    """Public latest render and last good render for one finished job."""
+    latest = renders.latest_render(job["id"])
+    latest_body = None
+    if latest is not None:
+        latest_body = {
+            "revision": latest["revision"],
+            "status": latest["status"],
+            "params": latest.get("params") or {},
+            "error_message": latest.get("error_message"),
+        }
+    stored = renders.last_good_render(job["id"])
+    last_good = None
+    if isinstance(stored, dict) and isinstance(stored.get("revision"), int):
+        last_good = {
+            "revision": stored["revision"],
+            "params": stored.get("params") or {},
+            "outputs": render_outputs(job, stored["revision"], stored.get("outputs") or []),
+        }
+    return {"latest": latest_body, "last_good": last_good}
+
+
+def _shown_params(job: dict) -> dict:
+    """Job params overlaid by the render the page should show.
+
+    A queued or running request wins, so a reload keeps the values being
+    drawn. Otherwise the last good render wins. A null clears that field.
+    """
+    from .core.dispatcher import _merged_render_params
+
+    shown = dict(job.get("params") or {})
+    latest = renders.latest_render(job["id"])
+    overlay = None
+    if latest is not None and latest.get("status") in (
+        renders.STATUS_QUEUED,
+        renders.STATUS_RUNNING,
+    ):
+        overlay = latest.get("params") or {}
+    else:
+        stored = renders.last_good_render(job["id"])
+        if isinstance(stored, dict):
+            overlay = stored.get("params") or {}
+    if overlay is not None:
+        shown = _merged_render_params(shown, overlay)
+    return shown
+
+
+def _field(params: dict, key: str, default=""):
+    value = params.get(key, default)
+    return "" if value is None else value
+
+
+def edit_panel(token: str) -> dict | None:
+    """Prefill for the result-page edit panel, or None when there is no panel.
+
+    The public job JSON does not include these values. A finished map or
+    shift is the only page that shows the panel.
+    """
+    if not jobs.is_token(token) or jobs.is_tombstoned(token):
+        return None
+    job = jobs.get_job_by_token(token)
+    if job is None or jobs.effective_status(job) != jobs.STATUS_FINISHED:
+        return None
+    function = job.get("function")
+    if function not in ("matrix2map", "shift"):
+        return None
+    params = _shown_params(job)
+    latest = renders.latest_render(job["id"])
+    stored = renders.last_good_render(job["id"])
+    panel = {
+        "function": function,
+        "latest_status": None if latest is None else latest.get("status"),
+        "latest_revision": None if latest is None else latest.get("revision"),
+        "last_good_revision": None if not isinstance(stored, dict) else stored.get("revision"),
+        "render_files": [],
+    }
+    if isinstance(stored, dict) and isinstance(stored.get("revision"), int):
+        panel["render_files"] = render_outputs(
+            job, stored["revision"], stored.get("outputs") or []
+        )
+    if function == "matrix2map":
+        try:
+            cmap = int(params.get("cmap", 0))
+        except (TypeError, ValueError):
+            cmap = 0
+        vmin, vmax = map_color_limits(params, cmap)
+        panel["values"] = {
+            "title": _field(params, "title"),
+            "vmin": vmin,
+            "vmax": vmax,
+            "cmap": cmap,
+            "aspect": _field(params, "aspect", 0),
+            "x_major": _field(params, "x_major"),
+            "x_minor": _field(params, "x_minor"),
+            "y_major": _field(params, "y_major"),
+            "y_minor": _field(params, "y_minor"),
+        }
+    else:
+        roll = params.get("roll_avg", 0)
+        panel["values"] = {
+            "res1": _field(params, "res1", 1),
+            "res2": _field(params, "res2", 1),
+            "time1": _field(params, "time1", 2),
+            "time2": _field(params, "time2", 2),
+            "roll_avg": "" if roll in (None, 0, "0") else roll,
+            "y_min": _field(params, "y_min"),
+            "y_max": _field(params, "y_max"),
+            "color": _field(params, "color", "black"),
+            "title": _field(params, "title"),
+            "label": _field(params, "label"),
+        }
+    return panel
+
+
+def render_output_file(token: str, revision: str, name: str) -> tuple[Path, str] | None:
+    """The current render folder and file name, or None.
+
+    Only the revision stored in render_json can be downloaded. An older
+    revision, a name that is not one of its files, and a bad revision are
+    all a miss. This does not create directories.
+    """
+    if not jobs.is_token(token):
+        return None
+    if jobs.is_tombstoned(token):
+        return None
+    job = jobs.get_job_by_token(token)
+    if job is None or jobs.effective_status(job) != jobs.STATUS_FINISHED:
+        return None
+    if not isinstance(revision, str) or not revision.isdigit():
+        return None
+    wanted = int(revision)
+    stored = renders.last_good_render(job["id"])
+    if not isinstance(stored, dict) or stored.get("revision") != wanted:
+        return None
+    for item in render_outputs(job, wanted, stored.get("outputs") or []):
+        if item["label"] == name:
+            folder = sessions.existing_job_results_dir(job["session_id"], job["id"])
+            if folder is None:
+                return None
+            return folder / "render" / str(wanted), name
+    return None
 
 
 def output_file(token: str, name: str) -> tuple[Path, str] | None:
@@ -221,4 +396,12 @@ def build_result(token) -> dict | None:
         body["error_message"] = job.get("error_message")
         body["error_code"] = job.get("error_code")
         body["reference_id"] = job["id"]
+    if status == jobs.STATUS_FINISHED and job.get("function") in ("matrix2map", "shift"):
+        latest = renders.latest_render(job["id"])
+        stored = renders.last_good_render(job["id"])
+        body["render"] = {
+            "latest_status": None if latest is None else latest.get("status"),
+            "latest_revision": None if latest is None else latest.get("revision"),
+            "last_good_revision": None if not isinstance(stored, dict) else stored.get("revision"),
+        }
     return body

@@ -86,6 +86,37 @@ def request_render(job_id, params: dict) -> int:
         conn.close()
 
 
+def count_queued(now=None) -> int:
+    """Queued renders that claim_next_render would still start.
+
+    A row with no job id is not counted. A queued render whose job has
+    expired is not counted. This read and the later insert are not one
+    transaction, so concurrent requests can go a few past the cap.
+    """
+    from . import jobs
+
+    conn = db_module.get_connection()
+    try:
+        rows = conn.execute(
+            "SELECT job_id FROM renders WHERE status = ? AND job_id IS NOT NULL",
+            (STATUS_QUEUED,),
+        ).fetchall()
+        count = 0
+        for row in rows:
+            job_row = conn.execute(
+                "SELECT * FROM jobs WHERE id = ?", (row["job_id"],)
+            ).fetchone()
+            if job_row is None:
+                continue
+            job = jobs._row_to_dict(job_row)
+            if jobs.effective_status(job, now=now) == jobs.STATUS_EXPIRED:
+                continue
+            count += 1
+        return count
+    finally:
+        conn.close()
+
+
 def latest_render(job_id: str) -> dict | None:
     """The highest revision for this job, any status, or None."""
     if not isinstance(job_id, str) or job_id == "":

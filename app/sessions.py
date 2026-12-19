@@ -77,6 +77,9 @@ def is_token_request() -> bool:
         "pages.result_page",
         "api.download_by_token",
         "api.job_status",
+        "api.request_render",
+        "api.latest_render",
+        "api.download_render",
     }:
         return True
     return False

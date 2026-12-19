@@ -382,14 +382,20 @@ _RENDER_PATH_KEYS = {"csv_path", "csv_from_job", "topology_path", "trajectory_pa
 def _merged_render_params(job_params: dict, render_params: dict) -> dict:
     """Job params overlaid by the request. Path keys in the request are ignored.
 
-    The stored request stays the caller's dict. This dict is only what is drawn.
+    A null value removes that key, so an emptied optional field returns to
+    the automatic default even when the original job set a value. A key that
+    is absent leaves the job value. The stored request stays the caller's
+    dict. This dict is only what is drawn.
     """
     merged = dict(job_params or {})
     if isinstance(render_params, dict):
         for key, value in render_params.items():
             if key in _RENDER_PATH_KEYS:
                 continue
-            merged[key] = value
+            if value is None:
+                merged.pop(key, None)
+            else:
+                merged[key] = value
     return merged
 
 

@@ -56,6 +56,11 @@ def test_build_result_for_a_finished_job_lists_files_and_hides_the_row():
     assert _SESSION not in raw
     assert "secret" not in raw
     assert "hidden" not in raw
+    assert body["render"] == {
+        "latest_status": None,
+        "latest_revision": None,
+        "last_good_revision": None,
+    }
 
 
 def test_build_result_counts_queued_jobs_in_claim_order():
