@@ -525,6 +525,13 @@ def test_an_explicit_shift_step_over_the_cap_is_rejected():
         "x_step": 1e308,
     })
     assert "x_step" not in sparse
+    cancelled = validate_params("shift", {
+        **params,
+        "y_min": 1e18,
+        "y_max": 1e18 + 128,
+        "y_step": 0.1,
+    })
+    assert cancelled["y_step"] == dense
 
 
 def test_the_worker_rejects_a_dense_explicit_map_step(monkeypatch):

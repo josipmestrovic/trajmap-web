@@ -438,9 +438,14 @@ def shift_tick_errors(
             return
         if step <= 0:
             return
-        # Divide each end before subtracting. high - low can overflow to
-        # infinity even when the tick count itself is small.
-        ratio = (high / step) - (low / step)
+        # Prefer the span. Subtracting each end divided by the step loses
+        # the span when both ends are large. Use the ends only when the
+        # span itself overflows to infinity.
+        span = high - low
+        if math.isfinite(span):
+            ratio = span / step
+        else:
+            ratio = (high / step) - (low / step)
         if not math.isfinite(ratio) or math.floor(ratio) + 1 > limit:
             errors[key] = message
 
