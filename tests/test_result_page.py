@@ -463,6 +463,13 @@ def test_the_edit_panel_is_only_on_a_finished_map_or_shift():
     assert 'id="edit-panel"' in shift_page
     assert 'data-field="label"' in shift_page
     assert 'value="pair"' in shift_page
+    bare_id = jobs.create_job(
+        session_id, "shift", {"res1": 1, "res2": 2, "time1": 2, "time2": 4}
+    )
+    jobs.mark_finished(bare_id, ["shift.csv", "graph.png"], {})
+    bare_page = client.get("/result/" + jobs.get_job(bare_id)["token"]).get_data(as_text=True)
+    assert 'data-field="label" value=""' in bare_page
+    assert 'value="region"' not in bare_page
 
     diff_id = jobs.create_job(session_id, "matrix_subtract", {})
     jobs.mark_finished(diff_id, ["difference.csv"], {})
@@ -504,6 +511,7 @@ def test_a_finished_map_shows_the_last_good_render_image():
     text = app.test_client().get("/result/" + token).get_data(as_text=True)
     assert f"/api/results/{token}/render/1/map.png" in text
     assert text.count('class="result-image"') == 1
+    assert ">6</span> bytes" in text
 
 
 def test_a_finished_difference_has_a_link_and_no_image():

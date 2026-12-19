@@ -50,7 +50,8 @@ if (panel) {
         const code = field("cmap").value;
         const vmin = numberOrNull("vmin");
         const vmax = numberOrNull("vmax");
-        const symmetric = vmin !== null && vmax !== null && Math.abs(vmin + vmax) < 1e-9 && vmax > 0;
+        if (typeof vmin !== "number" || typeof vmax !== "number") return;
+        const symmetric = Math.abs(vmin + vmax) < 1e-9 && vmax > 0;
         if (isSeismic(code) && !symmetric) {
             let magnitude = Math.max(Math.abs(vmin ?? 0), Math.abs(vmax ?? 0));
             if (!Number.isFinite(magnitude) || magnitude === 0) magnitude = 7;
@@ -121,11 +122,15 @@ if (panel) {
         return `/api/results/${encodeURIComponent(token)}/render/${revision}/${name}`;
     }
 
+    let swapWanted = 0;
+
     function swapImage(revision, outputs) {
         const name = imageName();
         const url = renderUrl(revision, name);
+        swapWanted = revision;
         const loader = new Image();
         loader.onload = () => {
+            if (revision !== swapWanted || revision < shownRevision) return;
             let image = document.querySelector("img.result-image");
             if (!image) {
                 image = document.createElement("img");
@@ -135,6 +140,8 @@ if (panel) {
             }
             image.src = url;
             shownRevision = revision;
+            const box = document.getElementById("render-downloads");
+            if (box) box.hidden = false;
             (outputs || []).forEach((item) => {
                 const link = document.querySelector(`a[data-render-file="${item.label}"]`);
                 if (!link) return;
@@ -144,6 +151,7 @@ if (panel) {
             });
         };
         loader.onerror = () => {
+            if (revision !== swapWanted) return;
             setStatus("The new image could not be loaded.");
         };
         loader.src = url;
@@ -158,6 +166,7 @@ if (panel) {
             }
             if (!res.ok) {
                 setStatus("The render status could not be read.");
+                setTimeout(poll, 500);
                 return;
             }
             const data = await res.json();
@@ -171,17 +180,18 @@ if (panel) {
                 setTimeout(poll, 500);
                 return;
             }
-            if (latest.status === "failed") {
-                setStatus(latest.error_message || "The render failed.");
-                return;
-            }
             const good = data.last_good;
             if (good && good.revision > shownRevision) {
                 swapImage(good.revision, good.outputs);
             }
+            if (latest.status === "failed") {
+                setStatus(latest.error_message || "The render failed.");
+                return;
+            }
             if (!inFlight) setStatus("");
         } catch (error) {
             setStatus("The render status could not be read.");
+            setTimeout(poll, 500);
         }
     }
 
@@ -190,6 +200,7 @@ if (panel) {
         inFlight = true;
         setStatus("Updating...");
         clearErrors();
+        applySeismic();
         try {
             const res = await fetch(`/api/jobs/${encodeURIComponent(token)}/renders`, {
                 method: "POST",
@@ -224,17 +235,19 @@ if (panel) {
     }
 
     function schedule() {
-        applySeismic();
         clearTimeout(timer);
         timer = setTimeout(send, 500);
     }
 
     panel.addEventListener("input", (event) => {
         const name = event.target.getAttribute("data-field");
-        if (name === "vmin" || name === "vmax") mirrorLimit(event.target);
+        if (name === "vmin" || name === "vmax") seismicUntouched = false;
         schedule();
     });
-    panel.addEventListener("change", () => {
+    panel.addEventListener("change", (event) => {
+        const name = event.target.getAttribute("data-field");
+        if (name === "vmin" || name === "vmax") mirrorLimit(event.target);
+        if (name === "cmap") applySeismic();
         schedule();
     });
 

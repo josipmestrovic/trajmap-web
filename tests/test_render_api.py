@@ -158,6 +158,27 @@ def test_a_finished_difference_job_cannot_be_rendered():
     assert bad.status_code == 400
 
 
+def test_a_render_request_does_not_recreate_a_deleted_session_folder():
+    from app import config
+
+    _app, client = _client()
+    job = _finished()
+    session = config.SESSIONS_DIR / job["session_id"]
+    for child in session.rglob("*"):
+        if child.is_file():
+            child.unlink()
+    for child in sorted(session.rglob("*"), reverse=True):
+        if child.is_dir():
+            child.rmdir()
+    session.rmdir()
+    response = client.post(
+        f"/api/jobs/{job['token']}/renders",
+        json={"params": {"title": "Gone"}},
+    )
+    assert response.status_code == 409
+    assert not session.exists()
+
+
 def test_a_missing_matrix_is_409():
     from app import config
 

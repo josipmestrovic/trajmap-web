@@ -205,7 +205,12 @@ def edit_panel(token: str) -> dict | None:
         "latest_status": None if latest is None else latest.get("status"),
         "latest_revision": None if latest is None else latest.get("revision"),
         "last_good_revision": None if not isinstance(stored, dict) else stored.get("revision"),
+        "render_files": [],
     }
+    if isinstance(stored, dict) and isinstance(stored.get("revision"), int):
+        panel["render_files"] = render_outputs(
+            job, stored["revision"], stored.get("outputs") or []
+        )
     if function == "matrix2map":
         try:
             cmap = int(params.get("cmap", 0))
@@ -235,7 +240,7 @@ def edit_panel(token: str) -> dict | None:
             "y_max": _field(params, "y_max"),
             "color": _field(params, "color", "black"),
             "title": _field(params, "title"),
-            "label": _field(params, "label", "region"),
+            "label": _field(params, "label"),
         }
     return panel
 

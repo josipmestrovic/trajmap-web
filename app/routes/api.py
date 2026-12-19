@@ -476,7 +476,18 @@ def _render_matrix(job: dict):
     from ..core import trajmap_core as core
 
     try:
-        path = dispatcher._analysis_csv(job.get("params") or {}, job["session_id"])
+        params = job.get("params") or {}
+        if "csv_from_job" in params:
+            path = dispatcher._parent_matrix_path(params.get("csv_from_job"))
+        else:
+            relative = params.get("csv_path")
+            if not isinstance(relative, str) or not relative:
+                return None
+            base = (config.SESSIONS_DIR / job["session_id"]).resolve()
+            candidate = (base / relative).resolve()
+            if base not in candidate.parents or not candidate.is_file():
+                return None
+            path = str(candidate)
         return core.csv2matrix(path)
     except (TrajMapError, OSError, ValueError):
         return None
