@@ -163,7 +163,7 @@ RENDER_RATE_WINDOW_SECONDS = env_int(
     "TRAJMAP_RENDER_RATE_WINDOW_SECONDS", 60, minimum=1
 )
 # Placeholder until the client gives a value. Not shown by GET /api/limits.
-# Hours an example preview is kept. Cleanup of those previews is a later change.
+# Hours an example preview is kept. Cleanup deletes an expired preview.
 SAMPLE_PREVIEW_TTL_HOURS = env_int("TRAJMAP_SAMPLE_PREVIEW_TTL_HOURS", 24, minimum=1)
 # Placeholder until the client gives a value. Not shown by GET /api/limits.
 MAX_TOTAL_DATA_GIB = env_int("TRAJMAP_MAX_TOTAL_DATA_GIB", 50, minimum=1)
