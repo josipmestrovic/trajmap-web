@@ -179,11 +179,11 @@ if (panel) {
             const data = await res.json();
             const latest = data.latest;
             if (!latest || latest.revision < accepted) {
-                if (!inFlight) setStatus("");
+                if (!inFlight && !refused) setStatus("");
                 return;
             }
             if (latest.status === "queued" || latest.status === "running") {
-                setStatus("Updating...");
+                if (!refused) setStatus("Updating...");
                 setTimeout(poll, 500);
                 return;
             }
