@@ -53,15 +53,15 @@ def _column_names(path, table: str) -> set[str]:
         conn.close()
 
 
-def test_a_fresh_database_ends_at_user_version_3(monkeypatch, tmp_path):
+def test_a_fresh_database_ends_at_user_version_4(monkeypatch, tmp_path):
     path = _point_at(monkeypatch, tmp_path)
     init_db()
-    assert _user_version(path) == 3
+    assert _user_version(path) == 4
     assert {"token", "expires_at", "parent_job_id", "error_code", "render_json", "is_sample"} <= _column_names(
         path, "jobs"
     )
     assert {"token_hash", "expired_at", "deleted_at"} <= _column_names(path, "tombstones")
-    assert "id" in _column_names(path, "renders")
+    assert {"id", "example_key", "preview_id"} <= _column_names(path, "renders")
 
 
 def _insert_old(path, job_id: str, status: str, created_at: str) -> None:
@@ -102,7 +102,7 @@ def test_an_old_database_gains_tokens_without_changing_rows(monkeypatch, tmp_pat
     _insert_old(path, "job-queued", "queued", created_text)
     _insert_old(path, "job-finished", "finished", created_text)
     init_db()
-    assert _user_version(path) == 3
+    assert _user_version(path) == 4
     rows = _rows(path)
     assert [row["id"] for row in rows] == ["job-finished", "job-queued"]
     tokens = [row["token"] for row in rows]
@@ -142,7 +142,7 @@ def test_two_threads_migrate_an_old_database_once(monkeypatch, tmp_path):
     for thread in threads:
         thread.join()
     assert errors == []
-    assert _user_version(path) == 3
+    assert _user_version(path) == 4
     tokens = [row["token"] for row in _rows(path)]
     assert len(tokens) == 1
     assert len(tokens[0]) == 43
@@ -198,7 +198,7 @@ def test_a_version_1_database_gains_renders_and_keeps_every_row(monkeypatch, tmp
     finally:
         conn.close()
     init_db()
-    assert _user_version(path) == 3
+    assert _user_version(path) == 4
     conn = sqlite3.connect(path)
     conn.row_factory = sqlite3.Row
     try:
@@ -212,7 +212,7 @@ def test_a_version_1_database_gains_renders_and_keeps_every_row(monkeypatch, tmp
     assert row["is_sample"] == 0
     assert render_count == 0
     init_db()
-    assert _user_version(path) == 3
+    assert _user_version(path) == 4
 
 
 def test_a_version_2_database_gains_is_sample_default_zero(monkeypatch, tmp_path):
@@ -244,7 +244,7 @@ def test_a_version_2_database_gains_is_sample_default_zero(monkeypatch, tmp_path
     finally:
         conn.close()
     init_db()
-    assert _user_version(path) == 3
+    assert _user_version(path) == 4
     conn = sqlite3.connect(path)
     try:
         value = conn.execute("SELECT is_sample FROM jobs WHERE id = 'job-v2'").fetchone()[0]
@@ -294,3 +294,113 @@ def test_deleting_a_job_deletes_its_renders(monkeypatch, tmp_path):
         conn.close()
     assert job_left == 0
     assert left == 0
+
+
+def _index_sql(path, name: str) -> str | None:
+    conn = sqlite3.connect(path)
+    try:
+        row = conn.execute(
+            "SELECT sql FROM sqlite_master WHERE type = 'index' AND name = ?",
+            (name,),
+        ).fetchone()
+    finally:
+        conn.close()
+    return None if row is None else row[0]
+
+
+def test_a_version_3_database_gains_preview_columns(monkeypatch, tmp_path):
+    from app import db
+
+    path = _point_at(monkeypatch, tmp_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(path)
+    try:
+        conn.executescript(SCHEMA)
+        db.migration_1(conn)
+        db.migration_2(conn)
+        db.migration_3(conn)
+        conn.execute("PRAGMA user_version = 3")
+        conn.execute(
+            "INSERT INTO jobs (id, session_id, function, params_json, status, created_at, "
+            "token, expires_at, is_sample) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                "job-v3",
+                "session-one",
+                "matrix2map",
+                '{"title": "kept"}',
+                "finished",
+                "2026-01-02T03:04:05+00:00",
+                "t" * 43,
+                "2026-01-09T03:04:05+00:00",
+                0,
+            ),
+        )
+        conn.execute(
+            "INSERT INTO renders (job_id, revision, params_json, status, created_at) "
+            "VALUES (?, 1, '{}', 'finished', '2026-01-02T03:04:05+00:00')",
+            ("job-v3",),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    init_db()
+    assert _user_version(path) == 4
+    assert {"example_key", "preview_id"} <= _column_names(path, "renders")
+    index_sql = _index_sql(path, "idx_renders_preview_revision")
+    assert index_sql is not None
+    assert "example_key" in index_sql
+    assert "preview_id" in index_sql
+    assert "revision" in index_sql
+    assert "job_id IS NULL" in index_sql
+    conn = sqlite3.connect(path)
+    conn.row_factory = sqlite3.Row
+    try:
+        row = conn.execute(
+            "SELECT job_id, revision, example_key, preview_id FROM renders"
+        ).fetchone()
+        kept = conn.execute(
+            "SELECT params_json, is_sample FROM jobs WHERE id = 'job-v3'"
+        ).fetchone()
+    finally:
+        conn.close()
+    assert row["job_id"] == "job-v3"
+    assert row["revision"] == 1
+    assert row["example_key"] is None
+    assert row["preview_id"] is None
+    assert kept["params_json"] == '{"title": "kept"}'
+    assert kept["is_sample"] == 0
+
+
+def test_the_preview_revision_index_rejects_a_duplicate(monkeypatch, tmp_path):
+    path = _point_at(monkeypatch, tmp_path)
+    init_db()
+    conn = sqlite3.connect(path)
+    try:
+        conn.execute(
+            "INSERT INTO renders (job_id, revision, params_json, status, created_at, "
+            "example_key, preview_id) VALUES (NULL, 1, '{}', 'queued', "
+            "'2026-01-02T03:04:05+00:00', 'map', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa')"
+        )
+        conn.commit()
+        with pytest.raises(sqlite3.IntegrityError):
+            conn.execute(
+                "INSERT INTO renders (job_id, revision, params_json, status, created_at, "
+                "example_key, preview_id) VALUES (NULL, 1, '{}', 'queued', "
+                "'2026-01-02T03:04:06+00:00', 'map', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa')"
+            )
+            conn.commit()
+        conn.rollback()
+        conn.execute(
+            "INSERT INTO renders (job_id, revision, params_json, status, created_at, "
+            "example_key, preview_id) VALUES (NULL, 1, '{}', 'queued', "
+            "'2026-01-02T03:04:07+00:00', 'shift', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa')"
+        )
+        conn.execute(
+            "INSERT INTO renders (job_id, revision, params_json, status, created_at) "
+            "VALUES (NULL, 1, '{}', 'queued', '2026-01-02T03:04:08+00:00')"
+        )
+        conn.commit()
+        count = conn.execute("SELECT COUNT(*) FROM renders").fetchone()[0]
+    finally:
+        conn.close()
+    assert count == 3

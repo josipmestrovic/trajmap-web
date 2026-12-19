@@ -163,6 +163,9 @@ RENDER_RATE_WINDOW_SECONDS = env_int(
     "TRAJMAP_RENDER_RATE_WINDOW_SECONDS", 60, minimum=1
 )
 # Placeholder until the client gives a value. Not shown by GET /api/limits.
+# Hours an example preview is kept. Cleanup of those previews is a later change.
+SAMPLE_PREVIEW_TTL_HOURS = env_int("TRAJMAP_SAMPLE_PREVIEW_TTL_HOURS", 24, minimum=1)
+# Placeholder until the client gives a value. Not shown by GET /api/limits.
 MAX_TOTAL_DATA_GIB = env_int("TRAJMAP_MAX_TOTAL_DATA_GIB", 50, minimum=1)
 MIN_FREE_DISK_GIB = env_int("TRAJMAP_MIN_FREE_DISK_GIB", 2, minimum=1)
 # Placeholder until the client gives a value. Not shown by GET /api/limits.
@@ -211,3 +214,4 @@ def content_length_bytes() -> int:
 def ensure_directories() -> None:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     SESSIONS_DIR.mkdir(parents=True, exist_ok=True)
+    (DATA_DIR / "sample-previews").mkdir(parents=True, exist_ok=True)
