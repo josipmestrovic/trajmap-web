@@ -1003,6 +1003,21 @@ def _folder_mtime(path: Path) -> datetime | None:
         return None
 
 
+def drop_preview_folder(preview_id: str, analysis: str) -> None:
+    """Delete one preview analysis folder and the visitor folder if it is empty."""
+    folder = _preview_root() / preview_id / analysis
+    if folder.is_dir() and not folder.is_symlink():
+        try:
+            shutil.rmtree(folder)
+        except OSError:
+            logger.exception("Could not delete preview folder %s.", folder)
+    parent = _preview_root() / preview_id
+    try:
+        parent.rmdir()
+    except OSError:
+        pass
+
+
 def sweep_example_previews(now=None, dry_run: bool = False) -> list[str]:
     """Delete expired preview rows and folders. dry_run deletes nothing.
 

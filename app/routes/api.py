@@ -624,8 +624,15 @@ def download_render(token: str, revision: str, name: str):
     return _send_result_file(folder, safe_name)
 
 
+def _preview_private(response):
+    """Keep a cookie-bound preview response out of shared caches."""
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Vary"] = "Cookie"
+    return response
+
+
 def _preview_not_found():
-    return jsonify({"error": _PREVIEW_MISSING}), 404
+    return _preview_private(jsonify({"error": _PREVIEW_MISSING})), 404
 
 
 def _existing_preview_id():
@@ -710,8 +717,13 @@ def request_example_preview(analysis: str):
     refused = _admit_preview(analysis, preview_id)
     if refused is not None:
         return refused
+    if renders.forget_expired_preview(analysis, preview_id):
+        from ..retention import drop_preview_folder
+
+        drop_preview_folder(preview_id, analysis)
     revision = renders.request_preview(analysis, preview_id, params)
-    return jsonify({"revision": revision, "status": "queued"}), 202
+    response = jsonify({"revision": revision, "status": "queued"})
+    return _preview_private(response), 202
 
 
 @api_bp.route("/examples/<analysis>/renders/latest", methods=["GET"], strict_slashes=False)
@@ -727,8 +739,8 @@ def latest_example_preview(analysis: str):
     if renders.latest_preview(analysis, preview_id) is None and renders.last_good_preview(
         analysis, preview_id
     ) is None:
-        return jsonify({"latest": None, "last_good": None})
-    return jsonify(latest_preview_body(analysis, preview_id))
+        return _preview_private(jsonify({"latest": None, "last_good": None}))
+    return _preview_private(jsonify(latest_preview_body(analysis, preview_id)))
 
 
 @api_bp.route(
@@ -760,7 +772,7 @@ def download_example_preview(analysis: str, revision: str, name: str):
         mimetype=mimetype,
     )
     response.headers["X-Content-Type-Options"] = "nosniff"
-    return response
+    return _preview_private(response)
 
 
 @api_bp.route("/results/<path:rest>", strict_slashes=False)

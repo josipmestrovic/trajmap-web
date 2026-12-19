@@ -127,6 +127,10 @@ def test_latest_and_download_need_the_same_cookie():
     assert download.status_code == 200
     assert download.mimetype == "image/png"
     assert download.headers["X-Content-Type-Options"] == "nosniff"
+    assert download.headers["Cache-Control"] == "no-store"
+    assert download.headers["Vary"] == "Cookie"
+    assert latest.headers["Cache-Control"] == "no-store"
+    assert latest.headers["Vary"] == "Cookie"
 
     stranger = app.test_client()
     missing = stranger.get("/api/examples/map/renders/latest")
@@ -146,6 +150,46 @@ def test_latest_and_download_need_the_same_cookie():
     assert not (config.SESSIONS_DIR / "unused").exists()
     sessions = list(config.SESSIONS_DIR.glob("*")) if config.SESSIONS_DIR.exists() else []
     assert sessions == []
+
+
+def test_a_new_request_does_not_revive_an_expired_preview():
+    import sqlite3
+
+    from app import config
+    from app.render_worker import run_once
+    from app.renders import last_good_preview
+
+    _build_examples()
+    _app, client = _client()
+    first = client.post(
+        "/api/examples/map/renders",
+        json={"params": {"title": "Old", "cmap": 0}},
+    )
+    assert first.status_code == 202
+    assert run_once() is True
+    cookie = first.headers.get("Set-Cookie", "").split(";", 1)[0]
+    conn = sqlite3.connect(config.DB_PATH)
+    try:
+        conn.execute(
+            "UPDATE renders SET created_at = ?",
+            ("2000-01-01T00:00:00+00:00",),
+        )
+        conn.commit()
+        preview_id = conn.execute("SELECT preview_id FROM renders").fetchone()[0]
+    finally:
+        conn.close()
+    assert last_good_preview("map", preview_id) is None
+    again = client.post(
+        "/api/examples/map/renders",
+        json={"params": {"title": "New", "cmap": 0}},
+    )
+    assert again.status_code == 202
+    assert again.get_json()["revision"] == 1
+    latest = client.get("/api/examples/map/renders/latest")
+    assert latest.get_json()["last_good"] is None
+    old = client.get("/api/examples/map/renders/1/map.png")
+    assert old.status_code == 404
+    assert cookie
 
 
 def test_missing_examples_are_404_for_a_preview_post():

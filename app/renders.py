@@ -143,13 +143,53 @@ def request_render(job_id, params: dict) -> int:
         conn.close()
 
 
+def forget_expired_preview(example_key, preview_id) -> bool:
+    """Delete an expired preview pair that is not running. True when rows were removed.
+
+    A later request must not revive an old finished revision by writing a
+    fresh created_at onto the same pair.
+    """
+    try:
+        example_key, preview_id = _require_preview_ids(example_key, preview_id)
+    except ValueError:
+        return False
+    if not preview_pair_expired(example_key, preview_id):
+        return False
+    conn = db_module.get_connection()
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            running = conn.execute(
+                "SELECT 1 FROM renders WHERE job_id IS NULL AND example_key = ? "
+                "AND preview_id = ? AND status = ?",
+                (example_key, preview_id, STATUS_RUNNING),
+            ).fetchone()
+            if running is not None:
+                conn.commit()
+                return False
+            deleted = conn.execute(
+                "DELETE FROM renders WHERE job_id IS NULL AND example_key = ? "
+                "AND preview_id = ?",
+                (example_key, preview_id),
+            )
+            conn.commit()
+            return deleted.rowcount > 0
+        except Exception:
+            conn.rollback()
+            raise
+    finally:
+        conn.close()
+
+
 def request_preview(example_key, preview_id, params: dict) -> int:
     """Store a queued preview and return its revision. The first revision is 1.
 
     Older queued previews of this same pair become superseded. A running
     preview is left as it is. A bad analysis or preview id is ValueError.
+    An expired pair is removed first, so the new request starts at 1.
     """
     example_key, preview_id = _require_preview_ids(example_key, preview_id)
+    forget_expired_preview(example_key, preview_id)
     payload = json.dumps(params)
     conn = db_module.get_connection()
     try:

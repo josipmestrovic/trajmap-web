@@ -171,15 +171,24 @@ def example_page(analysis: str):
     preview_id = flask_session.get("sid")
     if not is_hex_id(preview_id):
         preview_id = None
-    return render_template(
+    edit = example_edit_panel(analysis, preview_id)
+    page = render_template(
         "example.html",
         analysis=analysis,
         description=EXAMPLE_COPY[analysis],
         inputs=inputs,
         parameters=record.get("parameters") or {},
         outputs=outputs,
-        edit=example_edit_panel(analysis, preview_id),
+        edit=edit,
     )
+    if edit is None:
+        return page
+    from flask import make_response
+
+    response = make_response(page)
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Vary"] = "Cookie"
+    return response
 
 
 @pages_bp.route("/samples/examples/<analysis>/<filename>", strict_slashes=False)

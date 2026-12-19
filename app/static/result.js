@@ -201,6 +201,10 @@ if (panel) {
                 }
                 return;
             }
+            if (latest && latest.revision < accepted) {
+                accepted = 0;
+                shownRevision = 0;
+            }
             if (!latest || latest.revision < accepted) {
                 if (!inFlight && !refused && !keepFailure) setStatus("");
                 return;
@@ -261,7 +265,12 @@ if (panel) {
             }
             const data = await res.json();
             if (res.status === 202) {
-                if (data.revision >= accepted) accepted = data.revision;
+                if (data.revision < accepted) {
+                    accepted = data.revision;
+                    shownRevision = 0;
+                } else if (data.revision >= accepted) {
+                    accepted = data.revision;
+                }
                 if (mine === seq) inFlight = false;
                 poll();
                 return;

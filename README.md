@@ -91,7 +91,7 @@ A token lookup is that page, those downloads, `GET /api/jobs/<token>`, and the t
 
 `POST /api/examples/<analysis>/renders` queues one preview of the map, shift, or average example. The body is `{"params": {...}}`. Only the editable fields are kept. The matrix comes from the catalog, or from the published average CSV. An accepted request is 202 and sets the session cookie. The preview belongs to that cookie and is not shared. A later request for the same visitor and analysis replaces its queued preview. Bad values are 422 with `fields`. Preprocessing and difference are 400. An unknown analysis, or a missing examples build, is 404. The same queue and rate limits as a job render apply.
 
-`GET /api/examples/<analysis>/renders/latest` returns `latest` and `last_good` for that cookie. `last_good.outputs` names each file and its size. A missing cookie is 404 and does not set a cookie.
+`GET /api/examples/<analysis>/renders/latest` returns `latest` and `last_good` for that cookie. `last_good.outputs` names each file and its size. A missing cookie is 404 and does not set a cookie. Preview responses send `Cache-Control: no-store` and `Vary: Cookie`. A new request after the preview has expired starts again at revision 1 and does not bring the old image back.
 
 `GET /api/examples/<analysis>/renders/<revision>/<name>` downloads one file of that visitor's current preview. The type is `image/png` or `text/csv`, with `nosniff`. Another cookie, an old revision, and a bad name are 404. Those misses do not count toward the token lookup limit.
 
