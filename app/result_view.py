@@ -382,6 +382,7 @@ def build_result(token) -> dict | None:
         "jobs_ahead": _jobs_ahead(job),
         "max_runtime_minutes": _max_runtime_minutes(job["function"]),
         "params": {"source": _source_label(job)},
+        "sample_data": bool(job.get("is_sample")),
     }
     if status == jobs.STATUS_FINISHED:
         body["outputs"] = _output_files(job)

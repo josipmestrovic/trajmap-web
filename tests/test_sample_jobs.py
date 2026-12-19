@@ -142,6 +142,33 @@ def test_sample_bytes_count_in_the_job_budget_and_workspace():
     assert workspace_bytes(job) >= (SAMPLE_DIR / "protein_matrix.csv").stat().st_size
 
 
+def test_result_page_labels_only_sample_jobs():
+    from app import jobs
+
+    _app, client, session_id, root = _client()
+    (root / "uploads" / "a.csv").write_bytes((SAMPLE_DIR / "protein_matrix.csv").read_bytes())
+    ordinary = client.post("/api/jobs", json={
+        "function": "matrix2map",
+        "params": {"csv_path": "uploads/a.csv"},
+    })
+    sample = client.post("/api/jobs", json={
+        "function": "matrix2map",
+        "params": {"csv_path": {"sample": "protein_matrix"}},
+    })
+    assert ordinary.status_code == 200 and sample.status_code == 200
+    ordinary_token = ordinary.get_json()["token"]
+    sample_token = sample.get_json()["token"]
+    ordinary_page = client.get("/result/" + ordinary_token).get_data(as_text=True)
+    sample_page = client.get("/result/" + sample_token).get_data(as_text=True)
+    assert "Sample data" not in ordinary_page
+    assert "Sample data" in sample_page
+    ordinary_status = client.get("/api/jobs/" + ordinary_token).get_json()
+    sample_status = client.get("/api/jobs/" + sample_token).get_json()
+    assert ordinary_status["sample_data"] is False
+    assert sample_status["sample_data"] is True
+    assert jobs.get_job(sample.get_json()["job_id"])["is_sample"] == 1
+
+
 def test_analyze_sample_query_creates_no_job_or_upload():
     import sqlite3
 

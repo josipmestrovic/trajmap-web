@@ -13,6 +13,9 @@
 {% else %}
 <p id="status-line">Status: <strong id="status-value">{{ view.status }}</strong></p>
 <p>Function: {{ view.function }}</p>
+{% if view.sample_data %}
+<p>Sample data</p>
+{% endif %}
 {% if view.parent_token %}
 <p>From job <a href="{{ url_for('pages.result_page', token=view.parent_token) }}">view source job</a></p>
 {% endif %}
