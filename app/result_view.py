@@ -133,6 +133,84 @@ def render_outputs(job: dict, revision: int, names: list) -> list[dict]:
     return items
 
 
+def preview_revision_outputs(analysis: str, preview_id: str, revision: int, names: list) -> list[dict]:
+    """Files of one preview revision. Names and sizes only, no paths."""
+    from .core.dispatcher import preview_revision_dir
+
+    folder = preview_revision_dir(preview_id, analysis, revision)
+    if not folder.is_dir():
+        return []
+    items = []
+    for name in names:
+        if not isinstance(name, str) or not name or name != name.strip():
+            continue
+        if "/" in name or "\\" in name or name in (".", ".."):
+            continue
+        path = folder / name
+        if not path.is_file() or path.resolve().parent != folder.resolve():
+            continue
+        size = path.stat().st_size
+        items.append({
+            "name": name,
+            "size": size,
+            "label": name,
+            "size_bytes": size,
+        })
+    return items
+
+
+def _preview_output_names(analysis: str) -> list[str]:
+    if analysis == "shift":
+        return ["shift.csv", "graph.png"]
+    return ["map.png"]
+
+
+def latest_preview_body(analysis: str, preview_id: str) -> dict:
+    """Latest preview request and last good preview for one visitor."""
+    latest = renders.latest_preview(analysis, preview_id)
+    latest_body = None
+    if latest is not None:
+        latest_body = {
+            "revision": latest["revision"],
+            "status": latest["status"],
+            "params": latest.get("params") or {},
+            "error_message": latest.get("error_message"),
+        }
+    stored = renders.last_good_preview(analysis, preview_id)
+    last_good = None
+    if isinstance(stored, dict) and isinstance(stored.get("revision"), int):
+        last_good = {
+            "revision": stored["revision"],
+            "params": stored.get("params") or {},
+            "outputs": preview_revision_outputs(
+                analysis,
+                preview_id,
+                stored["revision"],
+                _preview_output_names(analysis),
+            ),
+        }
+    return {"latest": latest_body, "last_good": last_good}
+
+
+def preview_output_file(analysis: str, preview_id: str, revision: str, name: str):
+    """The current preview folder and file name, or None. Creates nothing."""
+    from .core.dispatcher import preview_revision_dir
+
+    stored = renders.last_good_preview(analysis, preview_id)
+    if not isinstance(stored, dict) or not isinstance(revision, str) or not revision.isdigit():
+        return None
+    wanted = int(revision)
+    if stored.get("revision") != wanted:
+        return None
+    if name not in _preview_output_names(analysis):
+        return None
+    folder = preview_revision_dir(preview_id, analysis, wanted)
+    path = folder / name
+    if not path.is_file() or path.resolve().parent != folder.resolve():
+        return None
+    return folder, name
+
+
 def latest_render_body(job: dict) -> dict:
     """Public latest render and last good render for one finished job."""
     latest = renders.latest_render(job["id"])
