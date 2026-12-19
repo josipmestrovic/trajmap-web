@@ -189,6 +189,7 @@ if (panel) {
                 return;
             }
             const data = await res.json();
+            if (mine !== pollSeq) return;
             const latest = data.latest;
             if ((unconfirmed || keepFailure) && latest && latest.revision > lostBase) {
                 unconfirmed = false;
