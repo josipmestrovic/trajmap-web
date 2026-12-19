@@ -142,6 +142,24 @@ def test_sample_bytes_count_in_the_job_budget_and_workspace():
     assert workspace_bytes(job) >= (SAMPLE_DIR / "protein_matrix.csv").stat().st_size
 
 
+def test_analyze_sample_query_creates_no_job_or_upload():
+    import sqlite3
+
+    from app import config
+
+    _app, client, _session_id, root = _client()
+    before_uploads = _uploads(root)
+    with sqlite3.connect(config.DB_PATH) as connection:
+        before_jobs = connection.execute("select count(*) from jobs").fetchone()[0]
+    response = client.get("/analyze?sample=map")
+    assert response.status_code == 200
+    assert b"sample=map" in response.data or b"Try map sample" in response.data
+    with sqlite3.connect(config.DB_PATH) as connection:
+        after_jobs = connection.execute("select count(*) from jobs").fetchone()[0]
+    assert after_jobs == before_jobs
+    assert _uploads(root) == before_uploads
+
+
 def test_cleanup_leaves_catalog_files_after_a_sample_job_expires():
     import sqlite3
     from datetime import datetime, timedelta, timezone

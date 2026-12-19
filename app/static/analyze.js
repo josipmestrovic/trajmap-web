@@ -45,6 +45,7 @@ async function pollJob(token, statusEl) {
 // Two at once, matching the server default. Not read from GET /api/limits.
 const MAX_CONCURRENT_UPLOADS = 2;
 const uploads = new WeakMap();
+const sampleSlots = new WeakMap();
 const uploadQueue = [];
 let activeUploads = 0;
 
@@ -123,6 +124,7 @@ function hasChosenFile(input) {
     // A failed upload clears the input so the same file can be chosen again.
     // The stored error still means the user picked a file.
     if (input.files && input.files.length > 0) return true;
+    if (sampleSlots.has(input)) return true;
     const state = uploads.get(input);
     return Boolean(state && (state.path || state.error));
 }
@@ -151,6 +153,7 @@ function rememberFailure(input, message) {
 }
 
 function onFileChosen(input) {
+    sampleSlots.delete(input);
     if (input.dataset.retryReset === "1") {
         delete input.dataset.retryReset;
         if (!input.files || input.files.length === 0) return;
@@ -215,6 +218,9 @@ async function sendUpload(state) {
 }
 
 async function pathFor(input) {
+    if (sampleSlots.has(input) && !uploads.get(input)) {
+        return sampleSlots.get(input);
+    }
     while (true) {
         const state = uploads.get(input);
         if (!state) throw new Error("Choose a file before starting.");
@@ -238,6 +244,77 @@ function resultFileLink(token, name, label) {
 
 function parentToken() {
     return new URLSearchParams(window.location.search).get("from");
+}
+
+function sampleAnalysis() {
+    return new URLSearchParams(window.location.search).get("sample");
+}
+
+function showSampleName(input, filename) {
+    setUploadNote(input, filename, false);
+}
+
+function fillSampleSlot(input, entry) {
+    sampleSlots.set(input, { sample: entry.id });
+    showSampleName(input, entry.filename);
+}
+
+async function applySampleMode() {
+    const analysis = sampleAnalysis();
+    if (!analysis) return;
+    const note = document.createElement("p");
+    note.id = "sample-note";
+    if (parentToken()) {
+        note.textContent = "Sample files cannot be combined with a finished preprocessing result.";
+        document.getElementById("map-section").prepend(note);
+        return;
+    }
+    const known = {
+        preprocessing: true, map: true, shift: true, average: true, difference: true,
+    };
+    if (!known[analysis]) {
+        note.textContent = "Unknown sample analysis.";
+        document.querySelector("h1").after(note);
+        return;
+    }
+    const res = await fetch("/api/samples");
+    const data = await readJson(res);
+    if (!res.ok) {
+        note.textContent = data.error || "Could not load the sample files.";
+        document.querySelector("h1").after(note);
+        return;
+    }
+    const byId = {};
+    (data.files || []).forEach((entry) => { byId[entry.id] = entry; });
+    note.textContent = "Sample files are filled in. Press Run to start the job.";
+    document.querySelector("h1").after(note);
+    if (analysis === "preprocessing" && byId.test_protein) {
+        fillSampleSlot(document.getElementById("topology-file"), byId.test_protein);
+        fillSampleSlot(document.getElementById("trajectory-file"), byId.test_protein);
+        document.getElementById("molecule-type").value = "protein";
+        document.getElementById("stride").value = "1";
+    } else if (analysis === "map" && byId.protein_matrix) {
+        fillSampleSlot(document.getElementById("map-csv-file"), byId.protein_matrix);
+    } else if (analysis === "shift" && byId.protein_matrix) {
+        fillSampleSlot(document.getElementById("shift-csv-file"), byId.protein_matrix);
+        document.getElementById("res1").value = "46";
+        document.getElementById("res2").value = "47";
+        document.getElementById("time1").value = "2";
+        document.getElementById("time2").value = "51";
+        document.getElementById("roll-avg").value = "3";
+        document.getElementById("shift-color").value = "purple";
+        document.getElementById("y-min").value = "0";
+        document.getElementById("y-max").value = "2";
+    } else if (analysis === "average") {
+        fillSampleSlot(document.getElementById("matrix-a-file"), byId.avg1A);
+        fillSampleSlot(document.getElementById("matrix-b-file"), byId.avg2A);
+        document.getElementById("average-add").click();
+        const extra = document.querySelector("#average-extra input[type=file]");
+        if (extra && byId.avg3A) fillSampleSlot(extra, byId.avg3A);
+    } else if (analysis === "difference") {
+        fillSampleSlot(document.getElementById("diff-a-file"), byId.avg_30223);
+        fillSampleSlot(document.getElementById("diff-b-file"), byId.avg_30671);
+    }
 }
 
 function showStatusError(status, error) {
@@ -661,3 +738,4 @@ document.getElementById("subtract-run").addEventListener("click", () => {
 updateAverageControls();
 loadAverageCap();
 applyFromMode();
+applySampleMode();
