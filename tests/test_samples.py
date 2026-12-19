@@ -102,3 +102,78 @@ def test_sample_file_download_is_an_attachment_and_a_miss_is_404():
     client.get("/samples/files/does-not-exist")
     after = len(limiter._events.get("127.0.0.1", []))
     assert after == before
+
+
+def test_samples_page_lists_every_entry_and_the_nav_link():
+    from app.samples import load_manifest
+
+    _app, client = _client()
+    response = client.get("/samples")
+    assert response.status_code == 200
+    assert response.headers.getlist("Set-Cookie") == []
+    text = response.get_data(as_text=True)
+    assert 'href="/samples"' in text
+    assert "/samples/bundle.zip" in text
+    for entry in load_manifest():
+        assert entry["display_name"] in text
+        assert "/samples/files/" + entry["id"] in text
+
+
+def test_missing_sample_zip_is_404(caplog):
+    import logging
+
+    _app, client = _client()
+    with caplog.at_level(logging.WARNING):
+        response = client.get("/samples/bundle.zip")
+    assert response.status_code == 404
+    assert "build_samples.py zip" in caplog.text
+
+
+def test_built_sample_zip_contains_exactly_the_manifest_files():
+    import zipfile
+
+    from app.samples import bundle_path, load_manifest
+
+    _app, client = _client()
+    import importlib.util
+
+    from app import config
+
+    spec = importlib.util.spec_from_file_location("build_samples", ROOT / "scripts" / "build_samples.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    module.build_zip(Path(config.DATA_DIR))
+    response = client.get("/samples/bundle.zip")
+    assert response.status_code == 200
+    assert response.headers.getlist("Set-Cookie") == []
+    assert response.headers["X-Content-Type-Options"] == "nosniff"
+    assert response.mimetype == "application/zip"
+    archive = zipfile.ZipFile(bundle_path())
+    names = archive.namelist()
+    expected = [entry["rel_path"] for entry in load_manifest()]
+    assert names == expected
+    assert all("\\" not in name for name in names)
+    for entry in load_manifest():
+        assert archive.read(entry["rel_path"]) == (SAMPLE / entry["rel_path"]).read_bytes()
+
+
+def test_cleanup_leaves_the_sample_zip_and_catalog():
+    from app import config, db
+    from app.retention import run_cleanup
+    from app.samples import bundle_path
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("build_samples", ROOT / "scripts" / "build_samples.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    db.init_db()
+    module.build_zip(Path(config.DATA_DIR))
+    marker = SAMPLE / "protein_matrix.csv"
+    before = marker.read_bytes()
+    run_cleanup()
+    assert bundle_path().is_file()
+    assert marker.read_bytes() == before
+
+
+def test_the_old_sample_matrix_is_still_in_place():
+    assert (SAMPLE / "sample_matrix.csv").is_file()

@@ -70,6 +70,37 @@ _SAMPLE_TYPES = {
 }
 
 
+@pages_bp.route("/samples", strict_slashes=False)
+def samples_page():
+    """Public list of the sample catalog."""
+    from ..samples import public_manifest
+
+    return render_template("samples.html", files=public_manifest())
+
+
+@pages_bp.route("/samples/bundle.zip", strict_slashes=False)
+def download_sample_bundle():
+    """The generated sample zip. A missing zip is 404, not 500."""
+    import logging
+
+    from ..samples import bundle_path
+
+    path = bundle_path()
+    if path.is_symlink() or not path.is_file():
+        logging.getLogger("trajmap").warning(
+            "Sample zip is missing. Run python scripts/build_samples.py zip."
+        )
+        abort(404)
+    response = send_file(
+        path,
+        as_attachment=True,
+        download_name="trajmap-sample-data.zip",
+        mimetype="application/zip",
+    )
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    return response
+
+
 @pages_bp.route("/samples/files/<path:sample_id>", strict_slashes=False)
 def download_sample_file(sample_id: str):
     """One catalog file. An unknown id, a path, or a symlink is 404."""

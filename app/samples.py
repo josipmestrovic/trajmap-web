@@ -96,6 +96,13 @@ def public_manifest() -> list[dict]:
     return public
 
 
+def bundle_path() -> Path:
+    """The generated zip. Read at call time so a test can move DATA_DIR."""
+    from . import config
+
+    return Path(config.DATA_DIR) / "samples" / "trajmap-sample-data.zip"
+
+
 def path_for(sample_id: str) -> Path | None:
     """The catalog file for one manifest id, or None."""
     if not isinstance(sample_id, str) or not sample_id:
