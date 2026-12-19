@@ -188,6 +188,113 @@ def example_record(analysis: str) -> dict | None:
     return record
 
 
+_FUNCTION_ANALYSIS = {
+    "preprocess": "preprocessing",
+    "matrix2map": "map",
+    "shift": "shift",
+    "matrix_average": "average",
+    "matrix_subtract": "difference",
+}
+_KEY_ROLE = {
+    "topology_path": "topology",
+    "trajectory_path": "trajectory",
+    "csv_path": "matrix",
+    "csv_paths": "matrix",
+    "csv_path_a": "matrix",
+    "csv_path_b": "matrix",
+}
+
+
+def sample_id_of(value) -> str | None:
+    """The catalog id when value is {"sample": "<id>"}, otherwise None."""
+    if not isinstance(value, dict) or set(value) != {"sample"}:
+        return None
+    sample_id = value.get("sample")
+    if not isinstance(sample_id, str) or not sample_id:
+        return None
+    return sample_id
+
+
+def input_path(sample_id: str) -> Path | None:
+    """Read-only catalog path for a job input. Same checks as a download."""
+    return path_for(sample_id)
+
+
+def params_use_sample(params: dict) -> bool:
+    if not isinstance(params, dict):
+        return False
+    for value in params.values():
+        if sample_id_of(value) is not None:
+            return True
+        if isinstance(value, list) and any(sample_id_of(item) is not None for item in value):
+            return True
+    return False
+
+
+def sample_input_error(value, *, role: str, analysis: str) -> str | None:
+    """None when value is not a sample ref or the sample may fill this slot."""
+    if not isinstance(value, dict):
+        return None
+    sample_id = sample_id_of(value)
+    if sample_id is None:
+        return "Unknown sample file."
+    entry = entry_for(sample_id)
+    path = input_path(sample_id)
+    if entry is None or path is None:
+        return "Unknown sample file."
+    if role not in entry.get("roles", []):
+        return "This sample file cannot fill that input."
+    if analysis not in entry.get("analyses", []):
+        return "This sample file cannot fill that input."
+    return None
+
+
+def check_sample_inputs(function: str, params: dict) -> dict[str, str]:
+    """400 field errors for sample refs. Strings are left to the path checks."""
+    errors: dict[str, str] = {}
+    if not isinstance(params, dict):
+        return errors
+    analysis = _FUNCTION_ANALYSIS.get(function)
+    keys = []
+    if function == "preprocess":
+        keys = ["topology_path", "trajectory_path"]
+    elif function in {"validate_csv", "matrix2map", "shift"}:
+        keys = ["csv_path"]
+    elif function == "matrix_average":
+        keys = ["csv_paths"]
+    elif function == "matrix_subtract":
+        keys = ["csv_path_a", "csv_path_b"]
+    for key in keys:
+        value = params.get(key)
+        values = value if key == "csv_paths" and isinstance(value, list) else [value]
+        for item in values:
+            if not isinstance(item, dict):
+                continue
+            if analysis is None:
+                errors[key] = "This sample file cannot fill that input."
+                break
+            message = sample_input_error(item, role=_KEY_ROLE[key], analysis=analysis)
+            if message:
+                errors[key] = message
+                break
+    return errors
+
+
+def resolve_input(session_id: str, value) -> Path:
+    """A session path or a catalog sample. Raises ValueError or TrajMapError."""
+    from . import sessions
+
+    sample_id = sample_id_of(value)
+    if sample_id is not None:
+        path = input_path(sample_id)
+        if path is None:
+            raise TrajMapError("Unknown sample file.")
+        return path
+    if isinstance(value, dict):
+        raise TrajMapError("Unknown sample file.")
+    return sessions.resolve_within_session(session_id, value)
+
+
 def example_output_path(analysis: str, filename: str) -> Path | None:
     """One published example file, or None."""
     if not isinstance(filename, str) or not filename or filename != Path(filename).name:

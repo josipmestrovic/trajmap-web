@@ -57,11 +57,13 @@ def _out_path(session_id: str, job_id: str, filename: str, output_dir=None) -> s
 
 
 def _as_file_path(session_id: str, key: str, relative) -> str:
-    """Resolve one path. A non-string names the parameter instead of a server error."""
-    if not isinstance(relative, str):
+    """Resolve one path or sample ref. A bad value names the parameter."""
+    from ..samples import resolve_input, sample_id_of
+
+    if sample_id_of(relative) is None and not isinstance(relative, str):
         raise TrajMapError(f"{key} must be a file path.")
     try:
-        return _in_path(session_id, relative)
+        return str(resolve_input(session_id, relative))
     except ValueError as exc:
         raise TrajMapError(str(exc)) from exc
 

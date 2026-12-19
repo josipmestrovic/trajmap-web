@@ -473,8 +473,16 @@ def purge_tombstones(older_than: datetime) -> int:
     return len(doomed)
 
 
-def _file_label(path: str) -> str:
+def _file_label(path) -> str:
     """Original upload name, without the session's uuid prefix."""
+    from .samples import entry_for, sample_id_of
+
+    sample_id = sample_id_of(path)
+    if sample_id is not None:
+        entry = entry_for(sample_id)
+        return entry["filename"] if entry is not None else sample_id
+    if not isinstance(path, str):
+        return ""
     name = Path(str(path)).name
     prefix, separator, rest = name.partition("_")
     if separator and len(prefix) == 32 and all(char in "0123456789abcdef" for char in prefix) and rest:
@@ -522,7 +530,8 @@ def _job_source(job: dict, seen: set[str] | None = None) -> str:
     params = job.get("params") or {}
     session_id = job.get("session_id") or ""
     if job["function"] == "preprocess":
-        return _file_label(params.get("trajectory_path") or params.get("topology_path") or "")
+        chosen = params.get("trajectory_path") or params.get("topology_path") or ""
+        return _file_label(chosen)
     if job["function"] == "matrix_average":
         names = [
             _input_label(path, session_id, seen)

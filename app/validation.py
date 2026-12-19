@@ -135,11 +135,17 @@ def _finite(errors: dict[str, str], key: str, value):
         return None
 
 
+def _is_input_ref(value) -> bool:
+    from .samples import sample_id_of
+
+    return isinstance(value, str) or sample_id_of(value) is not None
+
+
 def _path(errors: dict[str, str], params: dict, key: str) -> bool:
     if key not in params:
         _keep(errors, key, f"{key} is required.")
         return False
-    if not isinstance(params[key], str):
+    if not _is_input_ref(params[key]):
         _keep(errors, key, f"{key} must be a file path.")
         return False
     return True
@@ -150,7 +156,7 @@ def _path_list(errors: dict[str, str], params: dict, key: str) -> bool:
     if key not in params or not isinstance(value, list) or not value:
         _keep(errors, key, f"{key} is required.")
         return False
-    if any(not isinstance(item, str) for item in value):
+    if any(not _is_input_ref(item) for item in value):
         _keep(errors, key, f"{key} must be a file path.")
         return False
     return True
@@ -163,7 +169,7 @@ def _preprocess(params: dict, errors: dict[str, str]) -> None:
         _keep(errors, "trajectory_path", message)
     else:
         for key in ("topology_path", "trajectory_path"):
-            if not isinstance(params[key], str):
+            if not _is_input_ref(params[key]):
                 _keep(errors, key, f"{key} must be a file path.")
     if "stride" in params:
         try:
@@ -530,11 +536,17 @@ _CSV_MISSING = "The CSV file was not found."
 _PREPROCESS_MISSING = "Could not read the trajectory or topology file."
 
 
-def _existing_file(session_id: str, relative: str, missing: str) -> str | None:
+def _existing_file(session_id: str, relative, missing: str) -> str | None:
     """None when the path is a regular file inside the session.
 
     A metadata sidecar is never a job input, even when the file exists.
+    A sample ref is checked by check_sample_inputs before this runs.
     """
+    from .samples import input_path, sample_id_of
+
+    sample_id = sample_id_of(relative)
+    if sample_id is not None:
+        return None if input_path(sample_id) is not None else "Unknown sample file."
     if isinstance(relative, str) and relative.lower().endswith(".meta.json"):
         return "A metadata file cannot be used as a job input."
     try:
@@ -577,6 +589,20 @@ def dims_for(session_id: str, relative) -> tuple[int, int] | None:
     detected null returns None and does not raise. The worker checks
     the matrix itself in that case.
     """
+    from .samples import input_path, sample_id_of
+
+    sample_id = sample_id_of(relative)
+    if sample_id is not None:
+        path = input_path(sample_id)
+        if path is None:
+            return None
+        try:
+            from .csv_info import detect
+
+            found = detect(path)
+        except Exception:
+            return None
+        return found["n_residues"], found["n_frames"]
     if not isinstance(relative, str):
         return None
     try:
@@ -694,7 +720,9 @@ def check_job_budget(
     for field, relative in _budget_entries(function, params, matrix_from_parent):
         if field not in fields:
             fields.append(field)
-        resolved = sessions.resolve_within_session(session_id, relative)
+        from .samples import resolve_input
+
+        resolved = resolve_input(session_id, relative)
         if resolved in sizes:
             continue
         sizes[resolved] = resolved.stat().st_size

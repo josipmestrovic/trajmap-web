@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 
 from . import admission, config, jobs, sessions
+from .core.errors import TrajMapError
 
 logger = logging.getLogger("trajmap.limits")
 
@@ -71,14 +72,19 @@ def workspace_bytes(job: dict) -> int:
         value = params.get(key)
         relatives = value if isinstance(value, list) else [value]
         for relative in relatives:
-            if not isinstance(relative, str):
+            from .samples import resolve_input, sample_id_of
+
+            if sample_id_of(relative) is None and not isinstance(relative, str):
                 continue
-            named = config.SESSIONS_DIR / job["session_id"] / relative
             try:
-                if named.is_symlink():
-                    continue
-                resolved = sessions.resolve_within_session(job["session_id"], relative)
+                if isinstance(relative, str):
+                    named = config.SESSIONS_DIR / job["session_id"] / relative
+                    if named.is_symlink():
+                        continue
+                resolved = resolve_input(job["session_id"], relative)
             except (ValueError, OSError):
+                continue
+            except TrajMapError:
                 continue
             if resolved in seen or resolved.is_symlink():
                 continue

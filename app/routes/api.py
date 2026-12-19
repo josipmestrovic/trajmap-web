@@ -291,6 +291,14 @@ def create_job():
     if "from_token" not in payload:
         if "csv_from_job" in params:
             return jsonify({"error": "csv_from_job is not allowed."}), 400
+        from ..samples import check_sample_inputs, params_use_sample
+
+        sample_errors = check_sample_inputs(function, params)
+        if sample_errors:
+            return jsonify({
+                "error": next(iter(sample_errors.values())),
+                "fields": sample_errors,
+            }), 400
         errors = validate_params(function, params, dims=_upload_dims(function, params, session_id))
         if errors:
             return _invalid_params(errors)
@@ -303,7 +311,9 @@ def create_job():
         refused = _admit_submit()
         if refused is not None:
             return refused
-        job_id = jobs.create_job(session_id, function, params)
+        job_id = jobs.create_job(
+            session_id, function, params, is_sample=params_use_sample(params),
+        )
         token = jobs.get_job(job_id)["token"]
         return jsonify({"job_id": job_id, "status": "queued", "token": token})
 
@@ -352,6 +362,7 @@ def create_job():
         child_params,
         parent_job_id=parent["id"],
         expires_at=parent.get("expires_at"),
+        is_sample=bool(parent.get("is_sample")),
     )
     if not result["created"]:
         return jsonify({
@@ -488,14 +499,15 @@ def _render_matrix(job: dict):
         if "csv_from_job" in params:
             path = dispatcher._parent_matrix_path(params.get("csv_from_job"))
         else:
+            from ..samples import resolve_input
+
             relative = params.get("csv_path")
-            if not isinstance(relative, str) or not relative:
+            try:
+                path = str(resolve_input(job["session_id"], relative))
+            except (TrajMapError, ValueError, OSError):
                 return None
-            base = (config.SESSIONS_DIR / job["session_id"]).resolve()
-            candidate = (base / relative).resolve()
-            if base not in candidate.parents or not candidate.is_file():
+            if not Path(path).is_file():
                 return None
-            path = str(candidate)
         return core.csv2matrix(path)
     except (TrajMapError, OSError, ValueError):
         return None

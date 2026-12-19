@@ -40,8 +40,10 @@ def _source_label(job: dict) -> str:
     # stored shift2graph row kept. The first name that is set is shown.
     for key in ("csv_path", "shift_csv_path", "trajectory_path", "topology_path"):
         value = params.get(key)
-        if isinstance(value, str) and value:
-            return jobs._file_label(value)
+        if value:
+            label = jobs._file_label(value)
+            if label:
+                return label
     return ""
 
 
