@@ -11,6 +11,7 @@ if (panel) {
     let shownRevision = Number(panel.dataset.lastGood || 0);
     let inFlight = false;
     let refused = false;
+    let unconfirmed = false;
     let formGen = 0;
     let seismicUntouched = true;
 
@@ -172,18 +173,27 @@ if (panel) {
                 return;
             }
             if (!res.ok) {
-                setStatus("The render status could not be read.");
+                if (!refused) setStatus("The render status could not be read.");
                 setTimeout(poll, 500);
                 return;
             }
             const data = await res.json();
             const latest = data.latest;
+            if (unconfirmed && latest && (latest.revision > shownRevision || latest.status === "queued" || latest.status === "running")) {
+                unconfirmed = false;
+            }
+            if (unconfirmed) {
+                const good = data.last_good;
+                if (good && good.revision > shownRevision) swapImage(good.revision, good.outputs);
+                return;
+            }
             if (!latest || latest.revision < accepted) {
                 if (!inFlight && !refused) setStatus("");
                 return;
             }
             if (latest.status === "queued" || latest.status === "running") {
                 if (!refused) setStatus("Updating...");
+                if (latest.revision > accepted) accepted = latest.revision;
                 setTimeout(poll, 500);
                 return;
             }
@@ -197,7 +207,7 @@ if (panel) {
             }
             if (!inFlight && !refused) setStatus("");
         } catch (error) {
-            setStatus("The render status could not be read.");
+            if (!refused) setStatus("The render status could not be read.");
             setTimeout(poll, 500);
         }
     }
@@ -218,6 +228,7 @@ if (panel) {
         const gen = formGen;
         inFlight = true;
         refused = false;
+        unconfirmed = false;
         setStatus("Updating...");
         clearErrors();
         applySeismic();
@@ -257,8 +268,9 @@ if (panel) {
         } catch (error) {
             if (mine !== seq || gen !== formGen) return;
             inFlight = false;
-            refused = true;
+            unconfirmed = true;
             setStatus("The render could not be started.");
+            poll();
         }
     }
 
