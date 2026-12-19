@@ -53,11 +53,11 @@ def _column_names(path, table: str) -> set[str]:
         conn.close()
 
 
-def test_a_fresh_database_ends_at_user_version_2(monkeypatch, tmp_path):
+def test_a_fresh_database_ends_at_user_version_3(monkeypatch, tmp_path):
     path = _point_at(monkeypatch, tmp_path)
     init_db()
-    assert _user_version(path) == 2
-    assert {"token", "expires_at", "parent_job_id", "error_code", "render_json"} <= _column_names(
+    assert _user_version(path) == 3
+    assert {"token", "expires_at", "parent_job_id", "error_code", "render_json", "is_sample"} <= _column_names(
         path, "jobs"
     )
     assert {"token_hash", "expired_at", "deleted_at"} <= _column_names(path, "tombstones")
@@ -102,7 +102,7 @@ def test_an_old_database_gains_tokens_without_changing_rows(monkeypatch, tmp_pat
     _insert_old(path, "job-queued", "queued", created_text)
     _insert_old(path, "job-finished", "finished", created_text)
     init_db()
-    assert _user_version(path) == 2
+    assert _user_version(path) == 3
     rows = _rows(path)
     assert [row["id"] for row in rows] == ["job-finished", "job-queued"]
     tokens = [row["token"] for row in rows]
@@ -142,7 +142,7 @@ def test_two_threads_migrate_an_old_database_once(monkeypatch, tmp_path):
     for thread in threads:
         thread.join()
     assert errors == []
-    assert _user_version(path) == 2
+    assert _user_version(path) == 3
     tokens = [row["token"] for row in _rows(path)]
     assert len(tokens) == 1
     assert len(tokens[0]) == 43
@@ -198,20 +198,71 @@ def test_a_version_1_database_gains_renders_and_keeps_every_row(monkeypatch, tmp
     finally:
         conn.close()
     init_db()
-    assert _user_version(path) == 2
+    assert _user_version(path) == 3
     conn = sqlite3.connect(path)
     conn.row_factory = sqlite3.Row
     try:
-        row = conn.execute("SELECT id, params_json, render_json FROM jobs").fetchone()
+        row = conn.execute("SELECT id, params_json, render_json, is_sample FROM jobs").fetchone()
         render_count = conn.execute("SELECT COUNT(*) FROM renders").fetchone()[0]
     finally:
         conn.close()
     assert row["id"] == "job-kept"
     assert row["params_json"] == '{"title": "kept"}'
     assert row["render_json"] is None
+    assert row["is_sample"] == 0
     assert render_count == 0
     init_db()
-    assert _user_version(path) == 2
+    assert _user_version(path) == 3
+
+
+def test_a_version_2_database_gains_is_sample_default_zero(monkeypatch, tmp_path):
+    from app import db
+
+    path = _point_at(monkeypatch, tmp_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(path)
+    try:
+        conn.executescript(SCHEMA)
+        db.migration_1(conn)
+        db.migration_2(conn)
+        conn.execute("PRAGMA user_version = 2")
+        conn.execute(
+            "INSERT INTO jobs (id, session_id, function, params_json, status, created_at, "
+            "token, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                "job-v2",
+                "session-one",
+                "matrix2map",
+                '{"title": "kept"}',
+                "finished",
+                "2026-01-02T03:04:05+00:00",
+                "t" * 43,
+                "2026-01-09T03:04:05+00:00",
+            ),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    init_db()
+    assert _user_version(path) == 3
+    conn = sqlite3.connect(path)
+    try:
+        value = conn.execute("SELECT is_sample FROM jobs WHERE id = 'job-v2'").fetchone()[0]
+    finally:
+        conn.close()
+    assert value == 0
+
+
+def test_a_new_job_stores_is_sample_zero_by_default(monkeypatch, tmp_path):
+    from app import jobs
+
+    init_db()
+    job_id = jobs.create_job("session-one", "matrix2map", {"csv_path": "uploads/a.csv"})
+    assert jobs.get_job(job_id)["is_sample"] == 0
+    sample_id = jobs.create_job(
+        "session-one", "matrix2map", {"csv_path": "uploads/a.csv"}, is_sample=True
+    )
+    assert jobs.get_job(sample_id)["is_sample"] == 1
 
 
 def test_deleting_a_job_deletes_its_renders(monkeypatch, tmp_path):

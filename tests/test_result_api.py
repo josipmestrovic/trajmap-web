@@ -243,21 +243,14 @@ def test_creating_a_job_returns_its_token():
     assert jobs.get_job_by_token(body["token"])["id"] == body["job_id"]
 
 
-def test_sample_returns_its_token():
+def test_the_old_sample_endpoint_is_gone():
     from app import create_app
 
     _ready()
     client = create_app().test_client()
     client.get("/")
     response = client.post("/api/sample")
-    assert response.status_code == 200
-    body = response.get_json()
-    assert set(body) == {"job_id", "token"}
-    assert len(body["job_id"]) == 32
-    assert jobs.is_token(body["token"])
-    found = jobs.get_job_by_token(body["token"])
-    assert found["id"] == body["job_id"]
-    assert found["function"] == "matrix2map"
+    assert response.status_code == 404
 
 
 def test_is_token_request_treats_every_job_status_as_a_token():

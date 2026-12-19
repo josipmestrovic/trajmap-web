@@ -99,6 +99,8 @@ def is_public_sample_request() -> bool:
         "pages.samples_page",
         "pages.download_sample_file",
         "pages.download_sample_bundle",
+        "pages.example_page",
+        "pages.download_example_file",
     }
 
 

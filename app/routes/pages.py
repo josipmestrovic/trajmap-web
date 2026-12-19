@@ -68,6 +68,10 @@ _SAMPLE_TYPES = {
     ".csv": "text/csv",
     ".pdb": "chemical/x-pdb",
 }
+_EXAMPLE_TYPES = {
+    ".csv": "text/csv",
+    ".png": "image/png",
+}
 
 
 @pages_bp.route("/samples", strict_slashes=False)
@@ -119,6 +123,71 @@ def download_sample_file(sample_id: str):
         path,
         as_attachment=True,
         download_name=entry["filename"],
+        mimetype=mimetype,
+    )
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    return response
+
+
+def _missing_examples():
+    import logging
+
+    logging.getLogger("trajmap").warning(
+        "Sample examples are missing. Run python scripts/build_samples.py examples."
+    )
+    abort(404)
+
+
+@pages_bp.route("/example/<analysis>", strict_slashes=False)
+def example_page(analysis: str):
+    """Read-only example for one analysis. Unknown keys and a missing build are 404."""
+    from ..samples import EXAMPLE_COPY, EXAMPLE_KEYS, entry_for, example_record, load_examples
+
+    if analysis not in EXAMPLE_KEYS:
+        abort(404)
+    if load_examples() is None:
+        _missing_examples()
+    record = example_record(analysis)
+    if record is None:
+        abort(404)
+    inputs = []
+    for sample_id in record.get("inputs") or []:
+        entry = entry_for(sample_id)
+        if entry is None:
+            abort(404)
+        inputs.append(entry)
+    outputs = []
+    for item in record.get("outputs") or []:
+        if isinstance(item, dict) and isinstance(item.get("name"), str):
+            outputs.append(item)
+    return render_template(
+        "example.html",
+        analysis=analysis,
+        description=EXAMPLE_COPY[analysis],
+        inputs=inputs,
+        parameters=record.get("parameters") or {},
+        outputs=outputs,
+    )
+
+
+@pages_bp.route("/samples/examples/<analysis>/<filename>", strict_slashes=False)
+def download_example_file(analysis: str, filename: str):
+    """One published example output. Anything else is 404."""
+    from ..samples import example_output_path, load_examples
+
+    if load_examples() is None:
+        _missing_examples()
+    path = example_output_path(analysis, filename)
+    if path is None:
+        abort(404)
+    mimetype = _EXAMPLE_TYPES.get(path.suffix.lower())
+    if mimetype is None:
+        abort(404)
+    inline = path.suffix.lower() == ".png"
+    response = send_file(
+        path,
+        as_attachment=not inline,
+        download_name=filename,
         mimetype=mimetype,
     )
     response.headers["X-Content-Type-Options"] = "nosniff"

@@ -53,7 +53,6 @@ from ..validation import (
 )
 from ..result_view import build_result, latest_render_body, output_file, render_output_file
 from ..core.dispatcher import FUNCTION_NAMES
-from ..core.sample_data import get_sample_csv_path
 from ..sessions import get_or_create_session_id
 
 api_bp = Blueprint("api", __name__)
@@ -291,6 +290,14 @@ def create_job():
     if "from_token" not in payload:
         if "csv_from_job" in params:
             return jsonify({"error": "csv_from_job is not allowed."}), 400
+        from ..samples import check_sample_inputs, params_use_sample
+
+        sample_errors = check_sample_inputs(function, params)
+        if sample_errors:
+            return jsonify({
+                "error": next(iter(sample_errors.values())),
+                "fields": sample_errors,
+            }), 400
         errors = validate_params(function, params, dims=_upload_dims(function, params, session_id))
         if errors:
             return _invalid_params(errors)
@@ -303,7 +310,9 @@ def create_job():
         refused = _admit_submit()
         if refused is not None:
             return refused
-        job_id = jobs.create_job(session_id, function, params)
+        job_id = jobs.create_job(
+            session_id, function, params, is_sample=params_use_sample(params),
+        )
         token = jobs.get_job(job_id)["token"]
         return jsonify({"job_id": job_id, "status": "queued", "token": token})
 
@@ -352,6 +361,7 @@ def create_job():
         child_params,
         parent_job_id=parent["id"],
         expires_at=parent.get("expires_at"),
+        is_sample=bool(parent.get("is_sample")),
     )
     if not result["created"]:
         return jsonify({
@@ -434,26 +444,6 @@ def job_status(job_id: str):
     return jsonify(body)
 
 
-@api_bp.route("/sample", methods=["POST"])
-def load_sample():
-    session_id = get_or_create_session_id()
-    sample_path = get_sample_csv_path()
-    sample_size = Path(sample_path).stat().st_size
-    refused = _admit_submit(sample_size)
-    if refused is not None:
-        return refused
-    dest_name = f"{uuid.uuid4().hex}_sample_matrix.csv"
-    dest = sessions.session_dir(session_id) / "uploads" / dest_name
-    dest.write_bytes(Path(sample_path).read_bytes())
-
-    job_id = jobs.create_job(session_id, "matrix2map", {
-        "csv_path": f"uploads/{dest_name}",
-        "title": "Sample data",
-    })
-    token = jobs.get_job(job_id)["token"]
-    return jsonify({"job_id": job_id, "token": token})
-
-
 def _render_job(token: str):
     """The finished job for a render route, or a JSON error response.
 
@@ -488,14 +478,24 @@ def _render_matrix(job: dict):
         if "csv_from_job" in params:
             path = dispatcher._parent_matrix_path(params.get("csv_from_job"))
         else:
+            from ..samples import input_path, sample_id_of
+
             relative = params.get("csv_path")
-            if not isinstance(relative, str) or not relative:
+            sample_id = sample_id_of(relative)
+            if sample_id is not None:
+                found = input_path(sample_id)
+                if found is None:
+                    return None
+                path = str(found)
+            elif isinstance(relative, str) and relative:
+                # Do not call resolve_within_session: that creates the session folder.
+                base = (config.SESSIONS_DIR / job["session_id"]).resolve()
+                candidate = (base / relative).resolve()
+                if base not in candidate.parents or not candidate.is_file():
+                    return None
+                path = str(candidate)
+            else:
                 return None
-            base = (config.SESSIONS_DIR / job["session_id"]).resolve()
-            candidate = (base / relative).resolve()
-            if base not in candidate.parents or not candidate.is_file():
-                return None
-            path = str(candidate)
         return core.csv2matrix(path)
     except (TrajMapError, OSError, ValueError):
         return None

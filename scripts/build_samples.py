@@ -10,6 +10,8 @@ hash stay the same on every platform.
     python scripts/build_samples.py verify
     python scripts/build_samples.py zip
     python scripts/build_samples.py zip --data-dir <data-folder>
+    python scripts/build_samples.py examples
+    python scripts/build_samples.py examples --data-dir <data-folder>
 """
 
 from __future__ import annotations
@@ -18,6 +20,7 @@ import argparse
 import hashlib
 import json
 import os
+import shutil
 import sys
 import tempfile
 import zipfile
@@ -160,6 +163,75 @@ def build_zip(data_dir: Path) -> Path:
     return target
 
 
+def _remove_tree(path: Path) -> None:
+    if path.exists():
+        shutil.rmtree(path)
+
+
+def _swap_examples(built: Path, target: Path) -> None:
+    """Put built in place of target. A non-empty target cannot be replaced in one step."""
+    old = target.with_name(target.name + ".old")
+    _remove_tree(old)
+    moved_old = False
+    try:
+        if target.exists():
+            os.replace(target, old)
+            moved_old = True
+        os.replace(built, target)
+    except BaseException:
+        if moved_old and old.exists() and not target.exists():
+            os.replace(old, target)
+        raise
+    _remove_tree(old)
+
+
+def build_examples(data_dir: Path) -> Path:
+    """Write data/samples/examples from the catalog recipes.
+
+    A failed build leaves the previous examples folder in place.
+    """
+    from app.core.dispatcher import EXAMPLE_KEYS, EXAMPLE_RECIPES, run_example
+    from app.samples import load_manifest
+
+    before = {entry["id"]: entry["sha256"] for entry in load_manifest()}
+    folder = data_dir / "samples"
+    folder.mkdir(parents=True, exist_ok=True)
+    target = folder / "examples"
+    tmp = Path(tempfile.mkdtemp(prefix="trajmap-examples-", dir=folder))
+    placed = False
+    try:
+        record = {"analyses": {}}
+        for key in EXAMPLE_KEYS:
+            out = tmp / key
+            out.mkdir()
+            names = run_example(key, out)
+            recipe = EXAMPLE_RECIPES[key]
+            record["analyses"][key] = {
+                "inputs": list(recipe["inputs"]),
+                "parameters": dict(recipe["parameters"]),
+                "outputs": [
+                    {"name": name, "size_bytes": (out / name).stat().st_size}
+                    for name in names
+                ],
+            }
+        (tmp / "examples.json").write_text(
+            json.dumps(record, indent=2) + "\n", encoding="utf-8", newline="\n"
+        )
+        after = {entry["id"]: entry["sha256"] for entry in load_manifest()}
+        if after != before:
+            raise SystemExit("Sample catalog files changed during the examples build.")
+        _swap_examples(tmp, target)
+        placed = True
+    finally:
+        if not placed:
+            _remove_tree(tmp)
+            leftover = target.with_name(target.name + ".old")
+            if leftover.exists() and not target.exists():
+                os.replace(leftover, target)
+            _remove_tree(leftover)
+    return target
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Build the TrajMap sample catalog.")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -168,6 +240,8 @@ def main(argv: list[str] | None = None) -> None:
     sub.add_parser("verify", help="Check every catalog matrix and print its hash.")
     zip_cmd = sub.add_parser("zip", help="Write data/samples/trajmap-sample-data.zip.")
     zip_cmd.add_argument("--data-dir", default=None, help="Data directory. Default: the app data directory.")
+    examples_cmd = sub.add_parser("examples", help="Write data/samples/examples from the catalog recipes.")
+    examples_cmd.add_argument("--data-dir", default=None, help="Data directory. Default: the app data directory.")
     args = parser.parse_args(argv)
     if args.command == "matrices":
         build_matrices(Path(args.source))
@@ -177,7 +251,10 @@ def main(argv: list[str] | None = None) -> None:
         from app import config
 
         data_dir = Path(args.data_dir) if args.data_dir else Path(config.DATA_DIR)
-        written = build_zip(data_dir)
+        if args.command == "examples":
+            written = build_examples(data_dir)
+        else:
+            written = build_zip(data_dir)
         print(written)
 
 

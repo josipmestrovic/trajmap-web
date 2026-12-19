@@ -99,6 +99,7 @@ def create_job(
     *,
     parent_job_id: str | None = None,
     expires_at: str | None = None,
+    is_sample: bool = False,
 ) -> str:
     """Create a queued job and return its 32-hex id.
 
@@ -115,8 +116,8 @@ def create_job(
         conn.execute(
             "INSERT INTO jobs ("
             "id, session_id, function, params_json, status, created_at, "
-            "token, expires_at, parent_job_id"
-            ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "token, expires_at, parent_job_id, is_sample"
+            ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 job_id,
                 session_id,
@@ -127,6 +128,7 @@ def create_job(
                 new_token(),
                 expires_at,
                 parent_job_id,
+                1 if is_sample else 0,
             ),
         )
         conn.commit()
@@ -142,6 +144,7 @@ def create_child_job(
     *,
     parent_job_id: str,
     expires_at: str | None,
+    is_sample: bool = False,
 ) -> dict:
     """Insert a child, or return the live child of the same function.
 
@@ -176,8 +179,8 @@ def create_child_job(
             conn.execute(
                 "INSERT INTO jobs ("
                 "id, session_id, function, params_json, status, created_at, "
-                "token, expires_at, parent_job_id"
-                ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "token, expires_at, parent_job_id, is_sample"
+                ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     job_id,
                     session_id,
@@ -188,6 +191,7 @@ def create_child_job(
                     token,
                     expires_at,
                     parent_job_id,
+                    1 if is_sample else 0,
                 ),
             )
             conn.execute("COMMIT")
@@ -469,8 +473,16 @@ def purge_tombstones(older_than: datetime) -> int:
     return len(doomed)
 
 
-def _file_label(path: str) -> str:
+def _file_label(path) -> str:
     """Original upload name, without the session's uuid prefix."""
+    from .samples import entry_for, sample_id_of
+
+    sample_id = sample_id_of(path)
+    if sample_id is not None:
+        entry = entry_for(sample_id)
+        return entry["filename"] if entry is not None else sample_id
+    if not isinstance(path, str):
+        return ""
     name = Path(str(path)).name
     prefix, separator, rest = name.partition("_")
     if separator and len(prefix) == 32 and all(char in "0123456789abcdef" for char in prefix) and rest:
@@ -518,7 +530,8 @@ def _job_source(job: dict, seen: set[str] | None = None) -> str:
     params = job.get("params") or {}
     session_id = job.get("session_id") or ""
     if job["function"] == "preprocess":
-        return _file_label(params.get("trajectory_path") or params.get("topology_path") or "")
+        chosen = params.get("trajectory_path") or params.get("topology_path") or ""
+        return _file_label(chosen)
     if job["function"] == "matrix_average":
         names = [
             _input_label(path, session_id, seen)

@@ -59,6 +59,8 @@ cd trajmap-web
 python3 -m venv .venv
 . .venv/bin/activate
 pip install -r requirements.txt
+python scripts/build_samples.py zip
+python scripts/build_samples.py examples
 ```
 
 On Ubuntu 22.04, `python3` is still 3.10. Create the venv with `python3.12 -m venv .venv`.
@@ -147,7 +149,7 @@ sudo -u trajmap-web -H bash -c 'cd /home/trajmap-web/trajmap-web && cp data/traj
 Git and pip run as `trajmap-web`, inside the app directory. If root runs them, git refuses with "dubious ownership", or root leaves files the service cannot change.
 
 ```bash
-sudo -u trajmap-web -H bash -c 'cd /home/trajmap-web/trajmap-web && git fetch origin && git checkout v0.1.0 && . .venv/bin/activate && pip install -r requirements.txt && python scripts/build_samples.py zip'
+sudo -u trajmap-web -H bash -c 'cd /home/trajmap-web/trajmap-web && git fetch origin && git checkout v0.1.0 && . .venv/bin/activate && pip install -r requirements.txt && python scripts/build_samples.py zip && python scripts/build_samples.py examples'
 ```
 
 You are the admin user again. Start the three services:
@@ -190,7 +192,7 @@ curl -I http://localhost:8000/
 
 The first line is `HTTP/1.1 200 OK`.
 
-From an address you allowed through the firewall, open `http://<this-machine>:8000/` in a browser. Click `Try sample data`. The line under the button says `Loading sample data...`. The browser then opens `/result/<token>`. You should see `Status: finished`, a map picture, and a link `map.png`. If you open the page a moment earlier, `Status:` is `running` and the page shows a running clock. It reloads by itself when the status changes and then shows `finished`.
+From an address you allowed through the firewall, open `http://<this-machine>:8000/` in a browser. Open the trajectory map sample link. The analyze form shows the sample file name and does not start a job. Press `Generate map`. The browser then opens `/result/<token>`. You should see `Status: finished`, `Sample data`, a map picture, and a link `map.png`. If you open the page a moment earlier, `Status:` is `running` and the page shows a running clock. It reloads by itself when the status changes and then shows `finished`.
 
 ### 2. Normal job
 

@@ -187,6 +187,8 @@ def _raw_paths(job: dict) -> list[str]:
                 for item in value:
                     if isinstance(item, str):
                         raws.append(item)
+                    elif isinstance(item, dict):
+                        continue
                     else:
                         logger.warning(
                             "Job %s has a csv_paths entry that is not a path.",
@@ -197,6 +199,8 @@ def _raw_paths(job: dict) -> list[str]:
             continue
         if isinstance(value, str):
             raws.append(value)
+        elif isinstance(value, dict):
+            continue
         elif value is not None:
             logger.warning("Job %s has a %s value that is not a path.", job.get("id"), key)
     return raws

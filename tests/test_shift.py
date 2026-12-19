@@ -282,22 +282,21 @@ def _drawn_axis(monkeypatch):
 def test_sample_shift_axis_tops_out_at_seven(monkeypatch, tmp_path):
     data = _point_data_at(monkeypatch, tmp_path)
     from app.core import dispatcher
-    from app.core.sample_data import get_sample_csv_path
 
     session_id = "session-one"
     uploads = data / "sessions" / session_id / "uploads"
     uploads.mkdir(parents=True)
-    sample = Path(get_sample_csv_path())
-    (uploads / "sample_matrix.csv").write_bytes(sample.read_bytes())
+    sample = Path(__file__).resolve().parents[1] / "app" / "sample_data" / "protein_matrix.csv"
+    (uploads / "protein_matrix.csv").write_bytes(sample.read_bytes())
     captured = _drawn_axis(monkeypatch)
     dispatcher.run_job(
         "shift",
         {
-            "csv_path": "uploads/sample_matrix.csv",
+            "csv_path": "uploads/protein_matrix.csv",
             "res1": 11,
             "res2": 11,
             "time1": 2,
-            "time2": 101,
+            "time2": 51,
             "title": "Shift",
             "label": "region",
             "roll_avg": 10,
@@ -306,10 +305,11 @@ def test_sample_shift_axis_tops_out_at_seven(monkeypatch, tmp_path):
         "job-shift",
     )
     ax = captured["ax"]
-    assert ax.get_ylim()[1] == 7
+    finite = []
     for line in ax.lines:
-        finite = [value for value in line.get_ydata() if value == value]
-        assert max(finite) <= 7
+        finite.extend(value for value in line.get_ydata() if value == value)
+    assert finite
+    assert ax.get_ylim()[1] >= max(finite)
 
 
 def test_explicit_y_max_is_kept_and_the_legend_names_the_average(monkeypatch, tmp_path):

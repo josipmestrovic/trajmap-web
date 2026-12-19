@@ -169,11 +169,15 @@ def test_cleanup_leaves_the_sample_zip_and_catalog():
     spec.loader.exec_module(module)
     db.init_db()
     module.build_zip(Path(config.DATA_DIR))
+    module.build_examples(Path(config.DATA_DIR))
     marker = SAMPLE / "protein_matrix.csv"
     before = marker.read_bytes()
+    example = Path(config.DATA_DIR) / "samples" / "examples" / "examples.json"
+    example_before = example.read_bytes()
     run_cleanup()
     assert bundle_path().is_file()
     assert marker.read_bytes() == before
+    assert example.read_bytes() == example_before
 
 
 def test_the_old_sample_matrix_is_still_in_place():
@@ -195,6 +199,118 @@ def test_each_catalog_description_matches_the_file():
         text = by_id[sample_id]["description"].lower()
         assert "average" in text
         assert "difference between the averaged maps" not in text
+
+
+def _build_module():
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("build_samples", ROOT / "scripts" / "build_samples.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_examples_build_twice_and_leave_the_catalog_unchanged():
+    import hashlib
+    import json
+
+    from app import config
+    from app.samples import load_manifest
+
+    before = {
+        entry["id"]: hashlib.sha256((SAMPLE / entry["rel_path"]).read_bytes()).hexdigest()
+        for entry in load_manifest()
+    }
+    module = _build_module()
+    first = module.build_examples(Path(config.DATA_DIR))
+    second = module.build_examples(Path(config.DATA_DIR))
+    assert first == second
+    assert first.is_dir()
+    record = json.loads((first / "examples.json").read_text(encoding="utf-8"))
+    assert list(record["analyses"]) == [
+        "preprocessing", "map", "shift", "average", "difference",
+    ]
+    assert [item["name"] for item in record["analyses"]["preprocessing"]["outputs"]] == ["matrix.csv"]
+    assert not (first / "preprocessing" / "traj2pdb_output.pdb").exists()
+    assert [item["name"] for item in record["analyses"]["difference"]["outputs"]] == ["difference.csv"]
+    assert "map.png" not in [item["name"] for item in record["analyses"]["difference"]["outputs"]]
+    raw = json.dumps(record)
+    assert "sample_data" not in raw
+    assert ":\\" not in raw
+    shift = record["analyses"]["shift"]["parameters"]
+    assert shift["res1"] == 46 and shift["res2"] == 47
+    assert shift["time1"] == 2 and shift["time2"] == 51
+    for entry in load_manifest():
+        digest = hashlib.sha256((SAMPLE / entry["rel_path"]).read_bytes()).hexdigest()
+        assert digest == before[entry["id"]]
+        assert digest == entry["sha256"]
+    leftovers = list((Path(config.DATA_DIR) / "samples").glob("trajmap-examples-*"))
+    leftovers += list((Path(config.DATA_DIR) / "samples").glob("examples.old"))
+    assert leftovers == []
+
+
+def test_example_pages_and_files_are_public_and_a_miss_is_404(caplog):
+    import logging
+
+    from app import config
+
+    module = _build_module()
+    module.build_examples(Path(config.DATA_DIR))
+    app, client = _client()
+    listing = client.get("/samples")
+    assert listing.status_code == 200
+    listing_text = listing.get_data(as_text=True)
+    for key in ("preprocessing", "map", "shift", "average", "difference"):
+        assert "/example/" + key in listing_text
+        response = client.get("/example/" + key)
+        assert response.status_code == 200
+        assert response.headers.getlist("Set-Cookie") == []
+        assert "X-Robots-Tag" not in response.headers
+        assert response.headers.get("Cache-Control") != "no-store"
+        text = response.get_data(as_text=True)
+        assert "/samples/files/" in text
+        assert "sample_data" not in text
+    preprocessing = client.get("/example/preprocessing").get_data(as_text=True)
+    assert "2-51" in preprocessing
+    assert "2-50" not in preprocessing
+    png = client.get("/samples/examples/map/map.png")
+    assert png.status_code == 200
+    assert png.mimetype == "image/png"
+    assert png.headers["X-Content-Type-Options"] == "nosniff"
+    assert png.headers.getlist("Set-Cookie") == []
+    csv_file = client.get("/samples/examples/difference/difference.csv")
+    assert csv_file.status_code == 200
+    assert csv_file.mimetype == "text/csv"
+    assert "difference.csv" in csv_file.headers["Content-Disposition"]
+    from app.samples import example_output_path
+
+    assert example_output_path("map", "../map.png") is None
+    for bad in (
+        "/example/nope",
+        "/samples/examples/map/missing.png",
+        "/samples/examples/nope/map.png",
+        "/samples/examples/difference/map.png",
+    ):
+        missing = client.get(bad)
+        assert missing.status_code == 404
+        assert missing.headers.getlist("Set-Cookie") == []
+    limiter = app.extensions["trajmap_lookup_limiter"]
+    before = len(limiter._events.get("127.0.0.1", []))
+    client.get("/example/nope")
+    after = len(limiter._events.get("127.0.0.1", []))
+    assert after == before
+
+
+def test_missing_examples_are_404_not_500(caplog):
+    import logging
+
+    _app, client = _client()
+    with caplog.at_level(logging.WARNING):
+        page = client.get("/example/preprocessing")
+        output = client.get("/samples/examples/map/map.png")
+    assert page.status_code == 404
+    assert output.status_code == 404
+    assert "build_samples.py examples" in caplog.text
 
 
 def test_failed_zip_build_removes_the_temp_file(tmp_path, monkeypatch):

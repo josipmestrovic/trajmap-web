@@ -53,9 +53,7 @@ def test_the_env_example_lists_every_setting():
 def test_the_bundled_sample_is_in_the_checkout():
     from pathlib import Path
 
-    from app.core.sample_data import get_sample_csv_path
-
-    path = Path(get_sample_csv_path())
+    path = Path(__file__).resolve().parents[1] / "app" / "sample_data" / "protein_matrix.csv"
     assert path.is_file()
     assert path.parent.name == "sample_data"
     assert path.stat().st_size > 0

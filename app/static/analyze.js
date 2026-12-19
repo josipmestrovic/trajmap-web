@@ -8,7 +8,9 @@
 // result stores a residue count and a frame count, the shift form uses them. The browser
 // polls /api/jobs/<token> while it waits and opens /result/<token>. Average
 // is its own section. Its cap comes from GET /api/limits and falls back to
-// eight. Difference is a later section and always uses exactly two, A minus B.
+// eight. /analyze?sample=<analysis> fills catalog files after that list loads.
+// A file chosen before the fill is cancelled so Run sends the sample id.
+// Difference is a later section and always uses exactly two, A minus B.
 // The page sends at most two uploads at once. A second Run click in a section
 // does nothing until the first one finishes. The Run button stays enabled.
 // While a job runs, the status line shows the elapsed time. Any status other
@@ -45,6 +47,7 @@ async function pollJob(token, statusEl) {
 // Two at once, matching the server default. Not read from GET /api/limits.
 const MAX_CONCURRENT_UPLOADS = 2;
 const uploads = new WeakMap();
+const sampleSlots = new WeakMap();
 const uploadQueue = [];
 let activeUploads = 0;
 
@@ -123,6 +126,7 @@ function hasChosenFile(input) {
     // A failed upload clears the input so the same file can be chosen again.
     // The stored error still means the user picked a file.
     if (input.files && input.files.length > 0) return true;
+    if (sampleSlots.has(input)) return true;
     const state = uploads.get(input);
     return Boolean(state && (state.path || state.error));
 }
@@ -151,6 +155,7 @@ function rememberFailure(input, message) {
 }
 
 function onFileChosen(input) {
+    sampleSlots.delete(input);
     if (input.dataset.retryReset === "1") {
         delete input.dataset.retryReset;
         if (!input.files || input.files.length === 0) return;
@@ -216,6 +221,9 @@ async function sendUpload(state) {
 
 async function pathFor(input) {
     while (true) {
+        if (sampleSlots.has(input) && !uploads.get(input)) {
+            return sampleSlots.get(input);
+        }
         const state = uploads.get(input);
         if (!state) throw new Error("Choose a file before starting.");
         await state.promise;
@@ -238,6 +246,103 @@ function resultFileLink(token, name, label) {
 
 function parentToken() {
     return new URLSearchParams(window.location.search).get("from");
+}
+
+function sampleAnalysis() {
+    return new URLSearchParams(window.location.search).get("sample");
+}
+
+function showSampleName(input, filename) {
+    setUploadNote(input, filename, false);
+}
+
+function fillSampleSlot(input, entry) {
+    cancelUpload(input);
+    input.value = "";
+    sampleSlots.set(input, { sample: entry.id });
+    showSampleName(input, entry.filename);
+}
+
+function clearExtraAverageRows() {
+    [...document.querySelectorAll("#average-extra .average-row")].forEach((row) => {
+        const file = row.querySelector("input[type=file]");
+        if (file) cancelUpload(file);
+        row.remove();
+    });
+    updateAverageControls();
+}
+
+let sampleFillPending = false;
+
+async function applySampleMode() {
+    const analysis = sampleAnalysis();
+    if (!analysis) return;
+    const note = document.createElement("p");
+    note.id = "sample-note";
+    if (parentToken()) {
+        note.textContent = "Sample files cannot be combined with a finished preprocessing result.";
+        document.getElementById("map-section").prepend(note);
+        return;
+    }
+    const known = {
+        preprocessing: true, map: true, shift: true, average: true, difference: true,
+    };
+    if (!known[analysis]) {
+        note.textContent = "Unknown sample analysis.";
+        document.querySelector("h1").after(note);
+        return;
+    }
+    sampleFillPending = true;
+    note.textContent = "Loading sample files...";
+    document.querySelector("h1").after(note);
+    try {
+    const res = await fetch("/api/samples");
+    const data = await readJson(res);
+    if (!res.ok) {
+        note.textContent = data.error || "Could not load the sample files.";
+        return;
+    }
+    const byId = {};
+    (data.files || []).forEach((entry) => { byId[entry.id] = entry; });
+    if (analysis === "preprocessing" && byId.test_protein) {
+        fillSampleSlot(document.getElementById("topology-file"), byId.test_protein);
+        fillSampleSlot(document.getElementById("trajectory-file"), byId.test_protein);
+        document.getElementById("molecule-type").value = "protein";
+        document.getElementById("stride").value = "1";
+    } else if (analysis === "map" && byId.protein_matrix) {
+        fillSampleSlot(document.getElementById("map-csv-file"), byId.protein_matrix);
+    } else if (analysis === "shift" && byId.protein_matrix) {
+        fillSampleSlot(document.getElementById("shift-csv-file"), byId.protein_matrix);
+        document.getElementById("res1").value = "46";
+        document.getElementById("res2").value = "47";
+        document.getElementById("time1").value = "2";
+        document.getElementById("time2").value = "51";
+        document.getElementById("roll-avg").value = "3";
+        document.getElementById("shift-color").value = "purple";
+        document.getElementById("y-min").value = "0";
+        document.getElementById("y-max").value = "2";
+    } else if (analysis === "average") {
+        await loadAverageCap();
+        if (averageCap < 3) {
+            note.textContent = "The average sample needs three matrices, and the current limit is lower.";
+            return;
+        }
+        clearExtraAverageRows();
+        fillSampleSlot(document.getElementById("matrix-a-file"), byId.avg1A);
+        fillSampleSlot(document.getElementById("matrix-b-file"), byId.avg2A);
+        document.getElementById("average-add").click();
+        const extra = document.querySelector("#average-extra input[type=file]");
+        if (extra && byId.avg3A) fillSampleSlot(extra, byId.avg3A);
+    } else if (analysis === "difference") {
+        fillSampleSlot(document.getElementById("diff-a-file"), byId.avg_30223);
+        fillSampleSlot(document.getElementById("diff-b-file"), byId.avg_30671);
+    }
+    note.textContent = "Sample files are filled in. Press Run to start the job.";
+    } catch (e) {
+        note.textContent = "Could not load the sample files.";
+    } finally {
+        sampleFillPending = false;
+    }
 }
 
 function showStatusError(status, error) {
@@ -325,7 +430,7 @@ const sectionBusy = new WeakMap();
 // The button stays enabled. A second click in this section does nothing
 // until the first request, including its uploads, has settled.
 async function whileRunning(section, action) {
-    if (sectionBusy.get(section)) return;
+    if (sampleFillPending || sectionBusy.get(section)) return;
     sectionBusy.set(section, true);
     try {
         await action();
@@ -661,3 +766,4 @@ document.getElementById("subtract-run").addEventListener("click", () => {
 updateAverageControls();
 loadAverageCap();
 applyFromMode();
+applySampleMode();
