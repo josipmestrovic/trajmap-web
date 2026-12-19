@@ -150,6 +150,46 @@ def test_placeholder_limits_keep_their_defaults(monkeypatch):
     assert config.content_length_bytes() == (2048 + 1) * 1024 * 1024
 
 
+def test_sample_preview_ttl_defaults_to_twenty_four_hours(monkeypatch):
+    import importlib
+
+    from app import config
+
+    monkeypatch.delenv("TRAJMAP_SAMPLE_PREVIEW_TTL_HOURS", raising=False)
+    importlib.reload(config)
+    assert config.SAMPLE_PREVIEW_TTL_HOURS == 24
+
+
+def test_a_bad_sample_preview_ttl_is_a_startup_error(monkeypatch):
+    import importlib
+
+    from app import config
+
+    try:
+        for raw in ("", "   ", "nope", "0", "1.5"):
+            monkeypatch.setenv("TRAJMAP_SAMPLE_PREVIEW_TTL_HOURS", raw)
+            with pytest.raises(RuntimeError, match="TRAJMAP_SAMPLE_PREVIEW_TTL_HOURS") as caught:
+                importlib.reload(config)
+            message = str(caught.value)
+            assert "at least 1" in message
+            rejected = raw.strip()
+            if rejected:
+                assert rejected not in message
+    finally:
+        monkeypatch.delenv("TRAJMAP_SAMPLE_PREVIEW_TTL_HOURS", raising=False)
+        importlib.reload(config)
+
+
+def test_ensure_directories_creates_the_preview_folder(monkeypatch, tmp_path):
+    from app import config
+
+    data = tmp_path / "preview-data"
+    monkeypatch.setattr(config, "DATA_DIR", data)
+    monkeypatch.setattr(config, "SESSIONS_DIR", data / "sessions")
+    config.ensure_directories()
+    assert (data / "sample-previews").is_dir()
+
+
 def test_lookup_limit_defaults_are_twenty_and_six_hundred(monkeypatch):
     import importlib
 
