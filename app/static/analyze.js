@@ -668,13 +668,22 @@ function averageEntries() {
     return fixed.concat(extra);
 }
 
+function averageErrorSlot(input) {
+    const row = input.closest(".average-row");
+    if (row) return row.querySelector(".field-error");
+    let node = input.closest("label");
+    node = node ? node.nextElementSibling : null;
+    while (node && !node.classList.contains("field-error")) {
+        node = node.nextElementSibling;
+    }
+    return node;
+}
+
 function renumberAverageRows() {
     const section = document.getElementById("average-section");
     averageEntries().forEach((input, index) => {
-        const slot = input.closest("label").nextElementSibling;
-        if (slot && slot.classList.contains("field-error")) {
-            slot.setAttribute("data-error-for", `csv_paths[${index}]`);
-        }
+        const slot = averageErrorSlot(input);
+        if (slot) slot.setAttribute("data-error-for", `csv_paths[${index}]`);
     });
     [...document.querySelectorAll("#average-extra .average-row")].forEach((row, index) => {
         const letter = matrixLetter(index + 2);
