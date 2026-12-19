@@ -10,6 +10,8 @@ if (panel) {
     let accepted = Number(panel.dataset.latestRevision || 0);
     let shownRevision = Number(panel.dataset.lastGood || 0);
     let inFlight = false;
+    let refused = false;
+    let formGen = 0;
     let seismicUntouched = true;
 
     function field(name) {
@@ -193,7 +195,7 @@ if (panel) {
                 setStatus(latest.error_message || "The render failed.");
                 return;
             }
-            if (!inFlight) setStatus("");
+            if (!inFlight && !refused) setStatus("");
         } catch (error) {
             setStatus("The render status could not be read.");
             setTimeout(poll, 500);
@@ -213,7 +215,9 @@ if (panel) {
             return;
         }
         const mine = ++seq;
+        const gen = formGen;
         inFlight = true;
+        refused = false;
         setStatus("Updating...");
         clearErrors();
         applySeismic();
@@ -234,7 +238,7 @@ if (panel) {
                 poll();
                 return;
             }
-            if (mine !== seq || !limitsReady()) return;
+            if (mine !== seq || gen !== formGen || !limitsReady()) return;
             if (res.status === 422) {
                 inFlight = false;
                 setStatus("");
@@ -243,6 +247,7 @@ if (panel) {
             }
             if (!res.ok) {
                 inFlight = false;
+                refused = true;
                 setStatus(data.error || "The render could not be started.");
                 return;
             }
@@ -250,8 +255,9 @@ if (panel) {
             inFlight = false;
             poll();
         } catch (error) {
-            if (mine !== seq) return;
+            if (mine !== seq || gen !== formGen) return;
             inFlight = false;
+            refused = true;
             setStatus("The render could not be started.");
         }
     }
@@ -262,6 +268,7 @@ if (panel) {
     }
 
     panel.addEventListener("input", (event) => {
+        formGen += 1;
         const name = event.target.getAttribute("data-field");
         if (name === "vmin" || name === "vmax") {
             seismicUntouched = false;
@@ -270,6 +277,7 @@ if (panel) {
         schedule();
     });
     panel.addEventListener("change", (event) => {
+        formGen += 1;
         const name = event.target.getAttribute("data-field");
         if (name === "vmin" || name === "vmax") {
             editedLimit = name;
