@@ -179,6 +179,11 @@ def test_sample_preload_cancels_an_earlier_upload_and_waits_for_the_cap():
     assert "await loadAverageCap()" in average
     assert "clearExtraAverageRows()" in average
     assert "averageCap < 3" in average
+    path_for = script.split("async function pathFor", 1)[1].split("function resultFileLink", 1)[0]
+    assert "sampleSlots.has(input)" in path_for
+    assert "sampleFillPending" in script
+    filled = script.split("Sample files are filled in", 1)[0]
+    assert "await loadAverageCap()" in filled
 
 
 def test_analyze_sample_query_creates_no_job_or_upload():

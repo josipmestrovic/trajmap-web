@@ -220,10 +220,10 @@ async function sendUpload(state) {
 }
 
 async function pathFor(input) {
-    if (sampleSlots.has(input) && !uploads.get(input)) {
-        return sampleSlots.get(input);
-    }
     while (true) {
+        if (sampleSlots.has(input) && !uploads.get(input)) {
+            return sampleSlots.get(input);
+        }
         const state = uploads.get(input);
         if (!state) throw new Error("Choose a file before starting.");
         await state.promise;
@@ -272,6 +272,8 @@ function clearExtraAverageRows() {
     updateAverageControls();
 }
 
+let sampleFillPending = false;
+
 async function applySampleMode() {
     const analysis = sampleAnalysis();
     if (!analysis) return;
@@ -290,17 +292,18 @@ async function applySampleMode() {
         document.querySelector("h1").after(note);
         return;
     }
+    sampleFillPending = true;
+    note.textContent = "Loading sample files...";
+    document.querySelector("h1").after(note);
+    try {
     const res = await fetch("/api/samples");
     const data = await readJson(res);
     if (!res.ok) {
         note.textContent = data.error || "Could not load the sample files.";
-        document.querySelector("h1").after(note);
         return;
     }
     const byId = {};
     (data.files || []).forEach((entry) => { byId[entry.id] = entry; });
-    note.textContent = "Sample files are filled in. Press Run to start the job.";
-    document.querySelector("h1").after(note);
     if (analysis === "preprocessing" && byId.test_protein) {
         fillSampleSlot(document.getElementById("topology-file"), byId.test_protein);
         fillSampleSlot(document.getElementById("trajectory-file"), byId.test_protein);
@@ -333,6 +336,10 @@ async function applySampleMode() {
     } else if (analysis === "difference") {
         fillSampleSlot(document.getElementById("diff-a-file"), byId.avg_30223);
         fillSampleSlot(document.getElementById("diff-b-file"), byId.avg_30671);
+    }
+    note.textContent = "Sample files are filled in. Press Run to start the job.";
+    } finally {
+        sampleFillPending = false;
     }
 }
 
@@ -421,7 +428,7 @@ const sectionBusy = new WeakMap();
 // The button stays enabled. A second click in this section does nothing
 // until the first request, including its uploads, has settled.
 async function whileRunning(section, action) {
-    if (sectionBusy.get(section)) return;
+    if (sampleFillPending || sectionBusy.get(section)) return;
     sectionBusy.set(section, true);
     try {
         await action();
