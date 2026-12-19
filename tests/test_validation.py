@@ -123,6 +123,24 @@ def test_shift_messages_match_the_core(tmp_path):
     assert validate_params("shift", {**params, "dpi": 1.5})["dpi"] == (
         "dpi must be a whole number."
     )
+    assert validate_params("shift", {**params, "dpi": 0})["dpi"] == (
+        "dpi must be greater than 0."
+    )
+    assert validate_params("shift", {**params, "dpi": -1})["dpi"] == (
+        "dpi must be greater than 0."
+    )
+    assert validate_params("shift", {**params, "x_tick": 0})["x_tick"] == (
+        "x_tick must be greater than 0."
+    )
+    assert validate_params("shift", {**params, "x_tick": -0.5})["x_tick"] == (
+        "x_tick must be greater than 0."
+    )
+    assert validate_params("shift", {**params, "y_tick": 0})["y_tick"] == (
+        "y_tick must be greater than 0."
+    )
+    assert validate_params("shift", {**params, "y_tick": -1})["y_tick"] == (
+        "y_tick must be greater than 0."
+    )
     one = validate_params("shift", {**params, "time2": 2, "roll_avg": 5})
     assert "roll_avg" not in one
 

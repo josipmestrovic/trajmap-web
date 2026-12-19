@@ -129,6 +129,21 @@ def test_invalid_params_fail_with_the_validator_message():
     )
     with pytest.raises(TrajMapError, match="residues 1-"):
         draw_shift_revision(shift, 1, {"res2": 50})
+    stored = _finish(
+        session_id,
+        "shift",
+        {
+            "csv_path": relative,
+            "res1": 1,
+            "res2": 1,
+            "time1": 2,
+            "time2": 2,
+            "dpi": 0,
+        },
+        ["shift.csv"],
+    )
+    with pytest.raises(TrajMapError, match=r"^dpi must be greater than 0\.$"):
+        draw_shift_revision(stored, 1, {"title": "Redraw"})
 
 
 def test_an_unsupported_function_is_rejected():

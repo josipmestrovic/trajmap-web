@@ -309,11 +309,17 @@ def _shift_graph(params: dict, errors: dict[str, str], times: dict) -> None:
     if y_min is not None and y_max is not None and y_min >= y_max:
         _keep(errors, "y_min", "y_min must be less than y_max.")
     if "x_tick" in params:
-        _finite(errors, "x_tick", params["x_tick"])
+        x_tick = _finite(errors, "x_tick", params["x_tick"])
+        if x_tick is not None and x_tick <= 0:
+            _keep(errors, "x_tick", "x_tick must be greater than 0.")
     if "y_tick" in params:
-        _finite(errors, "y_tick", params["y_tick"])
+        y_tick = _finite(errors, "y_tick", params["y_tick"])
+        if y_tick is not None and y_tick <= 0:
+            _keep(errors, "y_tick", "y_tick must be greater than 0.")
     if "dpi" in params:
-        _whole(errors, "dpi", params["dpi"])
+        dpi = _whole(errors, "dpi", params["dpi"])
+        if dpi is not None and dpi <= 0:
+            _keep(errors, "dpi", "dpi must be greater than 0.")
 
 
 def _shift(

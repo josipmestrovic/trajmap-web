@@ -71,6 +71,29 @@ def test_a_full_queue_is_503_and_records_no_rate_event(monkeypatch):
     assert _rate_events(app) == 0
 
 
+def test_a_non_positive_shift_dpi_or_tick_is_422():
+    _app, client, _session_id, _root = _client()
+    base = {
+        "csv_path": "uploads/a.csv",
+        "res1": 1,
+        "res2": 1,
+        "time1": 2,
+        "time2": 2,
+    }
+    for key, value, message in (
+        ("dpi", 0, "dpi must be greater than 0."),
+        ("x_tick", 0, "x_tick must be greater than 0."),
+        ("y_tick", -1, "y_tick must be greater than 0."),
+    ):
+        response = client.post("/api/jobs", json={
+            "function": "shift",
+            "params": {**base, key: value},
+        })
+        assert response.status_code == 422
+        assert response.get_json()["fields"][key] == message
+        assert _rows() == 0
+
+
 def test_a_bad_parameter_is_422_before_the_queue(monkeypatch):
     from app import config, jobs
 

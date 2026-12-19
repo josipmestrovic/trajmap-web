@@ -378,6 +378,30 @@ def test_frame_tick_does_not_widen_the_x_axis(monkeypatch, tmp_path):
     assert 50 not in list(captured["ax"].get_xticks())
 
 
+def test_the_worker_rejects_a_non_positive_dpi_or_tick(monkeypatch, tmp_path):
+    data = _point_data_at(monkeypatch, tmp_path)
+    from app.core import dispatcher
+
+    base = {
+        "csv_path": _matrix(data),
+        "res1": 1,
+        "res2": 1,
+        "time1": 2,
+        "time2": 3,
+        "title": "Shift",
+        "label": "region",
+    }
+    for key, value, message in (
+        ("dpi", 0, "dpi must be greater than 0."),
+        ("x_tick", 0, "x_tick must be greater than 0."),
+        ("y_tick", -0.1, "y_tick must be greater than 0."),
+    ):
+        with pytest.raises(TrajMapError, match=rf"^{message}$"):
+            dispatcher.run_job(
+                "shift", {**base, key: value}, "session-one", f"job-{key}",
+            )
+
+
 def test_y_max_of_zero_is_rejected(monkeypatch, tmp_path):
     data = _point_data_at(monkeypatch, tmp_path)
     from app.core import dispatcher

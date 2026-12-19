@@ -292,6 +292,14 @@ def _draw_shift_graph(
 ) -> dict:
     """Draw graph.png from the series already in memory."""
     output_path = _out_path(session_id, job_id, "graph.png", output_dir)
+    # Submit rejects these. A job stored before that check, or a direct
+    # worker call, still stops here instead of failing inside matplotlib.
+    if "dpi" in params and _whole_number(params["dpi"], "dpi") <= 0:
+        raise TrajMapError("dpi must be greater than 0.")
+    if "x_tick" in params and _finite_number(params["x_tick"], "x_tick") <= 0:
+        raise TrajMapError("x_tick must be greater than 0.")
+    if "y_tick" in params and _finite_number(params["y_tick"], "y_tick") <= 0:
+        raise TrajMapError("y_tick must be greater than 0.")
     x_min_given = "x_min" in params
     x_max_given = "x_max" in params
     x_min = (
