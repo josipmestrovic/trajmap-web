@@ -159,17 +159,20 @@ def test_a_lost_child_race_is_409_after_one_rate_event(monkeypatch):
     assert jobs.count_queued() == 0
 
 
-def test_sample_is_refused_before_it_copies_when_storage_is_low(monkeypatch):
+def test_sample_job_is_refused_when_storage_is_low(monkeypatch):
     from app import admission, config
 
     _app, client, session_id, _root = _client()
     monkeypatch.setattr(admission, "storage_is_low", lambda extra_bytes=0, kept_bytes=None: True)
-    response = client.post("/api/sample")
+    response = client.post("/api/jobs", json={
+        "function": "matrix2map",
+        "params": {"csv_path": {"sample": "protein_matrix"}},
+    })
     assert response.status_code == 503
     assert response.get_json()["error"] == (
         "The server is temporarily out of storage. Please try again later."
     )
     uploads = config.SESSIONS_DIR / session_id / "uploads"
     names = [path.name for path in uploads.iterdir()] if uploads.is_dir() else []
-    assert not any(name.endswith("sample_matrix.csv") for name in names)
+    assert names == ["a.csv"]
     assert _rows() == 0

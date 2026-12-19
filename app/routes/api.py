@@ -53,7 +53,6 @@ from ..validation import (
 )
 from ..result_view import build_result, latest_render_body, output_file, render_output_file
 from ..core.dispatcher import FUNCTION_NAMES
-from ..core.sample_data import get_sample_csv_path
 from ..sessions import get_or_create_session_id
 
 api_bp = Blueprint("api", __name__)
@@ -443,26 +442,6 @@ def job_status(job_id: str):
     if body is None:
         return _job_not_found()
     return jsonify(body)
-
-
-@api_bp.route("/sample", methods=["POST"])
-def load_sample():
-    session_id = get_or_create_session_id()
-    sample_path = get_sample_csv_path()
-    sample_size = Path(sample_path).stat().st_size
-    refused = _admit_submit(sample_size)
-    if refused is not None:
-        return refused
-    dest_name = f"{uuid.uuid4().hex}_sample_matrix.csv"
-    dest = sessions.session_dir(session_id) / "uploads" / dest_name
-    dest.write_bytes(Path(sample_path).read_bytes())
-
-    job_id = jobs.create_job(session_id, "matrix2map", {
-        "csv_path": f"uploads/{dest_name}",
-        "title": "Sample data",
-    })
-    token = jobs.get_job(job_id)["token"]
-    return jsonify({"job_id": job_id, "token": token})
 
 
 def _render_job(token: str):
