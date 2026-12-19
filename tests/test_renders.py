@@ -341,3 +341,27 @@ def test_recover_running_renders_marks_them_failed_and_returns_them():
     finally:
         conn.close()
     assert row == ("failed", INTERRUPTED_MESSAGE)
+
+
+def test_count_queued_skips_an_expired_job_and_a_row_with_no_job():
+    from app import config
+    from app.renders import count_queued, request_render
+
+    expired = _job()
+    live = _second_job()
+    request_render(expired, {"vmax": 1})
+    request_render(live, {"vmax": 2})
+    conn = sqlite3.connect(config.DB_PATH)
+    try:
+        conn.execute(
+            "UPDATE jobs SET expires_at = ? WHERE id = ?",
+            ("2000-01-01T00:00:00+00:00", expired),
+        )
+        conn.execute(
+            "INSERT INTO renders (job_id, revision, params_json, status, created_at) "
+            "VALUES (NULL, 1, '{}', 'queued', '2026-01-02T03:04:05+00:00')"
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    assert count_queued() == 1
