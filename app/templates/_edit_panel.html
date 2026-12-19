@@ -1,0 +1,63 @@
+<section id="edit-panel" data-function="{{ edit.function }}" data-render-url="{{ edit.render_url }}" data-latest-url="{{ edit.latest_url }}" data-file-url="{{ edit.file_url }}" data-latest-status="{{ edit.latest_status or '' }}" data-latest-revision="{{ edit.latest_revision or '' }}" data-last-good="{{ edit.last_good_revision or '' }}">
+<p id="render-status"></p>
+{% if edit.function == "matrix2map" %}
+<label>Title <input type="text" data-field="title" value="{{ edit["values"].title }}"></label>
+<p class="field-error error" data-error-for="title" hidden></p>
+<label>vmin <input type="number" data-field="vmin" value="{{ edit["values"].vmin }}" step="0.1"></label>
+<p class="field-error error" data-error-for="vmin" hidden></p>
+<label>vmax <input type="number" data-field="vmax" value="{{ edit["values"].vmax }}" step="0.1"></label>
+<p class="field-error error" data-error-for="vmax" hidden></p>
+<label>Colormap
+<select data-field="cmap">
+<option value="0"{% if edit["values"].cmap == 0 %} selected{% endif %}>magma</option>
+<option value="1"{% if edit["values"].cmap == 1 %} selected{% endif %}>seismic</option>
+<option value="2"{% if edit["values"].cmap == 2 %} selected{% endif %}>viridis capped</option>
+<option value="3"{% if edit["values"].cmap == 3 %} selected{% endif %}>seismic capped</option>
+<option value="4"{% if edit["values"].cmap == 4 %} selected{% endif %}>viridis segmented</option>
+</select>
+</label>
+<p class="field-error error" data-error-for="cmap" hidden></p>
+<label>Aspect
+<select data-field="aspect">
+<option value="0"{% if edit["values"].aspect == 0 or edit["values"].aspect == "0" %} selected{% endif %}>auto</option>
+<option value="1"{% if edit["values"].aspect == 1 or edit["values"].aspect == "1" %} selected{% endif %}>square pixels</option>
+</select>
+</label>
+<p class="field-error error" data-error-for="aspect" hidden></p>
+<label>X major <input type="number" data-field="x_major" value="{{ edit["values"].x_major }}" min="1" placeholder="auto"></label>
+<p class="field-error error" data-error-for="x_major" hidden></p>
+<label>X minor <input type="number" data-field="x_minor" value="{{ edit["values"].x_minor }}" min="1" placeholder="auto"></label>
+<p class="field-error error" data-error-for="x_minor" hidden></p>
+<label>Y major <input type="number" data-field="y_major" value="{{ edit["values"].y_major }}" min="1" placeholder="auto"></label>
+<p class="field-error error" data-error-for="y_major" hidden></p>
+<label>Y minor <input type="number" data-field="y_minor" value="{{ edit["values"].y_minor }}" min="1" placeholder="auto"></label>
+<p class="field-error error" data-error-for="y_minor" hidden></p>
+{% else %}
+<label>Residue 1 <input type="number" data-field="res1" value="{{ edit["values"].res1 }}" min="1"></label>
+<p class="field-error error" data-error-for="res1" hidden></p>
+<label>Residue 2 <input type="number" data-field="res2" value="{{ edit["values"].res2 }}" min="1"></label>
+<p class="field-error error" data-error-for="res2" hidden></p>
+<label>Frame 1 <input type="number" data-field="time1" value="{{ edit["values"].time1 }}" min="2"></label>
+<p class="field-error error" data-error-for="time1" hidden></p>
+<label>Frame 2 <input type="number" data-field="time2" value="{{ edit["values"].time2 }}" min="2"></label>
+<p class="field-error error" data-error-for="time2" hidden></p>
+<label>Rolling average <input type="number" data-field="roll_avg" value="{{ edit["values"].roll_avg }}" min="0" placeholder="off"></label>
+<p class="field-error error" data-error-for="roll_avg" hidden></p>
+<label>Y min <input type="number" data-field="y_min" value="{{ edit["values"].y_min }}" step="0.1"></label>
+<p class="field-error error" data-error-for="y_min" hidden></p>
+<label>Y max <input type="number" data-field="y_max" value="{{ edit["values"].y_max }}" step="0.1"></label>
+<p class="field-error error" data-error-for="y_max" hidden></p>
+<label>Color
+<select data-field="color">
+{% for color in ["black", "blue", "red", "green", "orange", "purple", "gray"] %}
+<option value="{{ color }}"{% if edit["values"].color == color %} selected{% endif %}>{{ color }}</option>
+{% endfor %}
+</select>
+</label>
+<p class="field-error error" data-error-for="color" hidden></p>
+<label>Title <input type="text" data-field="title" value="{{ edit["values"].title }}"></label>
+<p class="field-error error" data-error-for="title" hidden></p>
+<label>Label <input type="text" data-field="label" value="{{ edit["values"].label }}"></label>
+<p class="field-error error" data-error-for="label" hidden></p>
+{% endif %}
+</section>

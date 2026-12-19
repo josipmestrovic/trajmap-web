@@ -24,15 +24,41 @@
 <p>This example uses the two average matrices and writes a CSV.</p>
 {% endif %}
 <h2>Outputs</h2>
+{% if edit %}
+<div id="render-downloads"{% if not edit.render_files %} hidden{% endif %}>
+{% if edit.render_files %}
+{% for item in edit.render_files %}
+<p><a data-render-file="{{ item.name }}" href="/api/examples/{{ analysis }}/renders/{{ edit.last_good_revision }}/{{ item.name }}">{{ item.name }}</a> (<span data-render-size="{{ item.name }}">{{ item.size }}</span> bytes)</p>
+{% endfor %}
+{% elif edit.function == "matrix2map" %}
+<p><a data-render-file="map.png" href="#">map.png</a> (<span data-render-size="map.png"></span> bytes)</p>
+{% else %}
+<p><a data-render-file="graph.png" href="#">graph.png</a> (<span data-render-size="graph.png"></span> bytes)</p>
+<p><a data-render-file="shift.csv" href="#">shift.csv</a> (<span data-render-size="shift.csv"></span> bytes)</p>
+{% endif %}
+</div>
+{% endif %}
 <ul>
 {% for item in outputs %}
 <li>
 {% if item.name.endswith(".png") %}
-<p><img src="/samples/examples/{{ analysis }}/{{ item.name }}" alt="{{ item.name }}"></p>
+{% if edit and edit.last_good_revision %}
+<p><img src="/api/examples/{{ analysis }}/renders/{{ edit.last_good_revision }}/{{ item.name }}" class="result-image" alt="{{ item.name }}"></p>
+{% else %}
+<p><img src="/samples/examples/{{ analysis }}/{{ item.name }}" class="result-image" alt="{{ item.name }}"></p>
 {% endif %}
-<p><a href="/samples/examples/{{ analysis }}/{{ item.name }}">{{ item.name }}</a> ({{ item.size_bytes }} bytes)</p>
+{% endif %}
+<p><a {% if edit and item.name in ("map.png", "graph.png", "shift.csv") %}data-render-file="{{ item.name }}"{% endif %} href="/samples/examples/{{ analysis }}/{{ item.name }}">{{ item.name }}</a> ({% if edit and item.name in ("map.png", "graph.png", "shift.csv") %}<span data-render-size="{{ item.name }}">{{ item.size_bytes }}</span>{% else %}{{ item.size_bytes }}{% endif %} bytes)</p>
 </li>
 {% endfor %}
 </ul>
+{% if edit %}
+{% include "_edit_panel.html" %}
+{% endif %}
 <p><a href="/samples">Back to samples</a></p>
+{% endblock %}
+{% block scripts %}
+{% if edit %}
+<script src="{{ url_for('static', filename='result.js') }}"></script>
+{% endif %}
 {% endblock %}

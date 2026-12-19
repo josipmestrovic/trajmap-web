@@ -24,6 +24,14 @@ def test_the_checker_allows_a_token_download_and_rejects_the_old_page():
     assert _old_result_link("/results/${jobId}") is not None
 
 
+def test_result_js_reads_the_panel_urls():
+    text = (ROOT / "app" / "static" / "result.js").read_text(encoding="utf-8")
+    assert "panel.dataset.renderUrl" in text
+    assert "panel.dataset.latestUrl" in text
+    assert "panel.dataset.fileUrl" in text
+    assert "/api/jobs/" not in text
+
+
 def test_the_front_end_has_no_old_result_links():
     paths = list((ROOT / "app" / "static").glob("*.js"))
     paths += list((ROOT / "app" / "templates").glob("*.html"))

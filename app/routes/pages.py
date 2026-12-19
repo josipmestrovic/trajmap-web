@@ -13,7 +13,7 @@ from __future__ import annotations
 from flask import Blueprint, abort, render_template, send_file
 
 from ..limits import current_limits
-from ..result_view import build_result, edit_panel
+from ..result_view import build_result, edit_panel, example_edit_panel
 
 pages_bp = Blueprint("pages", __name__)
 
@@ -140,8 +140,16 @@ def _missing_examples():
 
 @pages_bp.route("/example/<analysis>", strict_slashes=False)
 def example_page(analysis: str):
-    """Read-only example for one analysis. Unknown keys and a missing build are 404."""
+    """Example page for one analysis. Unknown keys and a missing build are 404.
+
+    The page sets no session cookie. A visitor who already has a cookie may
+    see that visitor's unexpired preview. Map, shift, and average show the
+    edit panel. Preprocessing and difference do not.
+    """
+    from flask import session as flask_session
+
     from ..samples import EXAMPLE_COPY, EXAMPLE_KEYS, entry_for, example_record, load_examples
+    from ..sessions import is_hex_id
 
     if analysis not in EXAMPLE_KEYS:
         abort(404)
@@ -160,6 +168,9 @@ def example_page(analysis: str):
     for item in record.get("outputs") or []:
         if isinstance(item, dict) and isinstance(item.get("name"), str):
             outputs.append(item)
+    preview_id = flask_session.get("sid")
+    if not is_hex_id(preview_id):
+        preview_id = None
     return render_template(
         "example.html",
         analysis=analysis,
@@ -167,6 +178,7 @@ def example_page(analysis: str):
         inputs=inputs,
         parameters=record.get("parameters") or {},
         outputs=outputs,
+        edit=example_edit_panel(analysis, preview_id),
     )
 
 

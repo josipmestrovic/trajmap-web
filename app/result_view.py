@@ -263,6 +263,77 @@ def _field(params: dict, key: str, default=""):
     return "" if value is None else value
 
 
+def example_edit_panel(analysis: str, preview_id: str | None) -> dict | None:
+    """Prefill for an example edit panel, or None when that example has no panel."""
+    from .core.dispatcher import EXAMPLE_RECIPES, _merged_render_params
+
+    if analysis not in ("map", "shift", "average"):
+        return None
+    function = "shift" if analysis == "shift" else "matrix2map"
+    params = dict(EXAMPLE_RECIPES[analysis]["parameters"])
+    latest = None
+    stored = None
+    if preview_id:
+        latest = renders.latest_preview(analysis, preview_id)
+        stored = renders.last_good_preview(analysis, preview_id)
+    overlay = None
+    if latest is not None and latest.get("status") in (
+        renders.STATUS_QUEUED,
+        renders.STATUS_RUNNING,
+    ):
+        overlay = latest.get("params") or {}
+    elif isinstance(stored, dict):
+        overlay = stored.get("params") or {}
+    if overlay is not None:
+        params = _merged_render_params(params, overlay)
+    panel = {
+        "function": function,
+        "latest_status": None if latest is None else latest.get("status"),
+        "latest_revision": None if latest is None else latest.get("revision"),
+        "last_good_revision": None if not isinstance(stored, dict) else stored.get("revision"),
+        "render_files": [],
+        "render_url": f"/api/examples/{analysis}/renders",
+        "latest_url": f"/api/examples/{analysis}/renders/latest",
+        "file_url": f"/api/examples/{analysis}/renders",
+    }
+    if isinstance(stored, dict) and isinstance(stored.get("revision"), int) and preview_id:
+        panel["render_files"] = preview_revision_outputs(
+            analysis, preview_id, stored["revision"], _preview_output_names(analysis)
+        )
+    if function == "matrix2map":
+        try:
+            cmap = int(params.get("cmap", 0))
+        except (TypeError, ValueError):
+            cmap = 0
+        vmin, vmax = map_color_limits(params, cmap)
+        panel["values"] = {
+            "title": _field(params, "title"),
+            "vmin": vmin,
+            "vmax": vmax,
+            "cmap": cmap,
+            "aspect": _field(params, "aspect", 0),
+            "x_major": _field(params, "x_major"),
+            "x_minor": _field(params, "x_minor"),
+            "y_major": _field(params, "y_major"),
+            "y_minor": _field(params, "y_minor"),
+        }
+    else:
+        roll = params.get("roll_avg", 0)
+        panel["values"] = {
+            "res1": _field(params, "res1", 1),
+            "res2": _field(params, "res2", 1),
+            "time1": _field(params, "time1", 2),
+            "time2": _field(params, "time2", 2),
+            "roll_avg": "" if roll in (None, 0, "0") else roll,
+            "y_min": _field(params, "y_min"),
+            "y_max": _field(params, "y_max"),
+            "color": _field(params, "color", "black"),
+            "title": _field(params, "title"),
+            "label": _field(params, "label"),
+        }
+    return panel
+
+
 def edit_panel(token: str) -> dict | None:
     """Prefill for the result-page edit panel, or None when there is no panel.
 
@@ -286,6 +357,9 @@ def edit_panel(token: str) -> dict | None:
         "latest_revision": None if latest is None else latest.get("revision"),
         "last_good_revision": None if not isinstance(stored, dict) else stored.get("revision"),
         "render_files": [],
+        "render_url": f"/api/jobs/{token}/renders",
+        "latest_url": f"/api/jobs/{token}/renders/latest",
+        "file_url": f"/api/results/{token}/render",
     }
     if isinstance(stored, dict) and isinstance(stored.get("revision"), int):
         panel["render_files"] = render_outputs(
