@@ -14,7 +14,7 @@ if (panel) {
     let unconfirmed = false;
     let unconfirmedUntil = 0;
     let keepFailure = false;
-    let sendBase = 0;
+    let lostBase = 0;
     let formGen = 0;
     let seismicUntouched = true;
 
@@ -182,7 +182,7 @@ if (panel) {
             }
             const data = await res.json();
             const latest = data.latest;
-            if ((unconfirmed || keepFailure) && latest && latest.revision > sendBase) {
+            if ((unconfirmed || keepFailure) && latest && latest.revision > lostBase) {
                 unconfirmed = false;
                 keepFailure = false;
             }
@@ -237,7 +237,7 @@ if (panel) {
         }
         const mine = ++seq;
         const gen = formGen;
-        sendBase = accepted;
+        const base = accepted;
         inFlight = true;
         refused = false;
         unconfirmed = false;
@@ -282,6 +282,7 @@ if (panel) {
             if (mine !== seq || gen !== formGen) return;
             inFlight = false;
             unconfirmed = true;
+            lostBase = base;
             unconfirmedUntil = Date.now() + 30000;
             setStatus("The render could not be started.");
             poll();
