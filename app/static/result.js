@@ -14,6 +14,7 @@ if (panel) {
     let unconfirmed = false;
     let unconfirmedUntil = 0;
     let keepFailure = false;
+    let sendBase = 0;
     let formGen = 0;
     let seismicUntouched = true;
 
@@ -181,7 +182,7 @@ if (panel) {
             }
             const data = await res.json();
             const latest = data.latest;
-            if ((unconfirmed || keepFailure) && latest && latest.revision > accepted) {
+            if ((unconfirmed || keepFailure) && latest && latest.revision > sendBase) {
                 unconfirmed = false;
                 keepFailure = false;
             }
@@ -236,6 +237,7 @@ if (panel) {
         }
         const mine = ++seq;
         const gen = formGen;
+        sendBase = accepted;
         inFlight = true;
         refused = false;
         unconfirmed = false;
