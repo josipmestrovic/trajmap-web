@@ -183,6 +183,8 @@ a {
 .help-nav {
     position: sticky;
     top: var(--space-4);
+    max-height: calc(100vh - 2 * var(--space-4));
+    overflow-y: auto;
     background: var(--bg-surface);
     border: 1px solid var(--border-default);
     border-radius: var(--radius-md);
@@ -219,6 +221,8 @@ a {
 
     .help-nav {
         position: static;
+        max-height: none;
+        overflow-y: visible;
     }
 
     .table,
