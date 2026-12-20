@@ -449,6 +449,8 @@ def test_a_stored_shift_graph_names_its_csv():
     assert response.status_code == 200
     assert "Function: Shift graph" in text
     assert "Source: shift.csv" in text
+    assert "shift2graph" not in text
+    assert "Shift graph" in text
 
 
 def test_a_finished_job_with_no_input_name_omits_the_source_line():
