@@ -150,6 +150,23 @@
     opacity: 1;
 }
 
+a.btn--primary,
+a.button,
+a.btn--primary:hover,
+a.button:hover {
+    color: #ffffff;
+}
+
+a.btn--secondary,
+a.btn--secondary:hover {
+    color: var(--brand-primary);
+}
+
+a.btn--ghost,
+a.btn--ghost:hover {
+    color: var(--brand-accent-dark);
+}
+
 .btn--secondary {
     background: var(--bg-surface);
     color: var(--brand-primary);

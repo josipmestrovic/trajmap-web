@@ -198,7 +198,7 @@ From an address you allowed through the firewall, open `http://<this-machine>:80
 
 ### 2. Normal job
 
-On the home page, click `Start an analysis`. Choose a small trajectory of your own. Set the topology file. Leave the trajectory empty only when that same file is both the topology and the trajectory. Click `Run preprocessing`.
+On the home page, click `Start analysis`. Choose a small trajectory of your own. Set the topology file. Leave the trajectory empty only when that same file is both the topology and the trajectory. Click `Run preprocessing`.
 
 You should see `Uploading files...`, then `Running preprocessing...`, then `Running for` and a clock such as `0:12`. When it finishes, the line starts with `Done.` and names the residue count and the frame count, for example `Done. 100 residues, 50 frames.` The numbers come from your file. The line also has links `matrix.csv` and `Aligned trajectory (PDB)`. Click each link. The file downloads.
 

@@ -32,6 +32,11 @@ def test_help_lists_the_current_limits_and_the_chain_hint(monkeypatch):
         assert label in page
     assert _CHAIN in page
     assert _CHAIN in client.get("/analyze").get_data(as_text=True)
+    assert 'id="multi-chain"' in page
+    assert "MIT License" in page
+    assert 'href="https://doi.org/10.1093/nargab/lqad114"' in page
+    assert "img/unizg-logo.png" not in page
+    assert "img/funded-by-eu.png" not in page
 
 
 def test_help_says_a_job_can_be_stopped_for_memory_or_storage():
