@@ -263,12 +263,12 @@ const ANALYSIS_SECTIONS = {
 
 function requestedAnalysis() {
     const params = new URLSearchParams(window.location.search);
-    const sample = params.get("sample");
-    if (sample && ANALYSIS_SECTIONS[sample]) return sample;
     const type = params.get("type");
     if (params.get("from")) {
         return type === "shift" ? "shift" : "map";
     }
+    const sample = params.get("sample");
+    if (sample && ANALYSIS_SECTIONS[sample]) return sample;
     if (type && ANALYSIS_SECTIONS[type]) return type;
     return "preprocessing";
 }
@@ -278,7 +278,8 @@ function visibleAnalysisTabs() {
 }
 
 function showAnalysis(analysis) {
-    const chosen = ANALYSIS_SECTIONS[analysis] ? analysis : "preprocessing";
+    let chosen = ANALYSIS_SECTIONS[analysis] ? analysis : "preprocessing";
+    if (parentToken() && chosen !== "map" && chosen !== "shift") chosen = "map";
     Object.entries(ANALYSIS_SECTIONS).forEach(([key, sectionId]) => {
         const section = document.getElementById(sectionId);
         const tab = document.getElementById("tab-" + key);
@@ -382,7 +383,7 @@ async function applySampleMode() {
     note.id = "sample-note";
     if (parentToken()) {
         note.textContent = "Sample files cannot be combined with a finished preprocessing result.";
-        document.getElementById("map-section").prepend(note);
+        document.querySelector("h1").after(note);
         return;
     }
     const known = {
