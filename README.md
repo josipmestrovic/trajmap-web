@@ -107,7 +107,8 @@ The landing page cards link to `/analyze?type=<analysis>`. The landing page, `/s
 
 ```powershell
 pip install -r requirements-dev.txt
+python -m playwright install chromium
 python -m pytest
 ```
 
-GitHub Actions runs these same tests on every push to main and on every pull request. A red check does not block main.
+The browser tests for `/analyze` need that Chromium install. If Chromium is missing, those tests skip on a laptop and fail in CI. GitHub Actions installs Chromium and its system libraries, then runs the same tests on every push to main and on every pull request. A red check does not block main.
