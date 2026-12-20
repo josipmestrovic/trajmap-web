@@ -227,7 +227,16 @@ def test_each_result_state_shows_only_public_fields(tmp_path):
         text = response.get_data(as_text=True)
         assert message in text
         assert f"Reference ID: {job_id}" in text
-        assert status in text
+        labels = {
+            "failed": "Failed",
+            "timeout": "Timed out",
+            "interrupted": "Interrupted",
+            "resource_limit": "Stopped: resource limit",
+        }
+        assert labels[status] in text
+        assert f'id="status-value">{labels[status]}<' in text
+        api = client.get("/api/jobs/" + jobs.get_job(job_id)["token"]).get_json()
+        assert api["status"] == status
         if code:
             assert code not in text
         assert session_id not in text
@@ -261,7 +270,7 @@ def test_a_finished_map_links_the_file_and_shows_the_image(tmp_path):
         _private(response)
         text = response.get_data(as_text=True)
         assert "map.png" in text
-        assert "(3 bytes)" in text
+        assert ">3</span> bytes" in text
         assert "matrix.csv" in text
         assert f'href="{link}"' in text
         assert f'src="{link}"' in text
@@ -336,8 +345,10 @@ def test_continue_links_appear_only_for_a_finished_preprocess_job():
     client = app.test_client()
     finished_page = client.get("/result/" + finished_token).get_data(as_text=True)
     analyze = "/analyze?from=" + finished_token
-    assert f'href="{analyze}">Continue to trajectory map</a>' in finished_page
-    assert f'href="{analyze}&amp;type=shift">Continue to shift graph</a>' in finished_page
+    assert f'href="{analyze}"' in finished_page
+    assert "Continue to trajectory map" in finished_page
+    assert f'href="{analyze}&amp;type=shift"' in finished_page
+    assert "Continue to shift graph" in finished_page
     assert "View trajectory map" not in finished_page
     assert "View shift graph" not in finished_page
     for job_id in (queued, running, failed, other):
@@ -361,8 +372,10 @@ def test_a_live_child_replaces_its_continue_link():
     parent_token = jobs.get_job(parent)["token"]
     child_token = jobs.get_job(child)["token"]
     text = app.test_client().get("/result/" + parent_token).get_data(as_text=True)
-    assert f'href="/result/{child_token}">View trajectory map</a>' in text
-    assert f'href="/analyze?from={parent_token}&amp;type=shift">Continue to shift graph</a>' in text
+    assert f'href="/result/{child_token}"' in text
+    assert "View trajectory map" in text
+    assert f'href="/analyze?from={parent_token}&amp;type=shift"' in text
+    assert "Continue to shift graph" in text
     assert "Continue to trajectory map" not in text
 
 
@@ -410,7 +423,7 @@ def test_a_finished_shift_names_the_matrix_file():
     jobs.mark_finished(job_id, ["shift.csv", "graph.png"], {"n_points": 3})
     token = jobs.get_job(job_id)["token"]
     text = app.test_client().get("/result/" + token).get_data(as_text=True)
-    assert "Function: shift" in text
+    assert "Function: Shift graph" in text
     assert "Source: sample_matrix.csv" in text
     assert "uploads/" not in text
     assert session_id not in text
@@ -434,8 +447,10 @@ def test_a_stored_shift_graph_names_its_csv():
     response = app.test_client().get("/result/" + token)
     text = response.get_data(as_text=True)
     assert response.status_code == 200
-    assert "Function: shift2graph" in text
+    assert "Function: Shift graph" in text
     assert "Source: shift.csv" in text
+    assert "shift2graph" not in text
+    assert "Shift graph" in text
 
 
 def test_a_finished_job_with_no_input_name_omits_the_source_line():
@@ -448,7 +463,7 @@ def test_a_finished_job_with_no_input_name_omits_the_source_line():
     jobs.mark_finished(job_id, ["map.png"], {})
     token = jobs.get_job(job_id)["token"]
     text = app.test_client().get("/result/" + token).get_data(as_text=True)
-    assert "Function: matrix2map" in text
+    assert "Function: Trajectory map" in text
     assert "Source:" not in text
 
 

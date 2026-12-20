@@ -506,6 +506,26 @@ def test_params_summary_covers_each_function_and_hides_paths():
             },
         ),
         (
+            "shift2graph",
+            {
+                "shift_csv_path": "results/oldjob/shift.csv",
+                "res1": 4,
+                "res2": 5,
+                "time1": 2,
+                "time2": 8,
+                "title": "Old graph",
+                "label": "res 4-5",
+            },
+            {
+                "Analysis": "Shift graph",
+                "Source": "shift.csv",
+                "Residues": "4–5",
+                "Frames": "2–8",
+                "Title": "Old graph",
+                "Label": "res 4-5",
+            },
+        ),
+        (
             "matrix_average",
             {
                 "csv_paths": [

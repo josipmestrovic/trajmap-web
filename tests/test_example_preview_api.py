@@ -125,6 +125,11 @@ def test_latest_and_download_need_the_same_cookie():
     revision = body["last_good"]["revision"]
     download = client.get(f"/api/examples/map/renders/{revision}/map.png")
     assert download.status_code == 200
+    page = client.get("/example/map").get_data(as_text=True)
+    assert page.count(">map.png</a>") == 1
+    assert f"/api/examples/map/renders/{revision}/map.png" in page
+    assert "Try this sample" in page
+    assert "/analyze?sample=map" in page
     assert download.mimetype == "image/png"
     assert download.headers["X-Content-Type-Options"] == "nosniff"
     assert download.headers["Cache-Control"] == "no-store"

@@ -23,6 +23,7 @@ _ANALYSIS_NAMES = {
     "preprocess": "Preprocessing",
     "matrix2map": "Trajectory map",
     "shift": "Shift graph",
+    "shift2graph": "Shift graph",
     "matrix_average": "Average",
     "matrix_subtract": "Difference",
 }
@@ -548,7 +549,7 @@ def _public_params_summary(job: dict) -> list[dict]:
             _preprocess_summary(rows, params)
         elif function == "matrix2map":
             _map_summary(rows, _shown_or_job(job))
-        elif function == "shift":
+        elif function in ("shift", "shift2graph"):
             _shift_summary(rows, _shown_or_job(job))
         elif function == "matrix_average":
             _average_summary(rows, params)

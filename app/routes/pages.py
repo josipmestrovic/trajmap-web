@@ -2,10 +2,11 @@
 
 /result/<token> is the public result page. It does not look up a session.
 A miss and an extra path segment share one HTML 404. An expired job shows
-only the expiry sentence. A finished page links each output and shows the
-map and the shift graph. A finished preprocess job also links on to a map
-and a shift, or to the child that already exists. A child links back to
-its parent.
+only the expiry sentence. The page shows a readable status label; the job
+API still returns the raw status. A finished page links each output and
+shows the map and the shift graph. A finished preprocess job also links on
+to a map and a shift, or to the child that already exists. A child links
+back to its parent.
 """
 
 from __future__ import annotations
@@ -40,6 +41,33 @@ def _utc_label(value: str | None) -> str | None:
     clock = clock.split(".", 1)[0].replace("Z", "").replace("+00:00", "")
     return f"{date} {clock} UTC"
 
+
+_STATUS_LABELS = {
+    "queued": "Queued",
+    "running": "Running",
+    "finished": "Finished",
+    "failed": "Failed",
+    "timeout": "Timed out",
+    "interrupted": "Interrupted",
+    "resource_limit": "Stopped: resource limit",
+}
+_FUNCTION_LABELS = {
+    "preprocess": "Preprocessing",
+    "matrix2map": "Trajectory map",
+    "shift": "Shift graph",
+    "shift2graph": "Shift graph",
+    "matrix_average": "Matrix average",
+    "matrix_subtract": "Difference",
+}
+_STATUS_BADGES = {
+    "queued": "queued",
+    "running": "running",
+    "finished": "finished",
+    "failed": "failed",
+    "timeout": "warning",
+    "interrupted": "warning",
+    "resource_limit": "failed",
+}
 
 _NOT_FOUND = "Result not found. Check the link you were given."
 _EXPIRED = (
@@ -176,6 +204,12 @@ def example_page(analysis: str):
     if not is_hex_id(preview_id):
         preview_id = None
     edit = example_edit_panel(analysis, preview_id)
+    render_sizes = {}
+    if edit:
+        for item in edit.get("render_files") or []:
+            name = item.get("name") or item.get("label")
+            if name:
+                render_sizes[name] = item.get("size_bytes") or item.get("size")
     page = render_template(
         "example.html",
         analysis=analysis,
@@ -184,6 +218,7 @@ def example_page(analysis: str):
         parameters=record.get("parameters") or {},
         outputs=outputs,
         edit=edit,
+        render_sizes=render_sizes,
     )
     if edit is None:
         return page
@@ -235,10 +270,23 @@ def result_page(token: str):
         return page, 404
     if view.get("status") == "expired":
         return render_template("result.html", expired=True, message=_EXPIRED)
+    status = view.get("status")
+    function = view.get("function")
+    edit = edit_panel(token)
+    render_sizes = {}
+    if edit:
+        for item in edit.get("render_files") or []:
+            name = item.get("label") or item.get("name")
+            if name:
+                render_sizes[name] = item.get("size_bytes")
     return render_template(
         "result.html",
         view=view,
         when=_utc_label,
         token=token,
-        edit=edit_panel(token),
+        edit=edit,
+        render_sizes=render_sizes,
+        status_label=_STATUS_LABELS.get(status, status),
+        function_label=_FUNCTION_LABELS.get(function, function),
+        status_badge=_STATUS_BADGES.get(status, "info"),
     )

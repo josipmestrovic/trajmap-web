@@ -279,6 +279,11 @@ def test_example_pages_and_files_are_public_and_a_miss_is_404(caplog):
         text = response.get_data(as_text=True)
         assert "/samples/files/" in text
         assert "sample_data" not in text
+        assert "Try this sample" in text
+        assert "/analyze?sample=" + key in text
+        if key in ("map", "shift", "average"):
+            assert text.count('data-render-file="map.png"') + text.count('data-render-file="graph.png"') + text.count('data-render-file="shift.csv"') <= 2
+            assert 'id="render-downloads"' in text
         if key in ("map", "shift", "average"):
             assert 'id="edit-panel"' in text
             assert "result.js" in text
