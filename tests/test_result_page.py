@@ -275,7 +275,16 @@ def test_a_finished_map_links_the_file_and_shows_the_image(tmp_path):
         assert session_id not in text
         assert "sessions/" not in text
         assert "http://" not in text
-        assert "https://" not in text
+        shell_https = (
+            "https://www.midnadisc.eu/",
+            "https://github.com/josipmestrovic/trajmap-web/blob/main/LICENSE",
+            "https://github.com/josipmestrovic/trajmap-web",
+            "https://doi.org/10.1093/nargab/lqad114",
+        )
+        stripped = text
+        for url in shell_https:
+            stripped = stripped.replace(url, "")
+        assert "https://" not in stripped
         assert 'class="field-error error"' in text
         assert " hidden>" in text
         assert str(tmp_path) not in text
@@ -532,7 +541,9 @@ def test_a_finished_difference_has_a_link_and_no_image():
     token = jobs.get_job(job_id)["token"]
     text = app.test_client().get("/result/" + token).get_data(as_text=True)
     assert "/api/results/" + token + "/difference.csv" in text
-    assert "<img" not in text
+    assert 'class="result-image"' not in text
+    assert text.count("<img") == 1
+    assert "mi-dna-disc-negative-colour.png" in text
     assert job_id not in text
     assert session_id not in text
 
@@ -552,7 +563,9 @@ def test_an_aligned_trajectory_uses_the_pdb_wording():
     text = app.test_client().get("/result/" + token).get_data(as_text=True)
     assert "Aligned trajectory (PDB)" in text
     assert "/api/results/" + token + "/traj2pdb_output.pdb" in text
-    assert "<img" not in text
+    assert 'class="result-image"' not in text
+    assert text.count("<img") == 1
+    assert "mi-dna-disc-negative-colour.png" in text
     assert job_id not in text
     assert session_id not in text
 
