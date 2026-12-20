@@ -263,10 +263,12 @@ const ANALYSIS_SECTIONS = {
 
 function requestedAnalysis() {
     const params = new URLSearchParams(window.location.search);
-    if (params.get("from")) return "map";
     const sample = params.get("sample");
     if (sample && ANALYSIS_SECTIONS[sample]) return sample;
     const type = params.get("type");
+    if (params.get("from")) {
+        return type === "shift" ? "shift" : "map";
+    }
     if (type && ANALYSIS_SECTIONS[type]) return type;
     return "preprocessing";
 }
@@ -514,11 +516,11 @@ async function applyFromMode() {
     document.querySelectorAll(".matrix-file").forEach((element) => {
         element.hidden = true;
     });
-    showAnalysis("map");
+    showAnalysis(requestedAnalysis());
     const note = document.createElement("p");
     note.id = "from-note";
     note.textContent = "The matrix comes from the finished preprocessing result.";
-    document.getElementById("map-section").prepend(note);
+    document.querySelector("h1").after(note);
     try {
         const res = await fetch(`/api/jobs/${encodeURIComponent(token)}`);
         if (!res.ok) return;
@@ -734,6 +736,13 @@ document.getElementById("shift-run").addEventListener("click", () => {
 
 // --- 4) Average ---
 let averageCap = 8;
+const averageSection = document.getElementById("average-section");
+const renderedAverageCap = averageSection
+    ? Number(averageSection.dataset.averageCap)
+    : NaN;
+if (Number.isInteger(renderedAverageCap) && renderedAverageCap >= 2) {
+    averageCap = renderedAverageCap;
+}
 
 function applyAverageCap(count) {
     averageCap = count;

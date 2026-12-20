@@ -106,7 +106,7 @@
     <p id="shift-status" class="job-status"></p>
 </section>
 
-<section class="workflow" id="average-section" role="tabpanel" aria-labelledby="tab-average" hidden>
+<section class="workflow" id="average-section" role="tabpanel" aria-labelledby="tab-average" data-average-cap="{{ limits.max_average_matrices }}" hidden>
     <h2>Matrix average</h2>
     <p id="average-intro">Mean of two or more matrices of the same shape, up to {{ limits.max_average_matrices }}.</p>
     <label class="upload-card">Matrix A <input type="file" id="matrix-a-file" data-field="csv_paths"></label>
