@@ -115,6 +115,11 @@ def test_samples_page_lists_every_entry_and_the_nav_link():
     text = response.get_data(as_text=True)
     assert 'href="/samples"' in text
     assert "/samples/bundle.zip" in text
+    for key in ("preprocessing", "map", "shift", "average", "difference"):
+        assert "/example/" + key in text
+        assert "/analyze?sample=" + key in text
+        assert "Try this sample" in text
+    assert "coming soon" not in text.lower()
     for entry in load_manifest():
         assert entry["display_name"] in text
         assert "/samples/files/" + entry["id"] in text

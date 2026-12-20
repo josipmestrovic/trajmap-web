@@ -1,26 +1,109 @@
 {% extends "base.html" %}
+{% from "_macros.html" import button %}
 {% block title %}TrajMap — MD trajectory visualization{% endblock %}
 {% block content %}
-<h1>TrajMap</h1>
-<p>
-    TrajMap visualizes residue displacement over a molecular dynamics trajectory.
-    Upload your topology and trajectory, run the analysis, and download the results.
-    No login or registration required.
+<p class="citation-bar">
+    M. Kožić and B. Bertoša, <cite>NAR Genomics and Bioinformatics</cite>, 6 (2024), 1–8.
+    <a href="https://doi.org/10.1093/nargab/lqad114" target="_blank" rel="noopener noreferrer">https://doi.org/10.1093/nargab/lqad114</a>
 </p>
 
-<p><a class="button" href="/analyze">Start an analysis</a></p>
+<section class="hero">
+    <div class="hero-copy">
+        <h1>TrajMap</h1>
+        <p class="lead">
+            Analyse and visualise residue displacement in molecular dynamics
+            simulations of proteins and DNA, directly in your browser.
+            No account, login or email is required.
+        </p>
+        <p class="hero-actions">
+            {{ button("Start analysis", href="/analyze") }}
+            {{ button("Browse samples", variant="secondary", href="/samples") }}
+        </p>
+    </div>
+    <figure class="hero-figure">
+        <img src="{{ url_for('static', filename='img/trajmap-hero-map.png') }}" alt="Example TrajMap trajectory map of residue displacement over a simulation" width="1200" height="943">
+    </figure>
+</section>
 
-<h2>Try it with sample data</h2>
-<p>Fill the analysis form with a catalog file. The job starts only when you press Run.</p>
-<ul>
-<li><a href="/analyze?sample=preprocessing">Preprocessing</a></li>
-<li><a href="/analyze?sample=map">Trajectory map</a></li>
-<li><a href="/analyze?sample=shift">Shift graph</a></li>
-<li><a href="/analyze?sample=average">Average</a></li>
-<li><a href="/analyze?sample=difference">Difference</a></li>
-</ul>
+<section class="page-section" aria-labelledby="analyses-heading">
+    <h2 id="analyses-heading">Five analyses</h2>
+    <div class="card-grid">
+        <article class="card">
+            <h3>Preprocessing</h3>
+            <p>Turn a protein or DNA trajectory into a residue-by-frame CSV matrix. A single PDB can be used as both topology and trajectory.</p>
+            <p><a href="/analyze">Open Analyze</a></p>
+        </article>
+        <article class="card">
+            <h3>Trajectory map</h3>
+            <p>Draw a 2D residue-by-frame heatmap. Colormaps include magma, seismic, and the viridis variants.</p>
+            <p><a href="/analyze">Open Analyze</a></p>
+        </article>
+        <article class="card">
+            <h3>Shift graph</h3>
+            <p>Plot one residue or a residue range over time, with an optional rolling average.</p>
+            <p><a href="/analyze">Open Analyze</a></p>
+        </article>
+        <article class="card">
+            <h3>Matrix average</h3>
+            <p>Average 2 to {{ limits.max_average_matrices }} compatible CSV matrices of the same shape.</p>
+            <p><a href="/analyze">Open Analyze</a></p>
+        </article>
+        <article class="card">
+            <h3>Difference</h3>
+            <p>Subtract matrix B from matrix A. The result is a CSV file, not a heatmap image.</p>
+            <p><a href="/analyze">Open Analyze</a></p>
+        </article>
+    </div>
+</section>
 
-<h2>License</h2>
-<!-- Placeholder until the license text is chosen. -->
-<p>TrajMap is distributed under an open license for non-commercial use (license text to be finalized).</p>
+<section class="page-section" aria-labelledby="how-heading">
+    <h2 id="how-heading">How it works</h2>
+    <ol class="steps">
+        <li>Upload a topology and trajectory, or a CSV matrix you already have.</li>
+        <li>Choose one analysis and set its parameters.</li>
+        <li>Open the private result link, download the files, and redraw a finished map or shift if needed.</li>
+    </ol>
+</section>
+
+<section class="page-section card" aria-labelledby="sample-heading">
+    <h2 id="sample-heading">Try with sample data</h2>
+    <p>Fill the analysis form with a catalog file. The job starts only when you press Run.</p>
+    <p class="hero-actions">
+        {{ button("Try the map sample", href="/analyze?sample=map") }}
+        {{ button("Download all samples (.zip)", variant="secondary", href="/samples/bundle.zip") }}
+        {{ button("Browse samples", variant="ghost", href="/samples") }}
+    </p>
+    <ul class="sample-links">
+        <li><a href="/analyze?sample=preprocessing">Preprocessing sample</a></li>
+        <li><a href="/analyze?sample=map">Trajectory map sample</a></li>
+        <li><a href="/analyze?sample=shift">Shift graph sample</a></li>
+        <li><a href="/analyze?sample=average">Matrix average sample</a></li>
+        <li><a href="/analyze?sample=difference">Difference sample</a></li>
+    </ul>
+</section>
+
+<section class="page-section" aria-labelledby="privacy-heading">
+    <h2 id="privacy-heading">Privacy and retention</h2>
+    <p>
+        There are no user accounts. A finished job is opened with its private result link.
+        Uploads and results are kept for {{ limits.retention_days }} days after the job is submitted, then deleted.
+        Anyone with the link can view that one job until it expires. There is no public list of jobs.
+    </p>
+</section>
+
+<section class="page-section" aria-labelledby="license-heading">
+    <h2 id="license-heading">License</h2>
+    <p>TrajMap is released under the MIT License.</p>
+</section>
+
+<section class="funding-banner" aria-labelledby="funding-heading">
+    <h2 id="funding-heading">Funding</h2>
+    <div class="funding-logos">
+        <img src="{{ url_for('static', filename='img/unizg-logo.png') }}" alt="University of Zagreb" width="200" height="200">
+        <img src="{{ url_for('static', filename='img/funded-by-eu.png') }}" alt="Funded by the European Union" width="600" height="134">
+    </div>
+    <p>
+        This work was supported by the MI-DNA Disc project, funded by the European Commission under the Horizon Europe – European Innovation Council (EIC) Transition Programme (Grant Agreement No. 101115215). This research was also supported by the European Union – NextGenerationEU, through the National Recovery and Resilience Plan 2021–2026, under the institutional grants of the University of Zagreb, Faculty of Science.
+    </p>
+</section>
 {% endblock %}

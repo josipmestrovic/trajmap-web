@@ -1,83 +1,120 @@
 {% extends "base.html" %}
 {% block title %}Help — TrajMap{% endblock %}
 {% block content %}
-<h1>Help &amp; Tutorial</h1>
-
-<nav aria-label="Contents">
-    <ol>
-        {% for section_id, title in sections %}
-        <li><a href="#{{ section_id }}">{{ title }}</a></li>
-        {% endfor %}
-    </ol>
-</nav>
-
-<h2 id="input-formats">Input formats</h2>
-<ul>
-    <li>Topology: <code>.gro</code>, <code>.pdb</code></li>
-    <li>Trajectory: <code>.xtc</code>, <code>.nc</code>, or <code>.pdb</code></li>
-    <li>Precomputed matrix: <code>.csv</code> (residue &times; frame)</li>
-</ul>
-
-<h2 id="workflow">Workflow</h2>
-<ol>
-    <li><strong>Preprocessing</strong>: convert trajectory + topology into an aligned PDB, then into a displacement matrix (CSV).</li>
-    <li><strong>Trajectory map</strong>: render the matrix as a heatmap.</li>
-    <li><strong>Shift graph</strong>: plot displacement of a single residue or region over time.</li>
-    <li><strong>Average</strong>: mean of two or more matrices of the same shape, up to {{ limits.max_average_matrices }}.</li>
-    <li><strong>Difference</strong>: A minus B only. Positive values mean the residue moved more in A than in B. Average each group first, then subtract the averages.</li>
-</ol>
-
-<h2 id="limits">Limits</h2>
-<table class="limits-table">
-    <tr><th>Limit</th><th>Value</th></tr>
-    <tr><td>Maximum file size</td><td>{{ limits.max_file_mib }} MiB</td></tr>
-    <tr><td>Maximum input per job</td><td>{{ limits.max_job_input_mib }} MiB</td></tr>
-    <tr><td>Maximum files per job</td><td>{{ limits.max_files_per_job }}</td></tr>
-    <tr><td>Maximum matrices in an average</td><td>{{ limits.max_average_matrices }}</td></tr>
-    <tr><td>Retention</td><td>{{ limits.retention_days }} days</td></tr>
-    <tr>
-        <td>Maximum run time</td>
-        <td>
-            {% for name, minutes in limits.max_run_minutes.items() %}
-            {{ name }} {{ minutes }} min{% if not loop.last %}; {% endif %}
+<div class="help-layout">
+    <nav class="help-nav" aria-label="Contents">
+        <h2>Contents</h2>
+        <ol>
+            {% for section_id, title in sections %}
+            <li><a href="#{{ section_id }}">{{ title }}</a></li>
             {% endfor %}
-        </td>
-    </tr>
-</table>
-<p>
-    A running job that uses too much memory or storage, or runs while the server disk is nearly full, is stopped and shows status resource_limit with the reason.
-</p>
+        </ol>
+    </nav>
+    <div class="help-body">
+        <h1>Help</h1>
+        <p class="placeholder-note">This page explains the current analyses and limits. A fuller scientific tutorial will replace the short interpreting note when that text is ready.</p>
 
-<h2 id="keeping-files">Waiting and keeping files</h2>
-<p>
-    A job that runs too long, stops, or is interrupted shows an error on the page.
-    While it runs, the page shows how long it has been running.
-    Uploads and results are removed {{ config.SESSION_RETENTION_DAYS }} days after you submit the job.
-    A job that is still queued or running is kept.
-</p>
+        <h2 id="overview">Overview</h2>
+        <p>
+            TrajMap turns a molecular dynamics trajectory into a displacement matrix,
+            then draws a trajectory map or a shift graph. You can also average or
+            subtract matrices you already have. No account is required.
+        </p>
 
-<h2 id="numbering">Numbering</h2>
-<p>
-    Residues start at 1. Frame 1 is the empty reference frame, so the first
-    frame that shows a shift is frame 2. The map and the shift graph use these
-    same numbers. If a shift range does not fit the matrix, the message names
-    the frames and residues that do. Major ticks on the map are spaced from
-    the matrix size unless they are set by hand. The black edge on the left
-    and the bottom is padding added by the TrajMap core; frame 1 is the
-    reference column put back so those numbers stay in place. The shift graph
-    y-axis fits the data. Y min and Y max can be set by hand; leave Y max
-    empty for the automatic top.
-    If a later chain starts with a residue number lower than the previous residue, that residue is renumbered to the previous number plus 1.
-</p>
+        <h2 id="input-formats">Input formats and preprocessing</h2>
+        <ul>
+            <li>Topology: <code>.gro</code>, <code>.pdb</code></li>
+            <li>Trajectory: <code>.xtc</code>, <code>.nc</code>, or <code>.pdb</code></li>
+            <li>Precomputed matrix: <code>.csv</code> (residue × frame)</li>
+        </ul>
+        <p>
+            Preprocessing needs a molecule choice, Protein or DNA. Leave the trajectory
+            empty to use one PDB file as both topology and trajectory. The residue count
+            is read from the topology; it is not typed by hand.
+        </p>
 
-<h2 id="interpreting">Interpreting results</h2>
-<p>
-    <!-- Placeholder until the scientific interpretation text is supplied. -->
-    Each cell in the trajectory map represents the displacement (in Å) of a residue's
-    backbone center of mass relative to its position in the first frame. Warmer colors
-    indicate larger displacement.
-</p>
+        <h2 id="trajectory-map">Trajectory map</h2>
+        <p>
+            The map colours each residue and frame by displacement from the reference.
+            Five colormaps are available: magma, seismic, viridis capped, seismic capped,
+            and viridis segmented. Seismic maps stay symmetric around zero. Major ticks
+            follow the matrix size unless they are set by hand. The black edge on the
+            left and the bottom is padding added by the TrajMap core.
+        </p>
 
-<h2 id="sample-output">Sample output</h2>
-<p><a href="/">Try the sample data on the landing page</a> to see a fully worked example.</p>
+        <h2 id="shift-graph">Shift graph</h2>
+        <p>
+            Residues start at 1. Frame 1 is the empty reference frame, so the first
+            plotted frame is 2 and the last is one more than the stored frame count
+            after the reference. The rolling average may be off, or a window shorter
+            than the number of plotted points. If a shift range does not fit the
+            matrix, the message names the frames and residues that do. The y-axis
+            fits the data unless Y min or Y max is set by hand.
+        </p>
+
+        <h2 id="matrix-average">Matrix average</h2>
+        <p>
+            Average two or more matrices of the same shape, up to {{ limits.max_average_matrices }}.
+        </p>
+
+        <h2 id="difference">Difference</h2>
+        <p>
+            Difference is A minus B only, and the download is a CSV file.
+            To see a heatmap, upload <code>difference.csv</code> to Trajectory map
+            and choose a seismic colormap. Average each group first when you compare
+            groups of runs.
+        </p>
+
+        <h2 id="multi-chain">Multi-chain structures</h2>
+        <p>
+            TM_CORE expects non-overlapping residue numbering.
+            If a later chain starts with a residue number lower than the previous residue, that residue is renumbered to the previous number plus 1.
+            A difference compares two matrices, not two chains inside one file.
+        </p>
+
+        <h2 id="limits">Limits</h2>
+        <table class="limits-table">
+            <tr><th>Limit</th><th>Value</th></tr>
+            <tr><td>Maximum file size</td><td>{{ limits.max_file_mib }} MiB</td></tr>
+            <tr><td>Maximum input per job</td><td>{{ limits.max_job_input_mib }} MiB</td></tr>
+            <tr><td>Maximum files per job</td><td>{{ limits.max_files_per_job }}</td></tr>
+            <tr><td>Maximum matrices in an average</td><td>{{ limits.max_average_matrices }}</td></tr>
+            <tr><td>Retention</td><td>{{ limits.retention_days }} days</td></tr>
+            <tr>
+                <td>Maximum run time</td>
+                <td>
+                    {% for name, minutes in limits.max_run_minutes.items() %}
+                    {{ name }} {{ minutes }} min{% if not loop.last %}; {% endif %}
+                    {% endfor %}
+                </td>
+            </tr>
+        </table>
+        <p>
+            A running job that uses too much memory or storage, or runs while the server disk is nearly full, is stopped and shows status resource_limit with the reason.
+        </p>
+
+        <h2 id="privacy">Privacy and retention</h2>
+        <p>
+            A job that runs too long, stops, or is interrupted shows an error on the page.
+            While it runs, the page shows how long it has been running.
+            Uploads and results are removed {{ limits.retention_days }} days after you submit the job.
+            A job that is still queued or running is kept.
+            A finished job is opened with its private result link. There is no public list of jobs.
+        </p>
+
+        <h2 id="license">License and citation</h2>
+        <p>TrajMap is released under the MIT License.</p>
+        <p>
+            Please cite M. Kožić and B. Bertoša, <cite>NAR Genomics and Bioinformatics</cite>, 6 (2024), 1–8.
+            <a href="https://doi.org/10.1093/nargab/lqad114" target="_blank" rel="noopener noreferrer">https://doi.org/10.1093/nargab/lqad114</a>
+        </p>
+        <h3 id="interpreting">Interpreting results</h3>
+        <p>
+            Each cell in the trajectory map represents the displacement (in Å) of a residue's
+            backbone center of mass relative to its position in the first frame. Warmer colors
+            indicate larger displacement.
+        </p>
+        <p><a href="/samples">Browse the sample catalog</a> to open a published example.</p>
+    </div>
+</div>
 {% endblock %}

@@ -40,6 +40,65 @@ def test_public_pages_render_the_shared_shell():
         assert "Skip to content" in text
 
 
+_FUNDING = (
+    "This work was supported by the MI-DNA Disc project, funded by the "
+    "European Commission under the Horizon Europe – European Innovation "
+    "Council (EIC) Transition Programme (Grant Agreement No. 101115215). "
+    "This research was also supported by the European Union – "
+    "NextGenerationEU, through the National Recovery and Resilience Plan "
+    "2021–2026, under the institutional grants of the University of Zagreb, "
+    "Faculty of Science."
+)
+
+
+def test_landing_has_the_citation_hero_and_funding_banner():
+    from app import create_app
+
+    client = create_app().test_client()
+    page = client.get("/").get_data(as_text=True)
+    assert "M. Kožić and B. Bertoša" in page
+    assert "NAR Genomics and Bioinformatics" in page
+    assert 'href="https://doi.org/10.1093/nargab/lqad114"' in page
+    assert "img/trajmap-hero-map.png" in page
+    assert "img/unizg-logo.png" in page
+    assert "img/funded-by-eu.png" in page
+    assert _FUNDING in page
+    assert "Start analysis" in page
+    assert "Browse samples" in page
+    assert "CSV file" in page
+    for key in ("preprocessing", "map", "shift", "average", "difference"):
+        assert "/analyze?sample=" + key in page
+    for path in (
+        "/static/img/trajmap-hero-map.png",
+        "/static/img/unizg-logo.png",
+        "/static/img/funded-by-eu.png",
+    ):
+        response = client.get(path)
+        assert response.status_code == 200, path
+        assert response.data, path
+
+
+def test_landing_shows_the_live_average_cap_and_retention(monkeypatch):
+    from app import config, create_app
+
+    monkeypatch.setattr(config, "MAX_AVERAGE_MATRICES", 3)
+    monkeypatch.setattr(config, "SESSION_RETENTION_DAYS", 12)
+    page = create_app().test_client().get("/").get_data(as_text=True)
+    assert "2 to 3" in page
+    assert "kept for 12 days" in page
+
+
+def test_funding_banner_is_landing_only():
+    from app import create_app
+
+    client = create_app().test_client()
+    for path in ("/samples", "/help", "/analyze"):
+        page = client.get(path).get_data(as_text=True)
+        assert _FUNDING not in page
+        assert "img/unizg-logo.png" not in page
+        assert "img/funded-by-eu.png" not in page
+
+
 def test_core_import_does_not_prompt_or_write(monkeypatch, tmp_path):
     before = set(tmp_path.iterdir())
     core = _load_core(monkeypatch, tmp_path)

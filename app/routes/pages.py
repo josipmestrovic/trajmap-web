@@ -19,14 +19,18 @@ pages_bp = Blueprint("pages", __name__)
 
 # Ids are the anchors in help.html. The contents list uses this same tuple.
 HELP_SECTIONS = (
-    ("input-formats", "Input formats"),
-    ("workflow", "Workflow"),
+    ("overview", "Overview"),
+    ("input-formats", "Input formats and preprocessing"),
+    ("trajectory-map", "Trajectory map"),
+    ("shift-graph", "Shift graph"),
+    ("matrix-average", "Matrix average"),
+    ("difference", "Difference"),
+    ("multi-chain", "Multi-chain structures"),
     ("limits", "Limits"),
-    ("keeping-files", "Waiting and keeping files"),
-    ("numbering", "Numbering"),
-    ("interpreting", "Interpreting results"),
-    ("sample-output", "Sample output"),
+    ("privacy", "Privacy and retention"),
+    ("license", "License and citation"),
 )
+
 
 def _utc_label(value: str | None) -> str | None:
     """YYYY-MM-DD HH:MM:SS UTC from the public timestamp with a Z suffix."""
@@ -46,7 +50,7 @@ _EXPIRED = (
 
 @pages_bp.route("/")
 def landing():
-    return render_template("landing.html")
+    return render_template("landing.html", limits=current_limits())
 
 
 @pages_bp.route("/analyze")
