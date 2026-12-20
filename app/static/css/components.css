@@ -15,6 +15,11 @@
     top: var(--space-2);
 }
 
+.skip-link:focus-visible {
+    outline: var(--focus-ring-on-brand);
+    outline-offset: var(--focus-offset);
+}
+
 .site-header {
     background: var(--brand-primary);
     color: #ffffff;
