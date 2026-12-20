@@ -1,100 +1,142 @@
 {% extends "base.html" %}
+{% from "_macros.html" import badge, button %}
 {% block title %}Result — TrajMap{% endblock %}
 {% block head %}
 <meta name="robots" content="noindex, nofollow">
 {% endblock %}
 {% block content %}
 {% if blocked %}
-<p>{{ message }}</p>
+<div class="alert alert--error" role="status">{{ message }}</div>
+<p><a href="/analyze">Back to Analyze</a></p>
 {% elif not_found %}
-<p>{{ message }}</p>
+<div class="alert alert--error" role="status">{{ message }}</div>
+<p><a href="/analyze">Back to Analyze</a></p>
 {% elif expired %}
-<p>{{ message }}</p>
+<div class="alert alert--warning" role="status">{{ message }}</div>
+<p><a href="/analyze">Back to Analyze</a></p>
 {% else %}
-<p id="status-line">Status: <strong id="status-value">{{ view.status }}</strong></p>
-<p>Function: {{ view.function }}</p>
-{% if view.sample_data %}
-<p>Sample data</p>
-{% endif %}
-{% if view.parent_token %}
-<p>From job <a href="{{ url_for('pages.result_page', token=view.parent_token) }}">view source job</a></p>
-{% endif %}
+<header class="result-header card">
+    <p id="status-line">Status: <strong id="status-value">{{ status_label }}</strong> {{ badge(status_label, status_badge) }}</p>
+    <h1>{{ function_label }}</h1>
+    <p>Function: {{ function_label }}</p>
+    {% if view.sample_data %}
+    <p>{{ badge("Sample data", "info") }}</p>
+    {% endif %}
+    {% if view.parent_token %}
+    <p>From job <a href="{{ url_for('pages.result_page', token=view.parent_token) }}">view source job</a></p>
+    {% endif %}
+    <p class="hero-actions">
+        <button type="button" class="btn btn--secondary" id="copy-result-link">Copy link</button>
+        <span id="copy-result-status" hidden>Link copied.</span>
+    </p>
+</header>
+
 {% if view.status == "queued" %}
-<p>Submitted: <time datetime="{{ view.submitted_at }}">{{ when(view.submitted_at) }}</time></p>
-{% if view.jobs_ahead == 0 %}
-<p>You are next.</p>
-{% elif view.jobs_ahead == 1 %}
-<p>1 job ahead.</p>
-{% elif view.jobs_ahead is not none %}
-<p>{{ view.jobs_ahead }} jobs ahead.</p>
-{% endif %}
-<p>Maximum run time: {{ view.max_runtime_minutes }} minutes.</p>
-<p>This page updates automatically.</p>
+<section class="card result-card">
+    <p>Submitted: <time datetime="{{ view.submitted_at }}">{{ when(view.submitted_at) }}</time></p>
+    {% if view.jobs_ahead == 0 %}
+    <p>You are next.</p>
+    {% elif view.jobs_ahead == 1 %}
+    <p>1 job ahead.</p>
+    {% elif view.jobs_ahead is not none %}
+    <p>{{ view.jobs_ahead }} jobs ahead.</p>
+    {% endif %}
+    <p>Maximum run time: {{ view.max_runtime_minutes }} minutes.</p>
+    <p>This page updates automatically.</p>
+</section>
 {% elif view.status == "running" %}
-<p id="elapsed" data-started="{{ view.started_at or '' }}"></p>
-<p>Maximum run time: {{ view.max_runtime_minutes }} minutes.</p>
+<section class="card result-card">
+    <p id="elapsed" data-started="{{ view.started_at or '' }}"></p>
+    <p>Maximum run time: {{ view.max_runtime_minutes }} minutes.</p>
+    <p>This page updates automatically.</p>
+</section>
 {% elif view.status == "finished" %}
-{% if view.params.source %}
-<p>Source: {{ view.params.source }}</p>
-{% endif %}
-<p>Finished: <time datetime="{{ view.finished_at }}">{{ when(view.finished_at) }}</time></p>
-{% if view.function == "preprocess" %}
-<p>
-{% if view.continuations and view.continuations.matrix2map %}
-<a href="{{ url_for('pages.result_page', token=view.continuations.matrix2map) }}">View trajectory map</a>
-{% else %}
-<a href="{{ url_for('pages.analyze') }}?from={{ token }}">Continue to trajectory map</a>
-{% endif %}
-</p>
-<p>
-{% if view.continuations and view.continuations.shift %}
-<a href="{{ url_for('pages.result_page', token=view.continuations.shift) }}">View shift graph</a>
-{% else %}
-<a href="{{ url_for('pages.analyze') }}?from={{ token }}&amp;type=shift">Continue to shift graph</a>
-{% endif %}
-</p>
-{% endif %}
-<ul>
-{% for item in view.outputs %}
-<li>
-<span class="result-line"><a href="{{ url_for('api.download_by_token', rest=token ~ '/' ~ item.id) }}">{% if item.id == "traj2pdb_output.pdb" %}Aligned trajectory (PDB){% else %}{{ item.label }}{% endif %}</a>
-({{ item.size_bytes }} bytes)</span>
-{% if item.id == "map.png" and not (view.render and view.render.last_good_revision) %}
-<img src="{{ url_for('api.download_by_token', rest=token ~ '/' ~ item.id) }}" class="result-image" alt="Trajectory map">
-{% elif item.id == "graph.png" and not (view.render and view.render.last_good_revision) %}
-<img src="{{ url_for('api.download_by_token', rest=token ~ '/' ~ item.id) }}" class="result-image" alt="Shift graph">
-{% endif %}
-</li>
-{% endfor %}
-</ul>
-{% if edit %}
-<div id="render-downloads"{% if not edit.render_files %} hidden{% endif %}>
-{% if edit.render_files %}
-{% for item in edit.render_files %}
-<p><a data-render-file="{{ item.label }}" href="{{ url_for('api.download_render', token=token, revision=edit.last_good_revision, name=item.label) }}">{{ item.label }}</a> (<span data-render-size="{{ item.label }}">{{ item.size_bytes }}</span> bytes)</p>
-{% endfor %}
-{% elif edit.function == "matrix2map" %}
-<p><a data-render-file="map.png" href="#">map.png</a> (<span data-render-size="map.png"></span> bytes)</p>
-{% else %}
-<p><a data-render-file="graph.png" href="#">graph.png</a> (<span data-render-size="graph.png"></span> bytes)</p>
-<p><a data-render-file="shift.csv" href="#">shift.csv</a> (<span data-render-size="shift.csv"></span> bytes)</p>
-{% endif %}
+<section class="card result-card">
+    {% if view.params.source %}
+    <p>Source: {{ view.params.source }}</p>
+    {% endif %}
+    <p>Finished: <time datetime="{{ view.finished_at }}">{{ when(view.finished_at) }}</time></p>
+    {% if view.params_summary %}
+    <h2>Parameters</h2>
+    <table class="table">
+        <tbody>
+        {% for row in view.params_summary %}
+            <tr><th>{{ row.label }}</th><td>{{ row.value }}</td></tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    {% endif %}
+    {% if view.function == "preprocess" %}
+    <div class="card-grid">
+        <article class="card">
+            <h2>Trajectory map</h2>
+            {% if view.continuations and view.continuations.matrix2map %}
+            <p><a class="btn btn--primary" href="{{ url_for('pages.result_page', token=view.continuations.matrix2map) }}">View trajectory map</a></p>
+            {% else %}
+            <p><a class="btn btn--primary" href="{{ url_for('pages.analyze') }}?from={{ token }}">Continue to trajectory map</a></p>
+            {% endif %}
+        </article>
+        <article class="card">
+            <h2>Shift graph</h2>
+            {% if view.continuations and view.continuations.shift %}
+            <p><a class="btn btn--primary" href="{{ url_for('pages.result_page', token=view.continuations.shift) }}">View shift graph</a></p>
+            {% else %}
+            <p><a class="btn btn--primary" href="{{ url_for('pages.analyze') }}?from={{ token }}&amp;type=shift">Continue to shift graph</a></p>
+            {% endif %}
+        </article>
+    </div>
+    {% endif %}
+    {% if view.function == "matrix_average" %}
+    <p>Plot the averaged CSV in Trajectory map or Shift graph if you want a picture.</p>
+    {% elif view.function == "matrix_subtract" %}
+    <p>Difference writes <code>difference.csv</code> only. There is no heatmap image. To plot it, open that CSV in Trajectory map and choose a seismic colormap.</p>
+    {% endif %}
+</section>
+
+{% set editable = ("map.png", "graph.png", "shift.csv") %}
+<div class="result-workspace{% if edit %} result-workspace--edit{% endif %}">
+    <div class="result-main">
+        <ul class="download-list">
+        {% for item in view.outputs %}
+        <li>
+            <span class="result-line">
+            {% if edit and item.id in editable and view.render and view.render.last_good_revision %}
+            <a data-render-file="{{ item.id }}" href="{{ url_for('api.download_render', token=token, revision=view.render.last_good_revision, name=item.id) }}">{% if item.id == "traj2pdb_output.pdb" %}Aligned trajectory (PDB){% else %}{{ item.label }}{% endif %}</a>
+            (<span data-render-size="{{ item.id }}">{{ render_sizes.get(item.id, item.size_bytes) }}</span> bytes)
+            {% elif edit and item.id in editable %}
+            <a data-render-file="{{ item.id }}" href="{{ url_for('api.download_by_token', rest=token ~ '/' ~ item.id) }}">{% if item.id == "traj2pdb_output.pdb" %}Aligned trajectory (PDB){% else %}{{ item.label }}{% endif %}</a>
+            (<span data-render-size="{{ item.id }}">{{ item.size_bytes }}</span> bytes)
+            {% else %}
+            <a href="{{ url_for('api.download_by_token', rest=token ~ '/' ~ item.id) }}">{% if item.id == "traj2pdb_output.pdb" %}Aligned trajectory (PDB){% else %}{{ item.label }}{% endif %}</a>
+            ({{ item.size_bytes }} bytes)
+            {% endif %}
+            </span>
+            {% if item.id == "map.png" and view.render and view.render.last_good_revision %}
+            <img src="{{ url_for('api.download_render', token=token, revision=view.render.last_good_revision, name='map.png') }}" class="result-image" alt="Trajectory map">
+            {% elif item.id == "map.png" %}
+            <img src="{{ url_for('api.download_by_token', rest=token ~ '/' ~ item.id) }}" class="result-image" alt="Trajectory map">
+            {% elif item.id == "graph.png" and view.render and view.render.last_good_revision %}
+            <img src="{{ url_for('api.download_render', token=token, revision=view.render.last_good_revision, name='graph.png') }}" class="result-image" alt="Shift graph">
+            {% elif item.id == "graph.png" %}
+            <img src="{{ url_for('api.download_by_token', rest=token ~ '/' ~ item.id) }}" class="result-image" alt="Shift graph">
+            {% endif %}
+        </li>
+        {% endfor %}
+        </ul>
+        {% if edit %}
+        <div id="render-downloads" hidden></div>
+        {% endif %}
+    </div>
+    {% if edit %}
+    {% include "_edit_panel.html" %}
+    {% endif %}
 </div>
-{% endif %}
-{% if view.render and view.render.last_good_revision %}
-{% set rev = view.render.last_good_revision %}
-{% if view.function == "matrix2map" %}
-<img src="{{ url_for('api.download_render', token=token, revision=rev, name='map.png') }}" class="result-image" alt="Trajectory map">
-{% elif view.function == "shift" %}
-<img src="{{ url_for('api.download_render', token=token, revision=rev, name='graph.png') }}" class="result-image" alt="Shift graph">
-{% endif %}
-{% endif %}
 {% else %}
-<p class="error">{{ view.error_message or ("The job ended with status " ~ view.status ~ ".") }}</p>
-<p>Reference ID: {{ view.reference_id }}</p>
-{% endif %}
-{% if edit %}
-{% include "_edit_panel.html" %}
+<section class="card result-card">
+    <p class="error">{{ view.error_message or ("The job ended with status " ~ view.status ~ ".") }}</p>
+    <p>Reference ID: {{ view.reference_id }}</p>
+    <p><a href="/analyze">Back to Analyze</a></p>
+</section>
 {% endif %}
 <p>Expires: <time datetime="{{ view.expires_at }}">{{ when(view.expires_at) }}</time></p>
 {% endif %}
@@ -149,6 +191,28 @@ async function poll() {
     }
 }
 setTimeout(poll, 2000);
+</script>
+{% endif %}
+{% if view is defined and view.status %}
+<script>
+(function () {
+    const button = document.getElementById("copy-result-link");
+    const note = document.getElementById("copy-result-status");
+    if (!button) return;
+    button.addEventListener("click", async () => {
+        const url = window.location.href;
+        try {
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                await navigator.clipboard.writeText(url);
+            } else {
+                window.prompt("Copy this result link", url);
+            }
+            if (note) note.hidden = false;
+        } catch (error) {
+            window.prompt("Copy this result link", url);
+        }
+    });
+})();
 </script>
 {% endif %}
 {% endblock %}

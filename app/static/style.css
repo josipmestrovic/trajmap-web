@@ -156,6 +156,42 @@ a {
     margin: var(--space-3) 0;
 }
 
+.result-header,
+.result-card {
+    margin-bottom: var(--space-4);
+}
+
+.result-header h1 {
+    margin-bottom: var(--space-2);
+}
+
+.result-workspace--edit {
+    display: grid;
+    grid-template-columns: minmax(0, 1.4fr) minmax(16rem, 0.8fr);
+    gap: var(--space-5);
+    align-items: start;
+}
+
+.download-list {
+    padding-left: 1.2rem;
+}
+
+.edit-panel h2 {
+    margin-top: 0;
+}
+
+.edit-group {
+    border: 1px solid var(--border-default);
+    border-radius: var(--radius-sm);
+    margin: 0 0 var(--space-4);
+    padding: var(--space-3) var(--space-4);
+}
+
+.edit-group legend {
+    font-weight: var(--font-weight-semibold);
+    padding: 0 var(--space-2);
+}
+
 .limits-table { border-collapse: collapse; margin: 0.5rem 0 1rem; width: 100%; }
 .limits-table th, .limits-table td {
     border: 1px solid var(--border-default);
@@ -301,7 +337,8 @@ a {
     }
 
     .hero,
-    .help-layout {
+    .help-layout,
+    .result-workspace--edit {
         grid-template-columns: 1fr;
     }
 

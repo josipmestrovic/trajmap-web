@@ -194,7 +194,7 @@ curl -I http://localhost:8000/
 
 The first line is `HTTP/1.1 200 OK`.
 
-From an address you allowed through the firewall, open `http://<this-machine>:8000/` in a browser. Open the trajectory map sample link. The analyze form shows the sample file name and does not start a job. Press `Generate map`. The browser then opens `/result/<token>`. You should see `Status: finished`, `Sample data`, a map picture, and a link `map.png`. If you open the page a moment earlier, `Status:` is `running` and the page shows a running clock. It reloads by itself when the status changes and then shows `finished`.
+From an address you allowed through the firewall, open `http://<this-machine>:8000/` in a browser. Open the trajectory map sample link. The analyze form shows the sample file name and does not start a job. Press `Generate map`. The browser then opens `/result/<token>`. You should see `Status: Finished`, `Sample data`, a map picture, and a link `map.png`. If you open the page a moment earlier, `Status:` is `Running` and the page shows a running clock. It reloads by itself when the status changes and then shows `Finished`.
 
 ### 2. Normal job
 
@@ -202,9 +202,9 @@ On the home page, click `Start analysis`. Choose a small trajectory of your own.
 
 You should see `Uploading files...`, then `Running preprocessing...`, then `Running for` and a clock such as `0:12`. When it finishes, the line starts with `Done.` and names the residue count and the frame count, for example `Done. 100 residues, 50 frames.` The numbers come from your file. The line also has links `matrix.csv` and `Aligned trajectory (PDB)`. Click each link. The file downloads.
 
-The Done line links to the result page. Open it. It shows `Continue to trajectory map` and `Continue to shift graph`. Click `Continue to trajectory map`. The analyze page shows only the map and the shift, and a note that the matrix comes from that result. Click `Generate map`. The result page shows `Status: finished`, a map picture, and `map.png` on the same line as its bullet. Click the link. The file downloads.
+The Done line links to the result page. Open it. It shows `Continue to trajectory map` and `Continue to shift graph`. Click `Continue to trajectory map`. The analyze page shows only the map and the shift, and a note that the matrix comes from that result. Click `Generate map`. The result page shows `Status: Finished`, a map picture, and `map.png` on the same line as its bullet. Click the link. The file downloads.
 
-Go back to the preprocessing result. Click `Continue to shift graph`. The trajectory needs at least 10 frames. Set `Residue 1` to 1, `Residue 2` to 1, `Frame 1` to 2, and `Frame 2` to 10. If the Done line showed fewer than 10 frames, set `Frame 2` to that last frame number. Click `Generate shift graph`. The result page shows `Status: finished`, `shift.csv`, and `graph.png`. The file link shares its line with the bullet, and the picture is below that line. Click `graph.png`. The file downloads.
+Go back to the preprocessing result. Click `Continue to shift graph`. The trajectory needs at least 10 frames. Set `Residue 1` to 1, `Residue 2` to 1, `Frame 1` to 2, and `Frame 2` to 10. If the Done line showed fewer than 10 frames, set `Frame 2` to that last frame number. Click `Generate shift graph`. The result page shows `Status: Finished`, `shift.csv`, and `graph.png`. The file link shares its line with the bullet, and the picture is below that line. Click `graph.png`. The file downloads.
 
 ### 3. Timeout
 

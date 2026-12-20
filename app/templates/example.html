@@ -1,61 +1,87 @@
 {% extends "base.html" %}
+{% from "_macros.html" import button %}
 {% block title %}Example {{ analysis }} — TrajMap{% endblock %}
 {% block content %}
-<h1>Example: {{ analysis }}</h1>
-<p>{{ description }}</p>
-<h2>Inputs</h2>
-<ul>
-{% for item in inputs %}
-<li>
-<p>{{ item.display_name }}</p>
-<p>{{ item.description }}</p>
-<p><a href="/samples/files/{{ item.id }}">Download {{ item.filename }}</a></p>
-</li>
-{% endfor %}
-</ul>
-<h2>Parameters</h2>
-{% if parameters %}
-<ul>
-{% for key, value in parameters.items() %}
-<li>{{ key }}: {{ value }}</li>
-{% endfor %}
-</ul>
-{% else %}
-<p>This example uses the two average matrices and writes a CSV.</p>
-{% endif %}
-<h2>Outputs</h2>
-{% if edit %}
-<div id="render-downloads"{% if not edit.render_files %} hidden{% endif %}>
-{% if edit.render_files %}
-{% for item in edit.render_files %}
-<p><a data-render-file="{{ item.name }}" href="/api/examples/{{ analysis }}/renders/{{ edit.last_good_revision }}/{{ item.name }}">{{ item.name }}</a> (<span data-render-size="{{ item.name }}">{{ item.size }}</span> bytes)</p>
-{% endfor %}
-{% elif edit.function == "matrix2map" %}
-<p><a data-render-file="map.png" href="#">map.png</a> (<span data-render-size="map.png"></span> bytes)</p>
-{% else %}
-<p><a data-render-file="graph.png" href="#">graph.png</a> (<span data-render-size="graph.png"></span> bytes)</p>
-<p><a data-render-file="shift.csv" href="#">shift.csv</a> (<span data-render-size="shift.csv"></span> bytes)</p>
-{% endif %}
-</div>
-{% endif %}
-<ul>
-{% for item in outputs %}
-<li>
-{% if item.name.endswith(".png") %}
-{% if edit and edit.last_good_revision %}
-<p><img src="/api/examples/{{ analysis }}/renders/{{ edit.last_good_revision }}/{{ item.name }}" class="result-image" alt="{{ item.name }}"></p>
-{% else %}
-<p><img src="/samples/examples/{{ analysis }}/{{ item.name }}" class="result-image" alt="{{ item.name }}"></p>
-{% endif %}
-{% endif %}
-<p><a {% if edit and item.name in ("map.png", "graph.png", "shift.csv") %}data-render-file="{{ item.name }}"{% endif %} href="/samples/examples/{{ analysis }}/{{ item.name }}">{{ item.name }}</a> ({% if edit and item.name in ("map.png", "graph.png", "shift.csv") %}<span data-render-size="{{ item.name }}">{{ item.size_bytes }}</span>{% else %}{{ item.size_bytes }}{% endif %} bytes)</p>
-</li>
-{% endfor %}
-</ul>
-{% if edit %}
-{% include "_edit_panel.html" %}
-{% endif %}
-<p><a href="/samples">Back to samples</a></p>
+{% set titles = {
+    "preprocessing": "Preprocessing",
+    "map": "Trajectory map",
+    "shift": "Shift graph",
+    "average": "Matrix average",
+    "difference": "Difference",
+} %}
+<header class="result-header card">
+    <h1>Example: {{ titles.get(analysis, analysis) }}</h1>
+    <p>{{ description }}</p>
+    <p class="hero-actions">
+        {{ button("Try this sample", href="/analyze?sample=" ~ analysis) }}
+        {{ button("Back to samples", variant="secondary", href="/samples") }}
+    </p>
+</header>
+
+<section class="card result-card">
+    <h2>Inputs</h2>
+    <ul class="download-list">
+    {% for item in inputs %}
+    <li>
+        <p><strong>{{ item.display_name }}</strong></p>
+        <p>{{ item.description }}</p>
+        <p><a href="/samples/files/{{ item.id }}">Download {{ item.filename }}</a></p>
+    </li>
+    {% endfor %}
+    </ul>
+</section>
+
+<section class="card result-card">
+    <h2>Parameters</h2>
+    {% if parameters %}
+    <table class="table">
+        <tbody>
+        {% for key, value in parameters.items() %}
+            <tr><th>{{ key }}</th><td>{{ value }}</td></tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    {% else %}
+    <p>This example uses the two average matrices and writes a CSV.</p>
+    {% endif %}
+</section>
+
+<section class="card result-card">
+    <h2>Outputs</h2>
+    {% if analysis == "difference" %}
+    <p>This example publishes <code>difference.csv</code> only. There is no difference heatmap.</p>
+    {% endif %}
+    {% if edit %}
+    <div id="render-downloads" hidden></div>
+    {% endif %}
+    <div class="result-workspace{% if edit %} result-workspace--edit{% endif %}">
+        <div class="result-main">
+            <ul class="download-list">
+            {% for item in outputs %}
+            <li>
+            {% if item.name.endswith(".png") %}
+            {% if edit and edit.last_good_revision %}
+            <p><img src="/api/examples/{{ analysis }}/renders/{{ edit.last_good_revision }}/{{ item.name }}" class="result-image" alt="{{ item.name }}"></p>
+            {% else %}
+            <p><img src="/samples/examples/{{ analysis }}/{{ item.name }}" class="result-image" alt="{{ item.name }}"></p>
+            {% endif %}
+            {% endif %}
+            {% if edit and item.name in ("map.png", "graph.png", "shift.csv") and edit.last_good_revision %}
+            <p><a data-render-file="{{ item.name }}" href="/api/examples/{{ analysis }}/renders/{{ edit.last_good_revision }}/{{ item.name }}">{{ item.name }}</a> (<span data-render-size="{{ item.name }}">{{ render_sizes.get(item.name, item.size_bytes) }}</span> bytes)</p>
+            {% elif edit and item.name in ("map.png", "graph.png", "shift.csv") %}
+            <p><a data-render-file="{{ item.name }}" href="/samples/examples/{{ analysis }}/{{ item.name }}">{{ item.name }}</a> (<span data-render-size="{{ item.name }}">{{ item.size_bytes }}</span> bytes)</p>
+            {% else %}
+            <p><a href="/samples/examples/{{ analysis }}/{{ item.name }}">{{ item.name }}</a> ({{ item.size_bytes }} bytes)</p>
+            {% endif %}
+            </li>
+            {% endfor %}
+            </ul>
+        </div>
+        {% if edit %}
+        {% include "_edit_panel.html" %}
+        {% endif %}
+    </div>
+</section>
 {% endblock %}
 {% block scripts %}
 {% if edit %}
