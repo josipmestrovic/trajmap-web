@@ -42,6 +42,12 @@
     color: var(--brand-accent);
 }
 
+.site-header a:focus-visible,
+.site-header .header-logo:focus-visible {
+    outline: var(--focus-ring-on-brand);
+    outline-offset: var(--focus-offset);
+}
+
 .site-nav {
     display: flex;
     flex-wrap: wrap;

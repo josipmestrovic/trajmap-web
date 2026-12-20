@@ -39,7 +39,8 @@
     --brand-primary-hover: #1e1b4d;
     --brand-primary-soft: #eef0f8;
     --brand-accent: #19b59f;
-    --brand-accent-dark: #118a79;
+    /* Darker than the plan swatch #118a79 so body and footer links meet WCAG AA. */
+    --brand-accent-dark: #0f6b5c;
     --brand-accent-soft: #e7f7f4;
     --color-brand-primary: var(--brand-primary);
     --color-brand-accent: var(--brand-accent);
@@ -92,7 +93,8 @@
     --shadow-sm: 0 1px 2px rgba(39, 35, 96, 0.08);
     --container-max: 1200px;
     --header-logo-height: 38px;
-    --focus-ring: 2px solid var(--brand-accent);
+    --focus-ring: 2px solid var(--brand-primary);
+    --focus-ring-on-brand: 2px solid var(--brand-accent);
     --focus-offset: 2px;
 
     /* Compatibility aliases used by the current page stylesheet. */

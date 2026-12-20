@@ -126,6 +126,7 @@ def test_frontend_files_do_not_load_external_fonts_or_cdns():
     assert "font-display: swap" in tokens
     assert "--brand-primary: #272360" in tokens
     assert "--brand-accent: #19b59f" in tokens
+    assert "--brand-accent-dark: #0f6b5c" in tokens
     assert (ROOT / "app" / "static" / "fonts" / "OFL.txt").read_text(encoding="utf-8").startswith(
         "Copyright (c) 2016 The Inter Project Authors"
     )
