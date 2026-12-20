@@ -55,7 +55,7 @@ def landing():
 
 @pages_bp.route("/analyze")
 def analyze():
-    return render_template("analyze.html")
+    return render_template("analyze.html", limits=current_limits())
 
 
 @pages_bp.route("/help")

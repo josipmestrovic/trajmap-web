@@ -68,7 +68,89 @@ a {
 
 .field-error { margin: 0.25rem 0 0.5rem; }
 
-.upload-note { margin: 0.25rem 0 0.5rem; }
+.upload-note { margin: 0.25rem 0 0.5rem; color: var(--text-secondary); }
+
+.sample-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-3) var(--space-4);
+    margin-bottom: var(--space-4);
+}
+
+.analysis-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    margin-bottom: var(--space-4);
+}
+
+.analysis-tab {
+    min-height: 2.5rem;
+    padding: 0.5rem 0.9rem;
+    border: 1px solid var(--border-default);
+    border-radius: var(--radius-sm);
+    background: var(--bg-surface);
+    color: var(--text-primary);
+    font: var(--font-weight-medium) var(--font-size-body) / 1 var(--font-sans);
+    cursor: pointer;
+}
+
+.analysis-tab[aria-selected="true"] {
+    background: var(--brand-primary);
+    border-color: var(--brand-primary);
+    color: #ffffff;
+}
+
+.analysis-tab:focus-visible {
+    outline: var(--focus-ring);
+    outline-offset: var(--focus-offset);
+}
+
+.upload-card {
+    display: block;
+    margin: var(--space-3) 0;
+    padding: var(--space-4);
+    border: 1px dashed var(--border-strong);
+    border-radius: var(--radius-md);
+    background: var(--bg-subtle);
+}
+
+.upload-card.is-drop {
+    border-color: var(--brand-accent);
+    background: var(--brand-accent-soft);
+}
+
+.upload-card input[type="file"] {
+    margin-top: var(--space-2);
+}
+
+.job-status {
+    min-height: 1.5rem;
+    margin-top: var(--space-3);
+}
+
+.check-row {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-2);
+    margin: var(--space-3) 0;
+}
+
+#multi-chain-dialog {
+    max-width: 36rem;
+    padding: var(--space-5);
+    border: 1px solid var(--border-default);
+    border-radius: var(--radius-md);
+    color: var(--text-primary);
+}
+
+#multi-chain-dialog::backdrop {
+    background: rgba(39, 35, 96, 0.45);
+}
+
+.average-row {
+    margin: var(--space-3) 0;
+}
 
 .limits-table { border-collapse: collapse; margin: 0.5rem 0 1rem; width: 100%; }
 .limits-table th, .limits-table td {
