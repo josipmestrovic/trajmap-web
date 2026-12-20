@@ -1,0 +1,284 @@
+/* Shared shell and reusable pieces for later page redesigns. */
+
+.skip-link {
+    position: absolute;
+    left: var(--space-4);
+    top: -3rem;
+    z-index: 20;
+    padding: var(--space-2) var(--space-3);
+    background: var(--bg-surface);
+    color: var(--brand-primary);
+    border-radius: var(--radius-sm);
+}
+
+.skip-link:focus {
+    top: var(--space-2);
+}
+
+.site-header {
+    background: var(--brand-primary);
+    color: #ffffff;
+}
+
+.site-header-inner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-4) var(--space-5);
+    min-height: 64px;
+}
+
+.site-header .brand {
+    font-family: var(--font-mono);
+    font-weight: var(--font-weight-bold);
+    font-size: 1.25rem;
+    letter-spacing: 0.02em;
+    text-decoration: none;
+    color: #ffffff;
+}
+
+.site-header .brand:hover,
+.site-header .brand:focus-visible {
+    color: var(--brand-accent);
+}
+
+.site-nav {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-4);
+    margin-left: auto;
+}
+
+.site-nav a {
+    color: #ffffff;
+    text-decoration: none;
+    font-weight: var(--font-weight-medium);
+}
+
+.site-nav a:hover,
+.site-nav a[aria-current="page"] {
+    color: var(--brand-accent);
+}
+
+.site-nav a[aria-current="page"] {
+    text-decoration: underline;
+    text-underline-offset: 0.3em;
+}
+
+.header-logo {
+    display: inline-flex;
+    align-items: center;
+    margin-left: var(--space-2);
+}
+
+.header-logo img {
+    display: block;
+    height: var(--header-logo-height);
+    width: auto;
+}
+
+.site-footer {
+    margin-top: var(--space-8);
+    background: var(--bg-subtle);
+    color: var(--text-secondary);
+    font-size: var(--font-size-small);
+    border-top: 1px solid var(--border-default);
+}
+
+.site-footer-inner {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-3) var(--space-5);
+    align-items: center;
+    justify-content: space-between;
+    padding-top: var(--space-4);
+    padding-bottom: var(--space-4);
+}
+
+.site-footer p {
+    margin: 0;
+}
+
+.site-footer nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-3) var(--space-4);
+}
+
+.site-footer a {
+    color: var(--brand-accent-dark);
+}
+
+.btn,
+.button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-2);
+    min-height: 2.5rem;
+    padding: 0.5rem 1rem;
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
+    font: var(--font-weight-semibold) var(--font-size-body) / 1 var(--font-sans);
+    text-decoration: none;
+    cursor: pointer;
+}
+
+.btn--primary,
+.button {
+    background: var(--brand-primary);
+    color: #ffffff;
+    border-color: var(--brand-primary);
+}
+
+.btn--primary:hover,
+.button:hover {
+    background: var(--brand-primary-hover);
+    border-color: var(--brand-primary-hover);
+    opacity: 1;
+}
+
+.btn--secondary {
+    background: var(--bg-surface);
+    color: var(--brand-primary);
+    border-color: var(--brand-primary);
+}
+
+.btn--secondary:hover {
+    background: var(--brand-primary-soft);
+}
+
+.btn--ghost {
+    background: transparent;
+    color: var(--brand-accent-dark);
+    border-color: transparent;
+    text-decoration: underline;
+}
+
+.btn:disabled,
+.button:disabled,
+.button:disabled:hover {
+    background: var(--bg-subtle);
+    color: var(--text-muted);
+    border-color: var(--border-default);
+    cursor: not-allowed;
+}
+
+.badge {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    padding: 0.15rem 0.55rem;
+    border: 1px solid var(--border-default);
+    border-radius: 999px;
+    font-size: var(--font-size-small);
+    font-weight: var(--font-weight-semibold);
+    background: var(--bg-subtle);
+    color: var(--text-primary);
+}
+
+.badge--queued,
+.badge--running,
+.badge--info {
+    background: var(--status-info-bg);
+    color: var(--status-info-text);
+    border-color: var(--status-info-border);
+}
+
+.badge--finished,
+.badge--success {
+    background: var(--status-success-bg);
+    color: var(--status-success-text);
+    border-color: var(--status-success-border);
+}
+
+.badge--failed,
+.badge--error {
+    background: var(--status-error-bg);
+    color: var(--status-error-text);
+    border-color: var(--status-error-border);
+}
+
+.badge--warning {
+    background: var(--status-warning-bg);
+    color: var(--status-warning-text);
+    border-color: var(--status-warning-border);
+}
+
+.card {
+    background: var(--bg-surface);
+    border: 1px solid var(--border-default);
+    border-radius: var(--radius-md);
+    padding: var(--space-5);
+    box-shadow: var(--shadow-sm);
+}
+
+.alert {
+    padding: var(--space-3) var(--space-4);
+    border: 1px solid var(--border-default);
+    border-radius: var(--radius-sm);
+    background: var(--status-info-bg);
+    color: var(--status-info-text);
+}
+
+.alert--error {
+    background: var(--status-error-bg);
+    color: var(--status-error-text);
+    border-color: var(--status-error-border);
+}
+
+.alert--warning {
+    background: var(--status-warning-bg);
+    color: var(--status-warning-text);
+    border-color: var(--status-warning-border);
+}
+
+.alert--success {
+    background: var(--status-success-bg);
+    color: var(--status-success-text);
+    border-color: var(--status-success-border);
+}
+
+.field {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    margin: var(--space-3) 0;
+}
+
+.field input,
+.field select,
+.field textarea {
+    min-height: 2.5rem;
+    padding: 0.5rem 0.75rem;
+    border: 1px solid var(--border-default);
+    border-radius: var(--radius-sm);
+    font: inherit;
+    color: var(--text-primary);
+    background: var(--bg-surface);
+}
+
+.table {
+    width: 100%;
+    border-collapse: collapse;
+}
+
+.table th,
+.table td {
+    border: 1px solid var(--border-default);
+    padding: 0.4rem 0.7rem;
+    text-align: left;
+}
+
+a:focus-visible,
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+.btn:focus-visible,
+.button:focus-visible,
+.skip-link:focus-visible {
+    outline: var(--focus-ring);
+    outline-offset: var(--focus-offset);
+}

@@ -1,0 +1,18 @@
+{# Reusable UI pieces for later page redesigns. Current pages still use plain markup. #}
+
+{% macro button(label, variant="primary", href=None, type="button", disabled=False, extra_class="") %}
+{% set classes = "btn btn--" ~ variant ~ ((" " ~ extra_class) if extra_class else "") %}
+{% if href %}
+<a class="{{ classes }}" href="{{ href }}"{% if disabled %} aria-disabled="true"{% endif %}>{{ label }}</a>
+{% else %}
+<button class="{{ classes }}" type="{{ type }}"{% if disabled %} disabled{% endif %}>{{ label }}</button>
+{% endif %}
+{% endmacro %}
+
+{% macro badge(label, kind="info") %}
+<span class="badge badge--{{ kind }}">{{ label }}</span>
+{% endmacro %}
+
+{% macro alert(body, kind="info") %}
+<div class="alert alert--{{ kind }}" role="status">{{ body }}</div>
+{% endmacro %}

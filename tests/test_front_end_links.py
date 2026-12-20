@@ -39,3 +39,93 @@ def test_the_front_end_has_no_old_result_links():
     paths += list((ROOT / "app" / "templates").glob("*.html"))
     offenders = [path.name for path in paths if _old_result_link(path.read_text(encoding="utf-8"))]
     assert offenders == []
+
+
+_EXTERNAL_FONT = (
+    "fonts.googleapis.com",
+    "fonts.gstatic.com",
+    "googleapis.com",
+    "cdn.jsdelivr.net",
+    "unpkg.com",
+)
+
+
+def _frontend_text_files():
+    static = ROOT / "app" / "static"
+    paths = list(static.glob("*.css"))
+    paths += list((static / "css").glob("*.css"))
+    paths += list(static.glob("*.js"))
+    paths += list((ROOT / "app" / "templates").glob("*.html"))
+    return paths
+
+
+def test_the_shell_uses_self_hosted_assets_and_the_brand_links():
+    from app import create_app
+
+    client = create_app().test_client()
+    landing = client.get("/").get_data(as_text=True)
+    analyze = client.get("/analyze").get_data(as_text=True)
+    samples = client.get("/samples").get_data(as_text=True)
+    help_page = client.get("/help").get_data(as_text=True)
+
+    for page in (landing, analyze, samples, help_page):
+        assert 'href="#main"' in page
+        assert "Skip to content" in page
+        assert 'class="site-header"' in page
+        assert 'class="brand"' in page
+        assert "TrajMap" in page
+        assert 'alt="MI-DNA Disc"' in page
+        assert 'href="https://www.midnadisc.eu/"' in page
+        assert 'target="_blank"' in page
+        assert 'rel="noopener noreferrer"' in page
+        assert "img/mi-dna-disc-negative-colour.png" in page
+        assert "img/favicon.png" in page
+        assert "img/favicon-192.png" in page
+        assert "css/tokens.css" in page
+        assert "css/components.css" in page
+        assert "University of Zagreb, Faculty of Science · MI-DNA Disc" in page
+        assert 'href="https://github.com/josipmestrovic/trajmap-web"' in page
+        assert 'href="https://github.com/josipmestrovic/trajmap-web/blob/main/LICENSE"' in page
+        assert 'href="https://doi.org/10.1093/nargab/lqad114"' in page
+        assert "TrajMap webserver" not in page
+
+    assert 'href="/analyze" aria-current="page"' in analyze
+    assert 'href="/samples" aria-current="page"' in samples
+    assert 'href="/help" aria-current="page"' in help_page
+    assert 'aria-current="page"' not in landing
+
+    for path in (
+        "/static/css/tokens.css",
+        "/static/css/components.css",
+        "/static/style.css",
+        "/static/fonts/Inter-Regular.woff2",
+        "/static/fonts/Inter-Medium.woff2",
+        "/static/fonts/Inter-SemiBold.woff2",
+        "/static/fonts/Inter-Bold.woff2",
+        "/static/fonts/OFL.txt",
+        "/static/img/favicon.png",
+        "/static/img/favicon-192.png",
+        "/static/img/mi-dna-disc-negative-colour.png",
+        "/static/img/trajmap-wordmark-white.png",
+        "/static/img/trajmap-wordmark-dark.png",
+    ):
+        response = client.get(path)
+        assert response.status_code == 200, path
+        assert response.data, path
+
+
+def test_frontend_files_do_not_load_external_fonts_or_cdns():
+    offenders = []
+    for path in _frontend_text_files():
+        text = path.read_text(encoding="utf-8")
+        if any(host in text for host in _EXTERNAL_FONT):
+            offenders.append(path.name)
+    assert offenders == []
+    tokens = (ROOT / "app" / "static" / "css" / "tokens.css").read_text(encoding="utf-8")
+    assert 'font-family: "Inter"' in tokens
+    assert "font-display: swap" in tokens
+    assert "--brand-primary: #272360" in tokens
+    assert "--brand-accent: #19b59f" in tokens
+    assert (ROOT / "app" / "static" / "fonts" / "OFL.txt").read_text(encoding="utf-8").startswith(
+        "Copyright (c) 2016 The Inter Project Authors"
+    )

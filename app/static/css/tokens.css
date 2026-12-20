@@ -1,0 +1,104 @@
+/* Self-hosted Inter v4.1. No external font host is used. */
+@font-face {
+    font-family: "Inter";
+    src: url("../fonts/Inter-Regular.woff2") format("woff2");
+    font-weight: 400;
+    font-style: normal;
+    font-display: swap;
+}
+
+@font-face {
+    font-family: "Inter";
+    src: url("../fonts/Inter-Medium.woff2") format("woff2");
+    font-weight: 500;
+    font-style: normal;
+    font-display: swap;
+}
+
+@font-face {
+    font-family: "Inter";
+    src: url("../fonts/Inter-SemiBold.woff2") format("woff2");
+    font-weight: 600;
+    font-style: normal;
+    font-display: swap;
+}
+
+@font-face {
+    font-family: "Inter";
+    src: url("../fonts/Inter-Bold.woff2") format("woff2");
+    font-weight: 700;
+    font-style: normal;
+    font-display: swap;
+}
+
+:root {
+    --font-sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --font-mono: Consolas, "Cascadia Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+    --brand-primary: #272360;
+    --brand-primary-hover: #1e1b4d;
+    --brand-primary-soft: #eef0f8;
+    --brand-accent: #19b59f;
+    --brand-accent-dark: #118a79;
+    --brand-accent-soft: #e7f7f4;
+    --color-brand-primary: var(--brand-primary);
+    --color-brand-accent: var(--brand-accent);
+
+    --bg-page: #f8f9fc;
+    --bg-surface: #ffffff;
+    --bg-subtle: #f1f3f8;
+    --text-primary: #1a1d26;
+    --text-secondary: #4a5060;
+    --text-muted: #687082;
+    --border-default: #d6dae6;
+    --border-strong: #9ca3b8;
+
+    --status-success-bg: #e7f7f0;
+    --status-success-text: #0f6b48;
+    --status-success-border: #8ad3b6;
+    --status-error-bg: #fdf0f2;
+    --status-error-text: #a61b2b;
+    --status-error-border: #e5a3ac;
+    --status-info-bg: #eef3fb;
+    --status-info-text: #272360;
+    --status-info-border: #b5c3e0;
+    --status-warning-bg: #fef7e6;
+    --status-warning-text: #8a5600;
+    --status-warning-border: #ecc87a;
+
+    --font-size-display: 2.5rem;
+    --font-size-h1: 2rem;
+    --font-size-h2: 1.5rem;
+    --font-size-h3: 1.125rem;
+    --font-size-body: 1rem;
+    --font-size-small: 0.875rem;
+    --font-weight-regular: 400;
+    --font-weight-medium: 500;
+    --font-weight-semibold: 600;
+    --font-weight-bold: 700;
+    --line-height-tight: 1.2;
+    --line-height-base: 1.5;
+
+    --space-1: 0.25rem;
+    --space-2: 0.5rem;
+    --space-3: 0.75rem;
+    --space-4: 1rem;
+    --space-5: 1.5rem;
+    --space-6: 2rem;
+    --space-8: 3rem;
+
+    --radius-sm: 4px;
+    --radius-md: 8px;
+    --shadow-sm: 0 1px 2px rgba(39, 35, 96, 0.08);
+    --container-max: 1200px;
+    --header-logo-height: 38px;
+    --focus-ring: 2px solid var(--brand-accent);
+    --focus-offset: 2px;
+
+    /* Compatibility aliases used by the current page stylesheet. */
+    --fg: var(--text-primary);
+    --bg: var(--bg-surface);
+    --accent: var(--brand-primary);
+    --border: var(--border-default);
+    --error: var(--status-error-text);
+}
