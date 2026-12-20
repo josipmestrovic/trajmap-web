@@ -1,0 +1,427 @@
+"""Headless Chromium tests for app/static/analyze.js.
+
+Upload, job create, and job poll are mocked. The page itself is the real
+Flask app. A missing Chromium skips these tests on a laptop and fails in CI.
+"""
+
+from __future__ import annotations
+
+import sys
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from browser_helpers import (  # noqa: E402
+    CHILD_TOKEN,
+    TOKEN,
+    AnalyzeApi,
+    install_api,
+    require_chromium,
+    start_live_server,
+)
+
+SECTIONS = {
+    "preprocessing": "preprocess-section",
+    "map": "map-section",
+    "shift": "shift-section",
+    "average": "average-section",
+    "difference": "difference-section",
+}
+
+
+@pytest.fixture(scope="module")
+def chromium_ready():
+    require_chromium()
+
+
+@pytest.fixture
+def live_server(chromium_ready):
+    server, base = start_live_server()
+    try:
+        yield base
+    finally:
+        server.shutdown()
+
+
+@pytest.fixture
+def page(live_server):
+    from playwright.sync_api import sync_playwright
+
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(headless=True)
+        context = browser.new_context()
+        opened = context.new_page()
+        opened.base_url = live_server
+        try:
+            yield opened
+        finally:
+            context.close()
+            browser.close()
+
+
+@pytest.fixture
+def api(page):
+    mocked = AnalyzeApi()
+    install_api(page, mocked)
+    return mocked
+
+
+def _goto(page, path="/analyze"):
+    page.goto(page.base_url + path, wait_until="domcontentloaded")
+    page.wait_for_selector("#tab-map")
+
+
+def _visible(page, analysis):
+    section = page.locator("#" + SECTIONS[analysis])
+    assert section.is_visible()
+    assert page.locator("#tab-" + analysis).get_attribute("aria-selected") == "true"
+    for key, section_id in SECTIONS.items():
+        if key != analysis:
+            assert page.locator("#" + section_id).is_hidden()
+
+
+def _tiny(tmp_path, name, text="ATOM\n"):
+    path = tmp_path / name
+    path.write_text(text, encoding="utf-8")
+    return str(path)
+
+
+def _csv(tmp_path, name):
+    return _tiny(tmp_path, name, "1,2\n,3\n")
+
+
+def test_tabs_switch_between_the_five_analyses(page):
+    _goto(page)
+    _visible(page, "preprocessing")
+    for analysis in ("map", "shift", "average", "difference", "preprocessing"):
+        page.locator("#tab-" + analysis).click()
+        _visible(page, analysis)
+
+
+def test_type_shift_opens_the_shift_tab(page):
+    _goto(page, "/analyze?type=shift")
+    _visible(page, "shift")
+
+
+def test_an_unknown_type_opens_preprocessing(page):
+    _goto(page, "/analyze?type=unknown")
+    _visible(page, "preprocessing")
+
+
+def test_the_multi_chain_dialog_opens_and_closes(page):
+    _goto(page)
+    dialog = page.locator("#multi-chain-dialog")
+    assert dialog.is_hidden()
+    page.locator("#multi-chain-open").click()
+    assert dialog.is_visible()
+    page.locator("#multi-chain-dialog button").click()
+    assert dialog.is_hidden()
+
+
+def test_preprocessing_uses_the_topology_when_the_trajectory_is_empty(page, api, tmp_path):
+    api.upload_body = {
+        "path": "uploads/mock_topology.pdb",
+        "name": "topology.pdb",
+        "size_bytes": 12,
+        "detected": {"n_residues": 60, "n_frames": 50},
+    }
+    _goto(page)
+    page.locator("#topology-file").set_input_files(_tiny(tmp_path, "topology.pdb"))
+    page.wait_for_selector("text=Detected: 60 residues, 50 frames.")
+    page.locator("#preproc-run").click()
+    page.wait_for_selector("text=Open the result")
+    assert api.jobs[0]["function"] == "preprocess"
+    assert api.jobs[0]["params"]["topology_path"] == "uploads/mock_topology.pdb"
+    assert api.jobs[0]["params"]["trajectory_path"] == "uploads/mock_topology.pdb"
+    status = page.locator("#preproc-status")
+    assert "Done. 60 residues, 50 frames." in status.inner_text()
+    assert status.locator("a", has_text="Aligned trajectory (PDB)").get_attribute("href") == (
+        f"/api/results/{TOKEN}/traj2pdb_output.pdb"
+    )
+    assert status.locator("a", has_text="Open the result").get_attribute("href") == f"/result/{TOKEN}"
+
+
+def test_preprocessing_polls_queued_and_running_then_finishes(page, api, tmp_path):
+    started = (datetime.now(timezone.utc) - timedelta(seconds=75)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    api.poll_queue = [
+        {"status": "queued"},
+        {"status": "running", "started_at": started},
+        {
+            "status": "finished",
+            "metadata": {"n_residues": 4, "n_frames": 2},
+            "outputs": [{"id": "matrix.csv", "label": "matrix.csv", "size_bytes": 8}],
+        },
+    ]
+    _goto(page)
+    page.locator("#topology-file").set_input_files(_tiny(tmp_path, "topology.pdb"))
+    page.wait_for_selector(".upload-note")
+    page.locator("#preproc-run").click()
+    page.wait_for_selector("text=Running for")
+    clock = page.locator("#preproc-status").inner_text()
+    assert clock.startswith("Running for ")
+    page.wait_for_selector("text=Open the result")
+    assert "Done. 4 residues, 2 frames." in page.locator("#preproc-status").inner_text()
+
+
+def test_seismic_colormap_keeps_a_symmetric_range(page):
+    _goto(page)
+    page.locator("#tab-map").click()
+    page.locator("#map-cmap").select_option("1")
+    assert page.locator("#map-vmin").input_value() == "-7"
+    assert page.locator("#map-vmax").input_value() == "7"
+    page.locator("#map-vmax").fill("3")
+    page.locator("#map-vmax").dispatch_event("input")
+    assert page.locator("#map-vmin").input_value() == "-3"
+    assert page.locator("#map-vmax").input_value() == "3"
+    page.locator("#map-cmap").select_option("3")
+    assert page.locator("#map-vmin").input_value() == "-3"
+    page.locator("#map-cmap").select_option("0")
+    assert page.locator("#map-vmin").input_value() == "-3"
+    page.locator("#map-cmap").select_option("1")
+    page.locator("#map-vmin").fill("-7")
+    page.locator("#map-vmax").fill("7")
+    page.reload()
+    page.locator("#tab-map").click()
+    page.locator("#map-cmap").select_option("1")
+    page.locator("#map-cmap").select_option("2")
+    assert page.locator("#map-vmin").input_value() == "0"
+    assert page.locator("#map-vmax").input_value() == "7"
+
+
+def test_from_mode_hides_other_analyses_and_prefills_the_shift(page, api):
+    api.poll_body = {
+        "status": "finished",
+        "metadata": {"n_residues": 60, "n_frames": 50},
+        "outputs": [{"id": "matrix.csv", "label": "matrix.csv", "size_bytes": 8}],
+    }
+    _goto(page, f"/analyze?from={TOKEN}")
+    page.wait_for_selector("#from-note")
+    assert page.locator("#from-note").inner_text() == (
+        "The matrix comes from the finished preprocessing result."
+    )
+    assert page.locator("#tab-preprocessing").is_hidden()
+    assert page.locator("#tab-average").is_hidden()
+    assert page.locator("#tab-difference").is_hidden()
+    assert page.locator("#map-section .matrix-file").is_hidden()
+    _visible(page, "map")
+    page.locator("#tab-shift").click()
+    page.wait_for_function("document.getElementById('res2').value === '60'")
+    assert page.locator("#res1").input_value() == "1"
+    assert page.locator("#res2").input_value() == "60"
+    assert page.locator("#time1").input_value() == "2"
+    assert page.locator("#time2").input_value() == "51"
+
+
+def test_from_and_type_shift_opens_the_shift_tab(page, api):
+    api.poll_body = {
+        "status": "finished",
+        "metadata": {"n_residues": 12, "n_frames": 9},
+    }
+    _goto(page, f"/analyze?from={TOKEN}&type=shift")
+    page.wait_for_selector("#from-note")
+    _visible(page, "shift")
+
+
+def test_from_mode_submits_from_token_for_map_and_shift(page, api):
+    api.poll_body = {
+        "status": "finished",
+        "metadata": {"n_residues": 8, "n_frames": 6},
+    }
+    _goto(page, f"/analyze?from={TOKEN}")
+    page.wait_for_selector("#from-note")
+    page.locator("#map-run").click()
+    page.wait_for_url("**/result/**")
+    assert api.jobs[0]["function"] == "matrix2map"
+    assert api.jobs[0]["from_token"] == TOKEN
+    assert "csv_path" not in api.jobs[0]["params"]
+
+    api.jobs.clear()
+    _goto(page, f"/analyze?from={TOKEN}&type=shift")
+    page.wait_for_selector("#from-note")
+    page.locator("#shift-run").click()
+    page.wait_for_url("**/result/**")
+    assert api.jobs[0]["function"] == "shift"
+    assert api.jobs[0]["from_token"] == TOKEN
+
+
+def test_shift_payload_sends_title_label_roll_avg_and_optional_limits(page, api, tmp_path):
+    _goto(page)
+    page.locator("#tab-shift").click()
+    page.locator("#shift-csv-file").set_input_files(_csv(tmp_path, "matrix.csv"))
+    page.wait_for_selector("#shift-section .upload-note")
+    page.locator("#shift-title").fill("Residues 1-2")
+    page.locator("#shift-label").fill("pair")
+    page.locator("#roll-avg").fill("")
+    page.locator("#y-min").fill("0")
+    page.locator("#y-max").fill("2")
+    page.locator("#shift-color").select_option("purple")
+    page.locator("#shift-run").click()
+    page.wait_for_url("**/result/**")
+    params = api.jobs[0]["params"]
+    assert params["title"] == "Residues 1-2"
+    assert params["label"] == "pair"
+    assert params["roll_avg"] == 0
+    assert params["y_min"] == 0
+    assert params["y_max"] == 2
+    assert params["color"] == "purple"
+
+
+def test_average_reads_the_cap_and_stops_at_the_limit(page):
+    _goto(page)
+    page.locator("#tab-average").click()
+    cap = int(page.locator("#average-section").get_attribute("data-average-cap"))
+    page.wait_for_function(
+        "cap => document.getElementById('average-intro').textContent.includes(String(cap))",
+        arg=cap,
+    )
+    while page.locator("#average-extra .average-row").count() + 2 < cap:
+        page.locator("#average-add").click()
+    assert page.locator("#average-add").is_disabled()
+    assert page.locator("#average-limit").is_visible()
+    page.locator("#average-extra .remove-row").first.click()
+    assert page.locator("#average-add").is_enabled()
+    assert page.locator("#average-limit").is_hidden()
+
+
+def test_average_shows_indexed_errors_and_clears_them_on_edit(page, api, tmp_path):
+    api.create_status = 422
+    api.create_body = {
+        "error": "Matrix A is not a matrix.",
+        "fields": {
+            "csv_paths[0]": "Matrix A failed.",
+            "csv_paths[1]": "Matrix B failed.",
+            "csv_paths[2]": "Matrix C failed.",
+            "csv_paths": "The matrices do not match.",
+        },
+    }
+    _goto(page)
+    page.locator("#tab-average").click()
+    page.locator("#average-add").click()
+    page.locator("#matrix-a-file").set_input_files(_csv(tmp_path, "a.csv"))
+    page.locator("#matrix-b-file").set_input_files(_csv(tmp_path, "b.csv"))
+    page.locator("#average-extra input[type=file]").set_input_files(_csv(tmp_path, "c.csv"))
+    page.locator("#average-comparable").check()
+    page.locator("#average-run").click()
+    page.wait_for_selector("#average-section [data-error-for='csv_paths[0]']:not([hidden])")
+    assert page.locator("#average-section [data-error-for='csv_paths[0]']").inner_text() == "Matrix A failed."
+    assert page.locator("#average-section [data-error-for='csv_paths[1]']").inner_text() == "Matrix B failed."
+    assert page.locator("#average-section [data-error-for='csv_paths[2]']").inner_text() == "Matrix C failed."
+    assert page.locator("#average-section [data-error-for='csv_paths']").inner_text() == (
+        "The matrices do not match."
+    )
+    page.locator("#matrix-a-file").set_input_files(_csv(tmp_path, "a2.csv"))
+    page.wait_for_function(
+        "document.querySelector(\"#average-section [data-error-for='csv_paths[0]']\").hidden"
+    )
+    assert page.locator("#average-section [data-error-for='csv_paths']").is_hidden()
+
+
+def test_average_navigates_when_average_csv_is_present(page, api, tmp_path):
+    api.poll_body = {
+        "status": "finished",
+        "outputs": [{"id": "average.csv", "label": "average.csv", "size_bytes": 9}],
+    }
+    _goto(page)
+    page.locator("#tab-average").click()
+    page.locator("#matrix-a-file").set_input_files(_csv(tmp_path, "a.csv"))
+    page.locator("#matrix-b-file").set_input_files(_csv(tmp_path, "b.csv"))
+    page.locator("#average-comparable").check()
+    page.locator("#average-run").click()
+    page.wait_for_url("**/result/**")
+    assert api.jobs[0]["params"]["comparable_confirmed"] is True
+    assert len(api.jobs[0]["params"]["csv_paths"]) == 2
+
+
+def test_average_reports_a_missing_average_file(page, api, tmp_path):
+    api.poll_body = {"status": "finished", "outputs": []}
+    _goto(page)
+    page.locator("#tab-average").click()
+    page.locator("#matrix-a-file").set_input_files(_csv(tmp_path, "a.csv"))
+    page.locator("#matrix-b-file").set_input_files(_csv(tmp_path, "b.csv"))
+    page.locator("#average-comparable").check()
+    page.locator("#average-run").click()
+    page.wait_for_selector("text=The average file is missing.")
+    assert "/analyze" in page.url
+
+
+def test_difference_uploads_both_matrices_and_opens_the_result(page, api, tmp_path):
+    api.poll_body = {
+        "status": "finished",
+        "outputs": [{"id": "difference.csv", "label": "difference.csv", "size_bytes": 9}],
+    }
+    _goto(page)
+    page.locator("#tab-difference").click()
+    page.locator("#diff-a-file").set_input_files(_csv(tmp_path, "a.csv"))
+    page.locator("#diff-b-file").set_input_files(_csv(tmp_path, "b.csv"))
+    page.locator("#difference-comparable").check()
+    page.locator("#subtract-run").click()
+    page.wait_for_url("**/result/**")
+    params = api.jobs[0]["params"]
+    assert api.jobs[0]["function"] == "matrix_subtract"
+    assert params["comparable_confirmed"] is True
+    assert params["csv_path_a"]
+    assert params["csv_path_b"]
+
+
+def test_sample_map_fills_the_form_and_does_not_run(page, api):
+    _goto(page, "/analyze?sample=map")
+    page.wait_for_selector("#sample-note")
+    page.wait_for_function(
+        "document.getElementById('sample-note').textContent.includes('Press Run')"
+    )
+    _visible(page, "map")
+    assert "protein_matrix.csv" in page.locator("#map-section .upload-note").inner_text()
+    assert api.jobs == []
+    page.locator("#map-run").click()
+    page.wait_for_url("**/result/**")
+    assert api.jobs[0]["params"]["csv_path"] == {"sample": "protein_matrix"}
+
+
+def test_sample_average_fills_three_matrices_and_does_not_run(page, api):
+    _goto(page, "/analyze?sample=average")
+    page.wait_for_function(
+        "document.getElementById('sample-note') && document.getElementById('sample-note').textContent.includes('Press Run')"
+    )
+    _visible(page, "average")
+    notes = page.locator("#average-section .upload-note").all_inner_texts()
+    assert "avg1A.csv" in notes[0]
+    assert "avg2A.csv" in notes[1]
+    assert "avg3A.csv" in notes[2]
+    assert api.jobs == []
+
+
+def test_a_conflict_shows_the_existing_result_link(page, api):
+    api.create_status = 409
+    api.create_body = {
+        "error": "A continuation for this result already exists.",
+        "token": CHILD_TOKEN,
+    }
+    api.poll_body = {"status": "finished", "metadata": {"n_residues": 8, "n_frames": 6}}
+    _goto(page, f"/analyze?from={TOKEN}")
+    page.wait_for_selector("#from-note")
+    page.locator("#map-run").click()
+    link = page.locator("#map-status a", has_text="Open the existing result")
+    link.wait_for()
+    assert link.get_attribute("href") == f"/result/{CHILD_TOKEN}"
+    assert "already exists" in page.locator("#map-status").inner_text()
+
+
+def test_a_failed_job_shows_the_error_message(page, api, tmp_path):
+    api.poll_body = {"status": "failed", "error_message": "The analysis failed."}
+    _goto(page)
+    page.locator("#topology-file").set_input_files(_tiny(tmp_path, "topology.pdb"))
+    page.wait_for_selector(".upload-note")
+    page.locator("#preproc-run").click()
+    page.wait_for_selector("text=The analysis failed.")
+
+
+def test_a_failed_job_without_a_message_names_the_status(page, api, tmp_path):
+    api.poll_body = {"status": "timeout"}
+    _goto(page)
+    page.locator("#topology-file").set_input_files(_tiny(tmp_path, "topology.pdb"))
+    page.wait_for_selector(".upload-note")
+    page.locator("#preproc-run").click()
+    page.wait_for_selector("text=The job ended with status timeout.")
