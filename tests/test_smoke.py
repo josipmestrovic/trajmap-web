@@ -68,6 +68,7 @@ def test_landing_has_the_citation_hero_and_funding_banner():
     assert "CSV file" in page
     for key in ("preprocessing", "map", "shift", "average", "difference"):
         assert "/analyze?sample=" + key in page
+        assert "/analyze?type=" + key in page
     for path in (
         "/static/img/trajmap-hero-map.png",
         "/static/img/unizg-logo.png",
@@ -86,6 +87,31 @@ def test_landing_shows_the_live_average_cap_and_retention(monkeypatch):
     page = create_app().test_client().get("/").get_data(as_text=True)
     assert "2 to 3" in page
     assert "kept for 12 days" in page
+
+
+def test_analyze_page_has_tabs_dialog_and_average_error_slots():
+    from app import create_app
+
+    page = create_app().test_client().get("/analyze").get_data(as_text=True)
+    for section_id in (
+        "preprocess-section",
+        "map-section",
+        "shift-section",
+        "average-section",
+        "difference-section",
+    ):
+        assert f'id="{section_id}"' in page
+    assert 'role="tablist"' in page
+    assert 'id="tab-preprocessing"' in page
+    assert 'id="multi-chain-dialog"' in page
+    assert 'href="/help#multi-chain"' in page
+    assert 'data-error-for="csv_paths[0]"' in page
+    assert 'data-error-for="csv_paths[1]"' in page
+    assert 'data-error-for="csv_paths"' in page
+    assert 'id="shift-title"' in page
+    assert 'id="shift-label"' in page
+    assert "n_residues" not in page
+    assert "/results/" not in page
 
 
 def test_funding_banner_is_landing_only():

@@ -337,7 +337,7 @@ def test_continue_links_appear_only_for_a_finished_preprocess_job():
     finished_page = client.get("/result/" + finished_token).get_data(as_text=True)
     analyze = "/analyze?from=" + finished_token
     assert f'href="{analyze}">Continue to trajectory map</a>' in finished_page
-    assert f'href="{analyze}">Continue to shift graph</a>' in finished_page
+    assert f'href="{analyze}&amp;type=shift">Continue to shift graph</a>' in finished_page
     assert "View trajectory map" not in finished_page
     assert "View shift graph" not in finished_page
     for job_id in (queued, running, failed, other):
@@ -362,7 +362,7 @@ def test_a_live_child_replaces_its_continue_link():
     child_token = jobs.get_job(child)["token"]
     text = app.test_client().get("/result/" + parent_token).get_data(as_text=True)
     assert f'href="/result/{child_token}">View trajectory map</a>' in text
-    assert f'href="/analyze?from={parent_token}">Continue to shift graph</a>' in text
+    assert f'href="/analyze?from={parent_token}&amp;type=shift">Continue to shift graph</a>' in text
     assert "Continue to trajectory map" not in text
 
 

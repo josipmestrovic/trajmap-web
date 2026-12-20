@@ -10,7 +10,8 @@
 // is its own section. Its cap comes from GET /api/limits and falls back to
 // eight. /analyze?sample=<analysis> fills catalog files after that list loads.
 // A file chosen before the fill is cancelled so Run sends the sample id.
-// Difference is a later section and always uses exactly two, A minus B.
+// /analyze?type=<analysis> opens that analysis tab. An unknown type opens
+// preprocessing. Difference is a later section and always uses exactly two, A minus B.
 // The page sends at most two uploads at once. A second Run click in a section
 // does nothing until the first one finishes. The Run button stays enabled.
 // While a job runs, the status line shows the elapsed time. Any status other
@@ -252,6 +253,107 @@ function sampleAnalysis() {
     return new URLSearchParams(window.location.search).get("sample");
 }
 
+const ANALYSIS_SECTIONS = {
+    preprocessing: "preprocess-section",
+    map: "map-section",
+    shift: "shift-section",
+    average: "average-section",
+    difference: "difference-section",
+};
+
+function requestedAnalysis() {
+    const params = new URLSearchParams(window.location.search);
+    const type = params.get("type");
+    if (params.get("from")) {
+        return type === "shift" ? "shift" : "map";
+    }
+    const sample = params.get("sample");
+    if (sample && ANALYSIS_SECTIONS[sample]) return sample;
+    if (type && ANALYSIS_SECTIONS[type]) return type;
+    return "preprocessing";
+}
+
+function visibleAnalysisTabs() {
+    return [...document.querySelectorAll(".analysis-tab")].filter((tab) => !tab.hidden);
+}
+
+function showAnalysis(analysis) {
+    let chosen = ANALYSIS_SECTIONS[analysis] ? analysis : "preprocessing";
+    if (parentToken() && chosen !== "map" && chosen !== "shift") chosen = "map";
+    Object.entries(ANALYSIS_SECTIONS).forEach(([key, sectionId]) => {
+        const section = document.getElementById(sectionId);
+        const tab = document.getElementById("tab-" + key);
+        const active = key === chosen;
+        if (section) section.hidden = !active;
+        if (tab) {
+            tab.setAttribute("aria-selected", active ? "true" : "false");
+            tab.tabIndex = active ? 0 : -1;
+        }
+    });
+}
+
+function bindAnalysisTabs() {
+    document.querySelectorAll(".analysis-tab").forEach((tab) => {
+        tab.addEventListener("click", () => {
+            if (tab.hidden) return;
+            showAnalysis(tab.dataset.analysis);
+        });
+        tab.addEventListener("keydown", (event) => {
+            const tabs = visibleAnalysisTabs();
+            const index = tabs.indexOf(tab);
+            if (index < 0) return;
+            let next = -1;
+            if (event.key === "ArrowRight" || event.key === "ArrowDown") next = (index + 1) % tabs.length;
+            if (event.key === "ArrowLeft" || event.key === "ArrowUp") next = (index - 1 + tabs.length) % tabs.length;
+            if (event.key === "Home") next = 0;
+            if (event.key === "End") next = tabs.length - 1;
+            if (next < 0) return;
+            event.preventDefault();
+            tabs[next].focus();
+            showAnalysis(tabs[next].dataset.analysis);
+        });
+    });
+}
+
+function bindDropzone(card) {
+    if (!card || card.dataset.dropBound === "1") return;
+    card.dataset.dropBound = "1";
+    card.addEventListener("dragover", (event) => {
+        event.preventDefault();
+        card.classList.add("is-drop");
+    });
+    card.addEventListener("dragleave", () => {
+        card.classList.remove("is-drop");
+    });
+    card.addEventListener("drop", (event) => {
+        event.preventDefault();
+        card.classList.remove("is-drop");
+        const input = card.querySelector('input[type="file"]');
+        if (!input || !event.dataTransfer || event.dataTransfer.files.length === 0) return;
+        input.files = event.dataTransfer.files;
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+}
+
+function bindDropzones(root) {
+    (root || document).querySelectorAll(".upload-card").forEach(bindDropzone);
+}
+
+function bindMultiChainDialog() {
+    const dialog = document.getElementById("multi-chain-dialog");
+    const open = document.getElementById("multi-chain-open");
+    if (!dialog || !open) return;
+    open.addEventListener("click", () => {
+        if (typeof dialog.showModal === "function") dialog.showModal();
+    });
+}
+
+function shiftText(id, fallback) {
+    const input = document.getElementById(id);
+    const value = input ? input.value.trim() : "";
+    return value === "" ? fallback : value;
+}
+
 function showSampleName(input, filename) {
     setUploadNote(input, filename, false);
 }
@@ -281,7 +383,7 @@ async function applySampleMode() {
     note.id = "sample-note";
     if (parentToken()) {
         note.textContent = "Sample files cannot be combined with a finished preprocessing result.";
-        document.getElementById("map-section").prepend(note);
+        document.querySelector("h1").after(note);
         return;
     }
     const known = {
@@ -292,6 +394,7 @@ async function applySampleMode() {
         document.querySelector("h1").after(note);
         return;
     }
+    showAnalysis(analysis);
     sampleFillPending = true;
     note.textContent = "Loading sample files...";
     document.querySelector("h1").after(note);
@@ -407,13 +510,18 @@ async function applyFromMode() {
     for (const id of ["preprocess-section", "average-section", "difference-section"]) {
         document.getElementById(id).hidden = true;
     }
+    for (const key of ["preprocessing", "average", "difference"]) {
+        const tab = document.getElementById("tab-" + key);
+        if (tab) tab.hidden = true;
+    }
     document.querySelectorAll(".matrix-file").forEach((element) => {
         element.hidden = true;
     });
+    showAnalysis(requestedAnalysis());
     const note = document.createElement("p");
     note.id = "from-note";
     note.textContent = "The matrix comes from the finished preprocessing result.";
-    document.getElementById("map-section").prepend(note);
+    document.querySelector("h1").after(note);
     try {
         const res = await fetch(`/api/jobs/${encodeURIComponent(token)}`);
         if (!res.ok) return;
@@ -602,8 +710,8 @@ document.getElementById("shift-run").addEventListener("click", () => {
                 res2: parseInt(document.getElementById("res2").value, 10),
                 time1: parseInt(document.getElementById("time1").value, 10),
                 time2: parseInt(document.getElementById("time2").value, 10),
-                title: "Shift graph",
-                label: "region",
+                title: shiftText("shift-title", "Shift graph"),
+                label: shiftText("shift-label", "region"),
                 roll_avg: document.getElementById("roll-avg").value.trim() === ""
                     ? 0
                     : parseInt(document.getElementById("roll-avg").value, 10),
@@ -629,6 +737,13 @@ document.getElementById("shift-run").addEventListener("click", () => {
 
 // --- 4) Average ---
 let averageCap = 8;
+const averageSection = document.getElementById("average-section");
+const renderedAverageCap = averageSection
+    ? Number(averageSection.dataset.averageCap)
+    : NaN;
+if (Number.isInteger(renderedAverageCap) && renderedAverageCap >= 2) {
+    averageCap = renderedAverageCap;
+}
 
 function applyAverageCap(count) {
     averageCap = count;
@@ -731,8 +846,10 @@ document.getElementById("average-add").addEventListener("click", () => {
         renumberAverageRows();
         updateAverageControls();
     });
+    fileLabel.classList.add("upload-card");
     row.append(fileLabel, error, remove);
     document.getElementById("average-extra").appendChild(row);
+    bindDropzone(fileLabel);
     renumberAverageRows();
     updateAverageControls();
 });
@@ -795,6 +912,11 @@ document.getElementById("subtract-run").addEventListener("click", () => {
     });
 });
 
+bindAnalysisTabs();
+bindDropzones();
+bindMultiChainDialog();
+showAnalysis(requestedAnalysis());
+renumberAverageRows();
 updateAverageControls();
 loadAverageCap();
 applyFromMode();
