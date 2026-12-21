@@ -9,7 +9,8 @@
 // polls /api/jobs/<token> while it waits and opens /result/<token>. Average
 // is its own section. Its cap comes from GET /api/limits and falls back to
 // eight. /analyze?sample=<analysis> fills catalog files after that list loads
-// and marks each filled upload card with the sample file name.
+// and marks each filled upload card with the sample file name, size, and
+// CSV dimensions when the catalog has them.
 // A top notice then says the sample is ready and leaves after 8 seconds.
 // At the top of the page the notice sits under the header. After a scroll
 // it sticks 24px from the top of the window.
@@ -183,14 +184,38 @@ function counted(n, one, many) {
     return n + " " + (n === 1 ? one : many);
 }
 
-function detectedNote(data) {
-    const detected = data.detected;
+function formatBytes(bytes) {
+    if (!Number.isFinite(bytes) || bytes < 0) return "";
+    if (bytes < 1024) return bytes + " B";
+    if (bytes < 1024 * 1024) {
+        const kib = bytes / 1024;
+        return (kib < 10 ? kib.toFixed(1) : String(Math.round(kib))) + " KiB";
+    }
+    return (bytes / (1024 * 1024)).toFixed(1) + " MiB";
+}
+
+function detectedLine(detected) {
     if (detected && Number.isInteger(detected.n_residues) && Number.isInteger(detected.n_frames)) {
         return "Detected: " + counted(detected.n_residues, "residue", "residues")
-            + ", " + counted(detected.n_frames, "frame", "frames") + ".";
+            + " × " + counted(detected.n_frames, "frame", "frames") + ".";
     }
-    if (data.detected === null) return "The size was not counted for this file.";
-    return data.name || "";
+    return "";
+}
+
+function fileReadyNote(name, sizeBytes, detected, undetected) {
+    const parts = [];
+    if (name) parts.push(name);
+    const size = formatBytes(sizeBytes);
+    if (size) parts.push(size);
+    let text = parts.join(" · ");
+    const detectedText = detectedLine(detected);
+    if (detectedText) return text ? text + ". " + detectedText : detectedText;
+    if (undetected) return text ? text + ". The size was not counted for this file." : "The size was not counted for this file.";
+    return text;
+}
+
+function detectedNote(data) {
+    return fileReadyNote(data.name, data.size_bytes, data.detected, data.detected === null);
 }
 
 function hasChosenFile(input) {
@@ -480,10 +505,11 @@ function shiftText(id, fallback) {
     return value === "" ? fallback : value;
 }
 
-function showSampleName(input, filename) {
+function showSampleName(input, entry) {
     const note = uploadNote(input);
     const card = uploadCard(input);
-    note.textContent = "Sample file loaded: " + filename;
+    const detail = fileReadyNote(entry.filename, entry.size_bytes, entry.dimensions, false);
+    note.textContent = "Sample file loaded: " + detail;
     note.classList.remove("error");
     note.classList.add("is-sample");
     setSampleLoaded(input, true);
@@ -495,7 +521,7 @@ function fillSampleSlot(input, entry) {
     cancelUpload(input);
     input.value = "";
     sampleSlots.set(input, { sample: entry.id });
-    showSampleName(input, entry.filename);
+    showSampleName(input, entry);
     updateComparableConfirm();
 }
 

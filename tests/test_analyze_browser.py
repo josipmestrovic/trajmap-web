@@ -130,7 +130,7 @@ def test_preprocessing_uses_the_topology_when_the_trajectory_is_empty(page, api,
     }
     _goto(page)
     page.locator("#topology-file").set_input_files(_tiny(tmp_path, "topology.pdb"))
-    page.wait_for_selector("text=Detected: 60 residues, 50 frames.")
+    page.wait_for_selector("text=Detected: 60 residues × 50 frames.")
     page.locator("#preproc-run").click()
     page.wait_for_selector("text=Open the result")
     assert api.jobs[0]["function"] == "preprocess"
@@ -373,7 +373,9 @@ def test_sample_map_fills_the_form_and_does_not_run(page, api):
         "document.getElementById('sample-toast').textContent.includes('You can now run this job')"
     )
     _visible(page, "map")
-    assert "protein_matrix.csv" in page.locator("#map-section .upload-note").inner_text()
+    sample_note = page.locator("#map-section .upload-note").inner_text()
+    assert "protein_matrix.csv" in sample_note
+    assert "Detected: 60 residues × 50 frames." in sample_note
     assert page.locator("#sample-toast").evaluate("el => !el.classList.contains('is-stuck')")
     page.evaluate("window.scrollTo(0, 200)")
     page.wait_for_function("document.getElementById('sample-toast').classList.contains('is-stuck')")
