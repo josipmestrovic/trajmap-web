@@ -3,13 +3,9 @@
 [![CI](https://github.com/josipmestrovic/trajmap-web/actions/workflows/ci.yml/badge.svg)](https://github.com/josipmestrovic/trajmap-web/actions/workflows/ci.yml)
 [![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue)](https://www.python.org/)
 [![Flask](https://img.shields.io/badge/Flask-3.0+-000000?logo=flask)](https://flask.palletsprojects.com/)
-[![pytest](https://img.shields.io/badge/tested%20with-pytest-green)](https://docs.pytest.org/)
-[![GitHub Actions](https://img.shields.io/badge/CI-GitHub%20Actions-blue?logo=github-actions)](https://github.com/josipmestrovic/trajmap-web/actions)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![Last commit](https://img.shields.io/github/last-commit/josipmestrovic/trajmap-web)](https://github.com/josipmestrovic/trajmap-web/commits/main)
 [![Issues](https://img.shields.io/github/issues/josipmestrovic/trajmap-web)](https://github.com/josipmestrovic/trajmap-web/issues)
-[![Code size](https://img.shields.io/github/languages/code-size/josipmestrovic/trajmap-web)](https://github.com/josipmestrovic/trajmap-web)
-[![Repo size](https://img.shields.io/github/repo-size/josipmestrovic/trajmap-web)](https://github.com/josipmestrovic/trajmap-web)
 
 Web interface for [TrajMap](https://github.com/matkozic/TrajMap), [Matej Kožić](https://github.com/mtjkzc)'s tool for viewing residue shifts from molecular dynamics simulations.
 
