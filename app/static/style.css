@@ -320,6 +320,7 @@ a {
 .hero h1 {
     font-size: var(--font-size-display);
     margin-top: 0;
+    letter-spacing: 0.08em;
 }
 
 .lead {
@@ -367,10 +368,12 @@ a {
     line-clamp: 4;
     overflow: hidden;
     min-height: calc(4 * var(--line-height-base) * 1em);
+    margin-top: 0;
 }
 
 .card-grid .card p:last-child {
     margin-top: auto;
+    margin-bottom: 0;
 }
 
 .card-start {
@@ -392,6 +395,7 @@ a {
 
 .card h3 {
     margin-top: 0;
+    margin-bottom: var(--space-2);
 }
 
 .steps,
