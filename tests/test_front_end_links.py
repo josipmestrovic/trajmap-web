@@ -108,6 +108,7 @@ def test_the_shell_uses_self_hosted_assets_and_the_brand_links():
         "/static/img/mi-dna-disc-negative-colour.png",
         "/static/img/trajmap-hero-map.png",
         "/static/img/unizg-logo.png",
+        "/static/img/pmf-logo.png",
         "/static/img/funded-by-eu.png",
         "/static/img/trajmap-wordmark-white.png",
         "/static/img/trajmap-wordmark-dark.png",

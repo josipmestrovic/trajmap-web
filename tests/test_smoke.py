@@ -61,6 +61,7 @@ def test_landing_has_the_citation_hero_and_funding_banner():
     assert 'href="https://doi.org/10.1093/nargab/lqad114"' in page
     assert "img/trajmap-hero-map.png" in page
     assert "img/unizg-logo.png" in page
+    assert "img/pmf-logo.png" in page
     assert "img/funded-by-eu.png" in page
     assert _FUNDING in page
     assert "Start analysis" in page
@@ -72,6 +73,7 @@ def test_landing_has_the_citation_hero_and_funding_banner():
     for path in (
         "/static/img/trajmap-hero-map.png",
         "/static/img/unizg-logo.png",
+        "/static/img/pmf-logo.png",
         "/static/img/funded-by-eu.png",
     ):
         response = client.get(path)
@@ -122,6 +124,7 @@ def test_funding_banner_is_landing_only():
         page = client.get(path).get_data(as_text=True)
         assert _FUNDING not in page
         assert "img/unizg-logo.png" not in page
+        assert "img/pmf-logo.png" not in page
         assert "img/funded-by-eu.png" not in page
 
 

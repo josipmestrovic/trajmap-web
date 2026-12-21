@@ -36,6 +36,7 @@ def test_help_lists_the_current_limits_and_the_chain_hint(monkeypatch):
     assert "MIT License" in page
     assert 'href="https://doi.org/10.1093/nargab/lqad114"' in page
     assert "img/unizg-logo.png" not in page
+    assert "img/pmf-logo.png" not in page
     assert "img/funded-by-eu.png" not in page
 
 
