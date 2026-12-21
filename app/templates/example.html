@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import button, badge %}
+{% from "_macros.html" import button, badge, file_size %}
 {% block title %}Example {{ analysis }} — TrajMap{% endblock %}
 {% block content %}
 {% set titles = {
@@ -130,11 +130,11 @@
             {% for item in outputs %}
             <li>
             {% if edit and item.name in ("map.png", "graph.png", "shift.csv") and edit.last_good_revision %}
-            <p><a class="btn btn--secondary" data-render-file="{{ item.name }}" href="/api/examples/{{ analysis }}/renders/{{ edit.last_good_revision }}/{{ item.name }}">Download {{ item.name }}</a> (<span data-render-size="{{ item.name }}">{{ render_sizes.get(item.name, item.size_bytes) }}</span> bytes)</p>
+            <p class="result-line"><a class="btn btn--secondary" data-render-file="{{ item.name }}" href="/api/examples/{{ analysis }}/renders/{{ edit.last_good_revision }}/{{ item.name }}">Download {{ item.name }}</a> <span class="download-size" data-render-size="{{ item.name }}">{{ file_size(render_sizes.get(item.name, item.size_bytes)) }}</span></p>
             {% elif edit and item.name in ("map.png", "graph.png", "shift.csv") %}
-            <p><a class="btn btn--secondary" data-render-file="{{ item.name }}" href="/samples/examples/{{ analysis }}/{{ item.name }}">Download {{ item.name }}</a> (<span data-render-size="{{ item.name }}">{{ item.size_bytes }}</span> bytes)</p>
+            <p class="result-line"><a class="btn btn--secondary" data-render-file="{{ item.name }}" href="/samples/examples/{{ analysis }}/{{ item.name }}">Download {{ item.name }}</a> <span class="download-size" data-render-size="{{ item.name }}">{{ file_size(item.size_bytes) }}</span></p>
             {% else %}
-            <p><a class="btn btn--secondary" href="/samples/examples/{{ analysis }}/{{ item.name }}">Download {{ item.name }}</a> ({{ item.size_bytes }} bytes)</p>
+            <p class="result-line"><a class="btn btn--secondary" href="/samples/examples/{{ analysis }}/{{ item.name }}">Download {{ item.name }}</a> <span class="download-size">{{ file_size(item.size_bytes) }}</span></p>
             {% endif %}
             </li>
             {% endfor %}

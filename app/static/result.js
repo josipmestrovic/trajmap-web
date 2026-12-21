@@ -26,6 +26,14 @@ if (panel) {
         return panel.querySelector(`[data-field="${name}"]`);
     }
 
+    function formatBytes(bytes) {
+        const size = Number(bytes);
+        if (!Number.isFinite(size) || size < 0) return "";
+        if (size < 1024) return size + " B";
+        if (size < 1024 * 1024) return (Math.round((size / 1024) * 10) / 10) + " KiB";
+        return (Math.round((size / (1024 * 1024)) * 10) / 10) + " MiB";
+    }
+
     function clearErrors() {
         panel.querySelectorAll(".field-error").forEach((slot) => {
             slot.textContent = "";
@@ -166,7 +174,7 @@ if (panel) {
                 link.href = renderUrl(revision, fileName);
                 const size = link.parentNode.querySelector(`[data-render-size="${fileName}"]`)
                     || link.parentNode.querySelector("[data-render-size]");
-                if (size) size.textContent = String(item.size_bytes ?? item.size);
+                if (size) size.textContent = formatBytes(item.size_bytes ?? item.size);
             });
         };
         loader.onerror = () => {

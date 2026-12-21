@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import badge, button %}
+{% from "_macros.html" import badge, button, file_size %}
 {% block title %}Result — TrajMap{% endblock %}
 {% block head %}
 <meta name="robots" content="noindex, nofollow">
@@ -140,13 +140,13 @@
             <span class="result-line">
             {% if edit and item.id in editable and view.render and view.render.last_good_revision %}
             <a class="btn btn--secondary" data-render-file="{{ item.id }}" href="{{ url_for('api.download_render', token=token, revision=view.render.last_good_revision, name=item.id) }}">Download {% if item.id == "traj2pdb_output.pdb" %}Aligned trajectory (PDB){% else %}{{ item.label }}{% endif %}</a>
-            (<span data-render-size="{{ item.id }}">{{ render_sizes.get(item.id, item.size_bytes) }}</span> bytes)
+            <span class="download-size" data-render-size="{{ item.id }}">{{ file_size(render_sizes.get(item.id, item.size_bytes)) }}</span>
             {% elif edit and item.id in editable %}
             <a class="btn btn--secondary" data-render-file="{{ item.id }}" href="{{ url_for('api.download_by_token', rest=token ~ '/' ~ item.id) }}">Download {% if item.id == "traj2pdb_output.pdb" %}Aligned trajectory (PDB){% else %}{{ item.label }}{% endif %}</a>
-            (<span data-render-size="{{ item.id }}">{{ item.size_bytes }}</span> bytes)
+            <span class="download-size" data-render-size="{{ item.id }}">{{ file_size(item.size_bytes) }}</span>
             {% else %}
             <a class="btn btn--secondary" href="{{ url_for('api.download_by_token', rest=token ~ '/' ~ item.id) }}">Download {% if item.id == "traj2pdb_output.pdb" %}Aligned trajectory (PDB){% else %}{{ item.label }}{% endif %}</a>
-            ({{ item.size_bytes }} bytes)
+            <span class="download-size">{{ file_size(item.size_bytes) }}</span>
             {% endif %}
             </span>
         </li>

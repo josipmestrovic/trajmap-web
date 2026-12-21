@@ -17,6 +17,16 @@
 <div class="alert alert--{{ kind }}" role="status">{{ body }}</div>
 {% endmacro %}
 
+{% macro file_size(size_bytes) -%}
+{%- if size_bytes < 1024 -%}
+{{ size_bytes }} B
+{%- elif size_bytes < 1024 * 1024 -%}
+{{ (size_bytes / 1024)|round(1) }} KiB
+{%- else -%}
+{{ (size_bytes / (1024 * 1024))|round(1) }} MiB
+{%- endif -%}
+{%- endmacro %}
+
 {% macro upload_card(name, formats, input_id, field, extra_class="") %}
 <label class="upload-card{{ (' ' ~ extra_class) if extra_class else '' }}">
     <span class="upload-name">{{ name }}</span>

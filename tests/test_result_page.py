@@ -270,7 +270,7 @@ def test_a_finished_map_links_the_file_and_shows_the_image(tmp_path):
         _private(response)
         text = response.get_data(as_text=True)
         assert "map.png" in text
-        assert ">3</span> bytes" in text
+        assert ">3 B</span>" in text
         assert "matrix.csv" in text
         assert f'href="{link}"' in text
         assert f'src="{link}"' in text
@@ -542,7 +542,7 @@ def test_a_finished_map_shows_the_last_good_render_image():
     text = app.test_client().get("/result/" + token).get_data(as_text=True)
     assert f"/api/results/{token}/render/1/map.png" in text
     assert text.count('class="result-image"') == 1
-    assert ">6</span> bytes" in text
+    assert ">6 B</span>" in text
 
 
 def test_a_finished_difference_has_a_link_and_no_image():
