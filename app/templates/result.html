@@ -39,6 +39,7 @@
 
 {% if view.status == "queued" %}
 <section class="card result-card">
+    <div class="progress-indeterminate" role="progressbar" aria-label="Waiting in the queue" aria-valuetext="Queued"></div>
     <p>Submitted: <time datetime="{{ view.submitted_at }}">{{ when(view.submitted_at) }}</time></p>
     {% if view.jobs_ahead == 0 %}
     <p>You are next.</p>
@@ -52,6 +53,7 @@
 </section>
 {% elif view.status == "running" %}
 <section class="card result-card">
+    <div class="progress-indeterminate" role="progressbar" aria-label="Analysis running" aria-valuetext="Running"></div>
     <p id="elapsed" data-started="{{ view.started_at or '' }}"></p>
     <p>Maximum run time: {{ view.max_runtime_minutes }} minutes.</p>
     <p>This page updates automatically.</p>

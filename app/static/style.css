@@ -454,6 +454,30 @@ a {
     text-align: left;
 }
 
+.progress-indeterminate {
+    position: relative;
+    height: 0.4rem;
+    margin: 0 0 var(--space-3);
+    overflow: hidden;
+    border-radius: 999px;
+    background: var(--bg-subtle);
+}
+
+.progress-indeterminate::before {
+    content: "";
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 40%;
+    border-radius: inherit;
+    background: var(--brand-accent);
+    animation: progress-slide 1.2s ease-in-out infinite;
+}
+
+@keyframes progress-slide {
+    from { transform: translateX(-100%); }
+    to { transform: translateX(280%); }
+}
+
 .result-image {
     display: block;
     max-width: 100%;
