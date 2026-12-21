@@ -74,6 +74,8 @@ def test_the_shell_uses_self_hosted_assets_and_the_brand_links():
         assert 'class="site-header"' in page
         assert 'class="brand"' in page
         assert "TrajMap" in page
+        assert 'href="/"' in page
+        assert ">Home</a>" in page
         assert 'alt="MI-DNA Disc"' in page
         assert 'href="https://www.midnadisc.eu/"' in page
         assert 'target="_blank"' in page
@@ -89,10 +91,13 @@ def test_the_shell_uses_self_hosted_assets_and_the_brand_links():
         assert 'href="https://doi.org/10.1093/nargab/lqad114"' in page
         assert "TrajMap webserver" not in page
 
+    assert 'href="/" aria-current="page"' in landing
     assert 'href="/analyze" aria-current="page"' in analyze
     assert 'href="/samples" aria-current="page"' in samples
     assert 'href="/help" aria-current="page"' in help_page
-    assert 'aria-current="page"' not in landing
+    assert 'href="/" aria-current="page"' not in analyze
+    assert 'href="/" aria-current="page"' not in samples
+    assert 'href="/" aria-current="page"' not in help_page
 
     for path in (
         "/static/css/tokens.css",

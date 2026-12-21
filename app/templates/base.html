@@ -17,6 +17,7 @@
         <div class="container site-header-inner">
             <a class="brand" href="/">TrajMap</a>
             <nav class="site-nav" aria-label="Main">
+                <a href="/"{% if request.path == '/' %} aria-current="page"{% endif %}>Home</a>
                 <a href="/analyze"{% if request.path.startswith('/analyze') %} aria-current="page"{% endif %}>Analyze</a>
                 <a href="/samples"{% if request.path.startswith('/samples') or request.path.startswith('/example/') %} aria-current="page"{% endif %}>Samples</a>
                 <a href="/help"{% if request.path.startswith('/help') %} aria-current="page"{% endif %}>Help</a>
