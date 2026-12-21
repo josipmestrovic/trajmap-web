@@ -126,6 +126,7 @@ function clearSampleSlot(input) {
     note.textContent = "";
     note.classList.remove("is-sample", "error");
     if (card) card.insertAdjacentElement("afterend", note);
+    updatePdbBoth();
 }
 
 function setUploadNote(input, text, isError) {
@@ -254,6 +255,7 @@ function onFileChosen(input) {
     if (sampleSlots.has(input)) clearSampleSlot(input);
     else setSampleLoaded(input, false);
     updateComparableConfirm();
+    updatePdbBoth();
     if (input.dataset.retryReset === "1") {
         delete input.dataset.retryReset;
         if (!input.files || input.files.length === 0) return;
@@ -320,7 +322,7 @@ async function sendUpload(state) {
 async function pathFor(input) {
     while (true) {
         if (sampleSlots.has(input) && !uploads.get(input)) {
-            return sampleSlots.get(input);
+            return { sample: sampleSlots.get(input).sample };
         }
         const state = uploads.get(input);
         if (!state) throw new Error("Choose a file before starting.");
@@ -520,8 +522,9 @@ function showSampleName(input, entry) {
 function fillSampleSlot(input, entry) {
     cancelUpload(input);
     input.value = "";
-    sampleSlots.set(input, { sample: entry.id });
+    sampleSlots.set(input, { sample: entry.id, filename: entry.filename });
     showSampleName(input, entry);
+    updatePdbBoth();
     updateComparableConfirm();
 }
 
@@ -793,9 +796,9 @@ document.getElementById("preproc-run").addEventListener("click", () => {
             status.textContent = "Waiting for the files...";
             const topologyPath = await pathFor(document.getElementById("topology-file"));
             const trajectoryInput = document.getElementById("trajectory-file");
-            const trajectoryPath = hasChosenFile(trajectoryInput)
-                ? await pathFor(trajectoryInput)
-                : topologyPath;
+            const trajectoryPath = usingOnePdb()
+                ? topologyPath
+                : await pathFor(trajectoryInput);
             const stride = parseInt(document.getElementById("stride").value, 10);
             const molecule = document.getElementById("molecule-type").value;
 
@@ -1157,9 +1160,51 @@ document.getElementById("subtract-run").addEventListener("click", () => {
     });
 });
 
+function chosenFileName(input) {
+    if (input && input.files && input.files[0]) return input.files[0].name;
+    const slot = input ? sampleSlots.get(input) : null;
+    return slot && slot.filename ? slot.filename : "";
+}
+
+function fileExtension(name) {
+    const match = /\.([^.]+)$/.exec(name || "");
+    return match ? match[1].toLowerCase() : "";
+}
+
+function usingOnePdb() {
+    const box = document.getElementById("pdb-both");
+    const topology = document.getElementById("topology-file");
+    return Boolean(box && box.checked && fileExtension(chosenFileName(topology)) === "pdb");
+}
+
+function updatePdbBoth() {
+    const topology = document.getElementById("topology-file");
+    const box = document.getElementById("pdb-both");
+    const note = document.getElementById("gro-trajectory-note");
+    const slot = document.getElementById("trajectory-slot");
+    if (!topology || !box || !slot) return;
+    const ext = fileExtension(chosenFileName(topology));
+    const gro = ext === "gro";
+    const pdb = ext === "pdb";
+    box.disabled = gro || (ext !== "" && !pdb);
+    if (box.disabled) box.checked = false;
+    if (note) note.hidden = !gro;
+    slot.hidden = box.checked && !box.disabled;
+}
+
+function bindPdbBoth() {
+    const box = document.getElementById("pdb-both");
+    const topology = document.getElementById("topology-file");
+    if (!box || !topology) return;
+    box.addEventListener("change", updatePdbBoth);
+    topology.addEventListener("change", updatePdbBoth);
+    updatePdbBoth();
+}
+
 bindAnalysisTabs();
 bindDropzones();
 bindMultiChainDialog();
+bindPdbBoth();
 showAnalysis(requestedAnalysis());
 renumberAverageRows();
 updateAverageControls();

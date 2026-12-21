@@ -55,11 +55,17 @@
                 <p>Convert a raw trajectory into a displacement matrix (CSV).</p>
                 <p>If a later chain starts with a residue number lower than the previous residue, that residue is renumbered to the previous number plus 1.</p>
                 <p><button type="button" class="file-like-btn" id="multi-chain-open">How multi-chain numbering works?</button></p>
-                <p>Leave the trajectory empty to use one PDB as both topology and trajectory.</p>
                 {{ upload_card("Topology", ".gro, .pdb", "topology-file", "topology_path") }}
                 <p class="field-error error" data-error-for="topology_path" hidden></p>
-                {{ upload_card("Trajectory (optional)", ".xtc, .nc, .pdb", "trajectory-file", "trajectory_path") }}
+                <label class="check-row" id="pdb-both-row">
+                    <input type="checkbox" id="pdb-both" checked>
+                    Use one PDB file as both topology and trajectory
+                </label>
+                <p id="gro-trajectory-note" class="upload-formats" hidden>A .gro file cannot be used as the trajectory. Upload a trajectory file.</p>
+                <div id="trajectory-slot">
+                {{ upload_card("Trajectory", ".xtc, .nc, .pdb", "trajectory-file", "trajectory_path") }}
                 <p class="field-error error" data-error-for="trajectory_path" hidden></p>
+                </div>
             </div>
             <div class="parameters">
                 <h2><span class="step-index" aria-hidden="true">3</span> Parameters</h2>

@@ -493,6 +493,21 @@ def test_a_failed_job_without_a_message_names_the_status(page, api, tmp_path):
     page.wait_for_selector("text=The job ended with status timeout.")
 
 
+def test_a_gro_topology_cannot_reuse_the_same_file_as_trajectory(page, api, tmp_path):
+    _goto(page)
+    assert page.locator("#trajectory-slot").is_hidden()
+    page.locator("#topology-file").set_input_files(_tiny(tmp_path, "topology.gro"))
+    page.locator("#gro-trajectory-note").wait_for()
+    assert page.locator("#pdb-both").is_disabled()
+    assert page.locator("#trajectory-slot").is_visible()
+    page.locator("#pdb-both").evaluate("el => { el.disabled = false; el.checked = true; }")
+    page.locator("#topology-file").set_input_files(_tiny(tmp_path, "topology.pdb"))
+    page.wait_for_function("document.getElementById('pdb-both').disabled === false")
+    page.locator("#pdb-both").check()
+    assert page.locator("#trajectory-slot").is_hidden()
+    assert page.locator("#gro-trajectory-note").is_hidden()
+
+
 def test_a_rejected_upload_shows_the_error_once(page, api, tmp_path):
     message = '".png" is not supported for matrix. Accepted: .csv.'
     api.upload_status = 400
