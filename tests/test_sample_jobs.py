@@ -208,7 +208,7 @@ def test_analyze_sample_query_creates_no_job_or_upload():
         before_jobs = connection.execute("select count(*) from jobs").fetchone()[0]
     response = client.get("/analyze?sample=map")
     assert response.status_code == 200
-    assert b"sample=map" in response.data or b"Try map sample" in response.data
+    assert b"Browse samples" in response.data
     with sqlite3.connect(config.DB_PATH) as connection:
         after_jobs = connection.execute("select count(*) from jobs").fetchone()[0]
     assert after_jobs == before_jobs

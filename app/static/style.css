@@ -143,6 +143,11 @@ a {
     to { transform: scaleX(0); }
 }
 
+.analyze-intro {
+    margin: 0 0 var(--space-3);
+    color: var(--text-secondary);
+}
+
 .sample-bar {
     display: flex;
     flex-wrap: wrap;
