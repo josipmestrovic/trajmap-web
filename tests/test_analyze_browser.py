@@ -374,6 +374,14 @@ def test_sample_map_fills_the_form_and_does_not_run(page, api):
     )
     _visible(page, "map")
     assert "protein_matrix.csv" in page.locator("#map-section .upload-note").inner_text()
+    assert page.locator("#map-csv-file").is_hidden()
+    page.locator("#map-section .sample-remove").click()
+    assert page.locator("#map-csv-file").is_visible()
+    assert page.locator("#map-section .sample-remove").count() == 0
+    page.goto(page.base_url + "/analyze?sample=map", wait_until="domcontentloaded")
+    page.wait_for_function(
+        "document.getElementById('sample-note') && document.getElementById('sample-note').textContent.includes('Press Run')"
+    )
     assert api.jobs == []
     page.locator("#map-run").click()
     page.wait_for_url("**/result/**")

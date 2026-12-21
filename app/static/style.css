@@ -74,6 +74,34 @@ a {
 
 .upload-note { margin: 0.25rem 0 0.5rem; color: var(--text-secondary); }
 
+.upload-note.is-sample {
+    margin: 0;
+    font-weight: var(--font-weight-semibold);
+    color: var(--brand-primary);
+}
+
+.sample-remove {
+    display: inline;
+    margin: var(--space-2) 0 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--status-error-text);
+    font: inherit;
+    text-align: left;
+    text-decoration: underline;
+    cursor: pointer;
+}
+
+#sample-note {
+    margin: 0 0 var(--space-4);
+    padding: var(--space-3) var(--space-4);
+    border: 1px solid var(--status-info-border);
+    border-radius: var(--radius-sm);
+    background: var(--status-info-bg);
+    color: var(--status-info-text);
+}
+
 .sample-bar {
     display: flex;
     flex-wrap: wrap;
@@ -119,13 +147,19 @@ a {
     background: var(--bg-subtle);
 }
 
-.upload-card.is-drop {
+.upload-card.is-drop,
+.upload-card.is-sample {
+    border-style: solid;
     border-color: var(--brand-accent);
     background: var(--brand-accent-soft);
 }
 
 .upload-card input[type="file"] {
     margin-top: var(--space-2);
+}
+
+.upload-card.is-sample input[type="file"] {
+    display: none;
 }
 
 .job-status {

@@ -8,7 +8,9 @@
 // result stores a residue count and a frame count, the shift form uses them. The browser
 // polls /api/jobs/<token> while it waits and opens /result/<token>. Average
 // is its own section. Its cap comes from GET /api/limits and falls back to
-// eight. /analyze?sample=<analysis> fills catalog files after that list loads.
+// eight. /analyze?sample=<analysis> fills catalog files after that list loads
+// and marks each filled upload card with the sample file name.
+// Remove sample file clears that slot and shows the file picker again.
 // A file chosen before the fill is cancelled so Run sends the sample id.
 // /analyze?type=<analysis> opens that analysis tab. An unknown type opens
 // preprocessing. Difference is a later section and always uses exactly two, A minus B.
@@ -62,7 +64,16 @@ function roleFor(input) {
     return "";
 }
 
+function uploadCard(input) {
+    return input.closest(".upload-card");
+}
+
 function uploadNote(input) {
+    const card = uploadCard(input);
+    if (card) {
+        const inside = card.querySelector(".upload-note");
+        if (inside) return inside;
+    }
     const anchor = input.closest("label") || input;
     const next = anchor.nextElementSibling;
     if (next && next.classList.contains("upload-note")) return next;
@@ -72,10 +83,50 @@ function uploadNote(input) {
     return note;
 }
 
+function setSampleLoaded(input, loaded) {
+    const card = uploadCard(input);
+    if (card) card.classList.toggle("is-sample", loaded);
+    input.hidden = Boolean(loaded);
+}
+
+function sampleRemoveButton(input) {
+    const card = uploadCard(input);
+    if (!card) return null;
+    let button = card.querySelector(".sample-remove");
+    if (button) return button;
+    button = document.createElement("button");
+    button.type = "button";
+    button.className = "sample-remove";
+    button.textContent = "Remove sample file";
+    button.addEventListener("click", (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        clearSampleSlot(input);
+    });
+    card.appendChild(button);
+    return button;
+}
+
+function clearSampleSlot(input) {
+    sampleSlots.delete(input);
+    setSampleLoaded(input, false);
+    const card = uploadCard(input);
+    if (card) {
+        const button = card.querySelector(".sample-remove");
+        if (button) button.remove();
+    }
+    const note = uploadNote(input);
+    note.textContent = "";
+    note.classList.remove("is-sample", "error");
+    if (card) card.insertAdjacentElement("afterend", note);
+}
+
 function setUploadNote(input, text, isError) {
     const note = uploadNote(input);
     note.textContent = text;
     note.classList.toggle("error", Boolean(isError));
+    note.classList.toggle("is-sample", false);
+    if (!isError) setSampleLoaded(input, false);
 }
 
 function showInputError(input, message) {
@@ -156,7 +207,8 @@ function rememberFailure(input, message) {
 }
 
 function onFileChosen(input) {
-    sampleSlots.delete(input);
+    if (sampleSlots.has(input)) clearSampleSlot(input);
+    else setSampleLoaded(input, false);
     if (input.dataset.retryReset === "1") {
         delete input.dataset.retryReset;
         if (!input.files || input.files.length === 0) return;
@@ -355,7 +407,14 @@ function shiftText(id, fallback) {
 }
 
 function showSampleName(input, filename) {
-    setUploadNote(input, filename, false);
+    const note = uploadNote(input);
+    const card = uploadCard(input);
+    note.textContent = "Sample file loaded: " + filename;
+    note.classList.remove("error");
+    note.classList.add("is-sample");
+    setSampleLoaded(input, true);
+    if (card) card.appendChild(note);
+    sampleRemoveButton(input);
 }
 
 function fillSampleSlot(input, entry) {
