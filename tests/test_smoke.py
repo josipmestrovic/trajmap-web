@@ -69,9 +69,10 @@ def test_landing_has_the_citation_hero_and_funding_banner():
     assert "CSV file" in page
     assert "Upload &amp; set parameters" in page
     assert "Get a private result link" in page
+    assert "/analyze?sample=map" in page
     for key in ("preprocessing", "map", "shift", "average", "difference"):
-        assert "/analyze?sample=" + key in page
         assert "/analyze?type=" + key in page
+        assert "/analyze?sample=" + key in client.get("/samples").get_data(as_text=True)
     for path in (
         "/static/img/trajmap-hero-map.png",
         "/static/img/unizg-logo.png",
