@@ -145,33 +145,152 @@ a {
     margin-bottom: var(--space-4);
 }
 
-.analysis-tabs {
+.choose-analysis {
+    margin-bottom: var(--space-4);
+}
+
+.choose-analysis h2,
+.workflow h2,
+.side-card h2 {
     display: flex;
-    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    margin-top: 0;
+}
+
+.step-index {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.6rem;
+    height: 1.6rem;
+    border-radius: 999px;
+    background: var(--brand-primary);
+    color: #ffffff;
+    font-size: var(--font-size-small);
+    font-weight: var(--font-weight-bold);
+    line-height: 1;
+}
+
+.analysis-tabs {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
     gap: var(--space-2);
     margin-bottom: var(--space-4);
 }
 
 .analysis-tab {
-    min-height: 2.5rem;
-    padding: 0.5rem 0.9rem;
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-2);
+    min-height: 4.25rem;
+    padding: 0.7rem 0.75rem;
     border: 1px solid var(--border-default);
-    border-radius: var(--radius-sm);
+    border-radius: var(--radius-md);
     background: var(--bg-surface);
     color: var(--text-primary);
-    font: var(--font-weight-medium) var(--font-size-body) / 1 var(--font-sans);
+    font: var(--font-weight-medium) var(--font-size-small) / 1.3 var(--font-sans);
+    text-align: left;
     cursor: pointer;
 }
 
+.analysis-tab-radio {
+    flex: 0 0 0.9rem;
+    width: 0.9rem;
+    height: 0.9rem;
+    margin-top: 0.15rem;
+    border: 1.5px solid var(--border-strong);
+    border-radius: 999px;
+    background: var(--bg-surface);
+}
+
+.analysis-tab-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+}
+
+.analysis-tab-name {
+    font-weight: var(--font-weight-semibold);
+}
+
+.analysis-tab-note {
+    color: var(--text-secondary);
+    font-weight: var(--font-weight-regular);
+}
+
 .analysis-tab[aria-selected="true"] {
-    background: var(--brand-primary);
     border-color: var(--brand-primary);
-    color: #ffffff;
+    box-shadow: inset 0 0 0 1px var(--brand-primary);
+}
+
+.analysis-tab[aria-selected="true"] .analysis-tab-radio {
+    border-color: var(--brand-primary);
+    background: radial-gradient(circle, var(--brand-primary) 0 45%, transparent 48%);
 }
 
 .analysis-tab:focus-visible {
     outline: var(--focus-ring);
     outline-offset: var(--focus-offset);
+}
+
+.analyze-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 19.5rem;
+    gap: var(--space-4);
+    align-items: start;
+}
+
+.analyze-side {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+}
+
+.side-card {
+    padding: var(--space-4);
+    background: var(--bg-surface);
+    border: 1px solid var(--border-default);
+    border-radius: var(--radius-md);
+}
+
+.side-card h2 {
+    font-size: var(--font-size-body);
+}
+
+.limit-list {
+    margin: 0;
+}
+
+.limit-list div {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--space-3);
+    margin: 0.35rem 0;
+}
+
+.limit-list dt {
+    color: var(--text-secondary);
+}
+
+.limit-list dd {
+    margin: 0;
+    font-weight: var(--font-weight-semibold);
+    text-align: right;
+    white-space: nowrap;
+}
+
+.side-note,
+.output-note {
+    color: var(--text-secondary);
+    font-size: var(--font-size-small);
+}
+
+.output-note {
+    margin: var(--space-4) 0 0;
+    padding: var(--space-3);
+    background: var(--bg-subtle);
+    border-radius: var(--radius-sm);
 }
 
 .upload-card {
@@ -525,7 +644,9 @@ a {
     .hero,
     .help-layout,
     .result-workspace--edit,
-    .steps {
+    .steps,
+    .analyze-layout,
+    .analysis-tabs {
         grid-template-columns: 1fr;
     }
 

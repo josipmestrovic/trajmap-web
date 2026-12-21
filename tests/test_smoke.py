@@ -107,6 +107,10 @@ def test_analyze_page_has_tabs_dialog_and_average_error_slots():
         assert f'id="{section_id}"' in page
     assert 'role="tablist"' in page
     assert 'id="tab-preprocessing"' in page
+    assert "Choose an analysis" in page
+    assert "Current limits" in page
+    assert "About this analysis" in page
+    assert 'id="about-help"' in page
     assert 'id="multi-chain-dialog"' in page
     assert 'href="/help#multi-chain"' in page
     assert 'data-error-for="csv_paths[0]"' in page

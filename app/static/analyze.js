@@ -22,6 +22,7 @@
 // While a job runs, the status line shows the elapsed time. Any status other
 // than finished shows error_message, or a fallback that names the status.
 // A rejected upload writes its message once, on the field error under that file.
+// The side panel shows the live limits and a short note for the chosen analysis.
 
 function elapsedClock(startedAt) {
     const started = new Date(startedAt);
@@ -348,6 +349,59 @@ function visibleAnalysisTabs() {
     return [...document.querySelectorAll(".analysis-tab")].filter((tab) => !tab.hidden);
 }
 
+const ANALYSIS_SIDE = {
+    preprocessing: {
+        files: "2 (topology + trajectory)",
+        runKey: "runPreprocess",
+        help: "/help#input-formats",
+        about: "Converts a topology and a trajectory into an aligned backbone PDB and a residue-displacement matrix (CSV). Runs traj2pdb and pdb2csv as one job.",
+    },
+    map: {
+        files: "1 (CSV)",
+        runKey: "runMatrix2map",
+        help: "/help#trajectory-map",
+        about: "Draws a residue-by-frame heatmap from a displacement matrix. Frame 1 is the empty reference, real frames start at 2, and residues start at 1.",
+    },
+    shift: {
+        files: "1 (CSV)",
+        runKey: "runShift",
+        help: "/help#shift-graph",
+        about: "Plots one residue or a residue range over time. Residues start at 1. Frame 1 is the empty reference, so the first real frame is 2.",
+    },
+    average: {
+        files: "",
+        runKey: "runMatrixAverage",
+        help: "/help#matrix-average",
+        about: "Averages two or more compatible CSV matrices of the same shape.",
+    },
+    difference: {
+        files: "2 (CSV)",
+        runKey: "runMatrixSubtract",
+        help: "/help#difference",
+        about: "Subtracts matrix B from matrix A. The download is difference.csv only, not a heatmap image.",
+    },
+};
+
+function updateAnalyzeSide(analysis) {
+    const meta = ANALYSIS_SIDE[analysis] || ANALYSIS_SIDE.preprocessing;
+    const files = document.getElementById("limit-files");
+    const runTime = document.getElementById("limit-run-time");
+    const about = document.getElementById("about-analysis");
+    const help = document.getElementById("about-help");
+    const side = document.querySelector(".analyze-side");
+    if (files) {
+        files.textContent = analysis === "average"
+            ? "2 to " + averageCap + " CSV"
+            : meta.files;
+    }
+    if (runTime && side) {
+        const minutes = side.dataset[meta.runKey];
+        if (minutes) runTime.textContent = minutes + " min";
+    }
+    if (about) about.textContent = meta.about;
+    if (help) help.setAttribute("href", meta.help);
+}
+
 function showAnalysis(analysis) {
     let chosen = ANALYSIS_SECTIONS[analysis] ? analysis : "preprocessing";
     if (parentToken() && chosen !== "map" && chosen !== "shift") chosen = "map";
@@ -361,6 +415,7 @@ function showAnalysis(analysis) {
             tab.tabIndex = active ? 0 : -1;
         }
     });
+    updateAnalyzeSide(chosen);
 }
 
 function bindAnalysisTabs() {
@@ -665,6 +720,9 @@ async function applyFromMode() {
     document.querySelectorAll(".matrix-file").forEach((element) => {
         element.hidden = true;
     });
+    document.querySelectorAll("#map-section .input-files, #shift-section .input-files").forEach((element) => {
+        element.hidden = true;
+    });
     showAnalysis(requestedAnalysis());
     const note = document.createElement("p");
     note.id = "from-note";
@@ -900,6 +958,8 @@ function applyAverageCap(count) {
     document.getElementById("average-limit").textContent =
         `You can average at most ${count} matrices.`;
     updateAverageControls();
+    const tab = document.getElementById("tab-average");
+    if (tab && tab.getAttribute("aria-selected") === "true") updateAnalyzeSide("average");
 }
 
 async function loadAverageCap() {
