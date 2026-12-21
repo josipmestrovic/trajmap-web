@@ -407,8 +407,13 @@ a {
 }
 
 .result-header,
-.result-card {
+.result-card,
+.result-link-card {
     margin-bottom: var(--space-4);
+}
+
+.result-link-card code {
+    word-break: break-all;
 }
 
 .result-header h1 {

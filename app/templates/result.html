@@ -25,11 +25,18 @@
     {% if view.parent_token %}
     <p>From job <a href="{{ url_for('pages.result_page', token=view.parent_token) }}">view source job</a></p>
     {% endif %}
+</header>
+
+<section class="card result-link-card" aria-labelledby="result-link-heading">
+    <h2 id="result-link-heading">Private result link</h2>
+    <p>This page opens with the link alone. No login is required.</p>
+    <p><code id="result-link-url">/result/{{ token }}</code></p>
     <p class="hero-actions">
         <button type="button" class="btn btn--secondary" id="copy-result-link">Copy link</button>
         <span id="copy-result-status" hidden>Link copied.</span>
     </p>
-</header>
+    <p>Expires: <time datetime="{{ view.expires_at }}">{{ when(view.expires_at) }}</time></p>
+</section>
 
 {% if view.status == "queued" %}
 <section class="card result-card">
@@ -138,7 +145,6 @@
     <p><a href="/analyze">Back to Analyze</a></p>
 </section>
 {% endif %}
-<p>Expires: <time datetime="{{ view.expires_at }}">{{ when(view.expires_at) }}</time></p>
 {% endif %}
 {% endblock %}
 {% block scripts %}
