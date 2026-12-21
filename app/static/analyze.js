@@ -10,6 +10,7 @@
 // is its own section. Its cap comes from GET /api/limits and falls back to
 // eight. /analyze?sample=<analysis> fills catalog files after that list loads
 // and marks each filled upload card with the sample file name.
+// A top notice then says the sample is ready and leaves after 8 seconds.
 // Remove sample file clears that slot and shows the file picker again.
 // A file chosen before the fill is cancelled so Run sends the sample id.
 // /analyze?type=<analysis> opens that analysis tab. An unknown type opens
@@ -470,6 +471,33 @@ function clearExtraAverageRows() {
 }
 
 let sampleFillPending = false;
+let sampleToastTimer = 0;
+
+function showSampleToast(message) {
+    let toast = document.getElementById("sample-toast");
+    if (!toast) {
+        toast = document.createElement("div");
+        toast.id = "sample-toast";
+        toast.setAttribute("role", "status");
+        const text = document.createElement("p");
+        text.className = "sample-toast-text";
+        const bar = document.createElement("div");
+        bar.className = "sample-toast-bar";
+        bar.setAttribute("aria-hidden", "true");
+        toast.append(text, bar);
+        document.body.appendChild(toast);
+    }
+    toast.hidden = false;
+    toast.querySelector(".sample-toast-text").textContent = message;
+    const bar = toast.querySelector(".sample-toast-bar");
+    bar.style.animation = "none";
+    void bar.offsetWidth;
+    bar.style.animation = "";
+    window.clearTimeout(sampleToastTimer);
+    sampleToastTimer = window.setTimeout(() => {
+        toast.hidden = true;
+    }, 8000);
+}
 
 async function applySampleMode() {
     const analysis = sampleAnalysis();
@@ -535,7 +563,8 @@ async function applySampleMode() {
         fillSampleSlot(document.getElementById("diff-a-file"), byId.avg_30223);
         fillSampleSlot(document.getElementById("diff-b-file"), byId.avg_30671);
     }
-    note.textContent = "Sample files are filled in. Press Run to start the job.";
+    note.remove();
+    showSampleToast("Sample files are filled in. You can now run this job.");
     updateComparableConfirm();
     } catch (e) {
         note.textContent = "Could not load the sample files.";

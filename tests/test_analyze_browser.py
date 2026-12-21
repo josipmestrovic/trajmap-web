@@ -368,9 +368,9 @@ def test_difference_uploads_both_matrices_and_opens_the_result(page, api, tmp_pa
 
 def test_sample_map_fills_the_form_and_does_not_run(page, api):
     _goto(page, "/analyze?sample=map")
-    page.wait_for_selector("#sample-note")
+    page.wait_for_selector("#sample-toast")
     page.wait_for_function(
-        "document.getElementById('sample-note').textContent.includes('Press Run')"
+        "document.getElementById('sample-toast').textContent.includes('You can now run this job')"
     )
     _visible(page, "map")
     assert "protein_matrix.csv" in page.locator("#map-section .upload-note").inner_text()
@@ -380,7 +380,7 @@ def test_sample_map_fills_the_form_and_does_not_run(page, api):
     assert page.locator("#map-section .sample-remove").count() == 0
     page.goto(page.base_url + "/analyze?sample=map", wait_until="domcontentloaded")
     page.wait_for_function(
-        "document.getElementById('sample-note') && document.getElementById('sample-note').textContent.includes('Press Run')"
+        "document.getElementById('sample-toast') && document.getElementById('sample-toast').textContent.includes('You can now run this job')"
     )
     assert api.jobs == []
     page.locator("#map-run").click()
@@ -395,7 +395,7 @@ def test_sample_average_hides_the_comparable_checkbox_until_a_file_is_mixed(page
     }
     _goto(page, "/analyze?sample=average")
     page.wait_for_function(
-        "document.getElementById('sample-note') && document.getElementById('sample-note').textContent.includes('Press Run')"
+        "document.getElementById('sample-toast') && document.getElementById('sample-toast').textContent.includes('You can now run this job')"
     )
     assert page.locator("#average-comparable").is_hidden()
     page.locator("#average-section .sample-remove").first.click()
@@ -416,7 +416,7 @@ def test_sample_average_runs_without_the_comparable_checkbox(page, api):
     }
     _goto(page, "/analyze?sample=average")
     page.wait_for_function(
-        "document.getElementById('sample-note') && document.getElementById('sample-note').textContent.includes('Press Run')"
+        "document.getElementById('sample-toast') && document.getElementById('sample-toast').textContent.includes('You can now run this job')"
     )
     assert page.locator("#average-comparable").is_hidden()
     page.locator("#average-run").click()
@@ -432,7 +432,7 @@ def test_sample_average_runs_without_the_comparable_checkbox(page, api):
 def test_sample_difference_hides_the_comparable_checkbox(page, api):
     _goto(page, "/analyze?sample=difference")
     page.wait_for_function(
-        "document.getElementById('sample-note') && document.getElementById('sample-note').textContent.includes('Press Run')"
+        "document.getElementById('sample-toast') && document.getElementById('sample-toast').textContent.includes('You can now run this job')"
     )
     assert page.locator("#difference-comparable").is_hidden()
     assert api.jobs == []
@@ -441,7 +441,7 @@ def test_sample_difference_hides_the_comparable_checkbox(page, api):
 def test_sample_average_fills_three_matrices_and_does_not_run(page, api):
     _goto(page, "/analyze?sample=average")
     page.wait_for_function(
-        "document.getElementById('sample-note') && document.getElementById('sample-note').textContent.includes('Press Run')"
+        "document.getElementById('sample-toast') && document.getElementById('sample-toast').textContent.includes('You can now run this job')"
     )
     _visible(page, "average")
     notes = page.locator("#average-section .upload-note").all_inner_texts()

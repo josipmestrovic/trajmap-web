@@ -102,6 +102,38 @@ a {
     color: var(--status-info-text);
 }
 
+#sample-toast {
+    position: fixed;
+    top: 6.5rem;
+    left: 50%;
+    z-index: 30;
+    width: min(28rem, calc(100% - 2rem));
+    transform: translateX(-50%);
+    overflow: hidden;
+    border: 1px solid var(--status-info-border);
+    border-radius: var(--radius-sm);
+    background: var(--bg-surface);
+    box-shadow: var(--shadow-sm);
+    color: var(--status-info-text);
+}
+
+.sample-toast-text {
+    margin: 0;
+    padding: var(--space-3) var(--space-4);
+}
+
+.sample-toast-bar {
+    height: 3px;
+    background: var(--brand-accent);
+    transform-origin: left center;
+    animation: sample-toast-countdown 8s linear forwards;
+}
+
+@keyframes sample-toast-countdown {
+    from { transform: scaleX(1); }
+    to { transform: scaleX(0); }
+}
+
 .sample-bar {
     display: flex;
     flex-wrap: wrap;
