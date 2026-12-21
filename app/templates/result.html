@@ -100,32 +100,47 @@
 </section>
 
 {% set editable = ("map.png", "graph.png", "shift.csv") %}
+{% set preview = namespace(href="", alt="") %}
+{% for item in view.outputs %}
+    {% if item.id == "map.png" %}
+        {% set preview.alt = "Trajectory map" %}
+        {% if view.render and view.render.last_good_revision %}
+            {% set preview.href = url_for('api.download_render', token=token, revision=view.render.last_good_revision, name='map.png') %}
+        {% else %}
+            {% set preview.href = url_for('api.download_by_token', rest=token ~ '/' ~ item.id) %}
+        {% endif %}
+    {% elif item.id == "graph.png" %}
+        {% set preview.alt = "Shift graph" %}
+        {% if view.render and view.render.last_good_revision %}
+            {% set preview.href = url_for('api.download_render', token=token, revision=view.render.last_good_revision, name='graph.png') %}
+        {% else %}
+            {% set preview.href = url_for('api.download_by_token', rest=token ~ '/' ~ item.id) %}
+        {% endif %}
+    {% endif %}
+{% endfor %}
 <div class="result-workspace{% if edit %} result-workspace--edit{% endif %}">
     <div class="result-main">
+        {% if preview.href %}
+        <figure class="result-preview">
+            <img src="{{ preview.href }}" class="result-image" alt="{{ preview.alt }}">
+            <p><a class="btn btn--secondary" id="open-full-size" href="{{ preview.href }}" target="_blank" rel="noopener noreferrer">Open full size</a></p>
+        </figure>
+        {% endif %}
         <ul class="download-list">
         {% for item in view.outputs %}
         <li>
             <span class="result-line">
             {% if edit and item.id in editable and view.render and view.render.last_good_revision %}
-            <a data-render-file="{{ item.id }}" href="{{ url_for('api.download_render', token=token, revision=view.render.last_good_revision, name=item.id) }}">{% if item.id == "traj2pdb_output.pdb" %}Aligned trajectory (PDB){% else %}{{ item.label }}{% endif %}</a>
+            <a class="btn btn--secondary" data-render-file="{{ item.id }}" href="{{ url_for('api.download_render', token=token, revision=view.render.last_good_revision, name=item.id) }}">Download {% if item.id == "traj2pdb_output.pdb" %}Aligned trajectory (PDB){% else %}{{ item.label }}{% endif %}</a>
             (<span data-render-size="{{ item.id }}">{{ render_sizes.get(item.id, item.size_bytes) }}</span> bytes)
             {% elif edit and item.id in editable %}
-            <a data-render-file="{{ item.id }}" href="{{ url_for('api.download_by_token', rest=token ~ '/' ~ item.id) }}">{% if item.id == "traj2pdb_output.pdb" %}Aligned trajectory (PDB){% else %}{{ item.label }}{% endif %}</a>
+            <a class="btn btn--secondary" data-render-file="{{ item.id }}" href="{{ url_for('api.download_by_token', rest=token ~ '/' ~ item.id) }}">Download {% if item.id == "traj2pdb_output.pdb" %}Aligned trajectory (PDB){% else %}{{ item.label }}{% endif %}</a>
             (<span data-render-size="{{ item.id }}">{{ item.size_bytes }}</span> bytes)
             {% else %}
-            <a href="{{ url_for('api.download_by_token', rest=token ~ '/' ~ item.id) }}">{% if item.id == "traj2pdb_output.pdb" %}Aligned trajectory (PDB){% else %}{{ item.label }}{% endif %}</a>
+            <a class="btn btn--secondary" href="{{ url_for('api.download_by_token', rest=token ~ '/' ~ item.id) }}">Download {% if item.id == "traj2pdb_output.pdb" %}Aligned trajectory (PDB){% else %}{{ item.label }}{% endif %}</a>
             ({{ item.size_bytes }} bytes)
             {% endif %}
             </span>
-            {% if item.id == "map.png" and view.render and view.render.last_good_revision %}
-            <img src="{{ url_for('api.download_render', token=token, revision=view.render.last_good_revision, name='map.png') }}" class="result-image" alt="Trajectory map">
-            {% elif item.id == "map.png" %}
-            <img src="{{ url_for('api.download_by_token', rest=token ~ '/' ~ item.id) }}" class="result-image" alt="Trajectory map">
-            {% elif item.id == "graph.png" and view.render and view.render.last_good_revision %}
-            <img src="{{ url_for('api.download_render', token=token, revision=view.render.last_good_revision, name='graph.png') }}" class="result-image" alt="Shift graph">
-            {% elif item.id == "graph.png" %}
-            <img src="{{ url_for('api.download_by_token', rest=token ~ '/' ~ item.id) }}" class="result-image" alt="Shift graph">
-            {% endif %}
         </li>
         {% endfor %}
         </ul>

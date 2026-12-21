@@ -147,6 +147,7 @@ if (panel) {
         loader.onload = () => {
             if (revision !== swapWanted || revision < shownRevision) return;
             let image = document.querySelector("img.result-image");
+            const fullSize = document.getElementById("open-full-size");
             if (!image) {
                 image = document.createElement("img");
                 image.className = "result-image";
@@ -154,6 +155,7 @@ if (panel) {
                 panel.parentNode.insertBefore(image, panel);
             }
             image.src = url;
+            if (fullSize) fullSize.href = url;
             shownRevision = revision;
             const box = document.getElementById("render-downloads");
             if (box) box.hidden = false;

@@ -126,7 +126,8 @@ def test_latest_and_download_need_the_same_cookie():
     download = client.get(f"/api/examples/map/renders/{revision}/map.png")
     assert download.status_code == 200
     page = client.get("/example/map").get_data(as_text=True)
-    assert page.count(">map.png</a>") == 1
+    assert page.count(">Download map.png</a>") == 1
+    assert "Open full size" in page
     assert f"/api/examples/map/renders/{revision}/map.png" in page
     assert "Try this sample" in page
     assert "/analyze?sample=map" in page

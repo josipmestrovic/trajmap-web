@@ -54,24 +54,34 @@
     {% if edit %}
     <div id="render-downloads" hidden></div>
     {% endif %}
+    {% set preview = namespace(href="", alt="") %}
+    {% for item in outputs %}
+        {% if item.name.endswith(".png") %}
+            {% set preview.alt = "Trajectory map" if item.name == "map.png" else "Shift graph" %}
+            {% if edit and edit.last_good_revision %}
+                {% set preview.href = "/api/examples/" ~ analysis ~ "/renders/" ~ edit.last_good_revision ~ "/" ~ item.name %}
+            {% else %}
+                {% set preview.href = "/samples/examples/" ~ analysis ~ "/" ~ item.name %}
+            {% endif %}
+        {% endif %}
+    {% endfor %}
     <div class="result-workspace{% if edit %} result-workspace--edit{% endif %}">
         <div class="result-main">
+            {% if preview.href %}
+            <figure class="result-preview">
+                <img src="{{ preview.href }}" class="result-image" alt="{{ preview.alt }}">
+                <p><a class="btn btn--secondary" id="open-full-size" href="{{ preview.href }}" target="_blank" rel="noopener noreferrer">Open full size</a></p>
+            </figure>
+            {% endif %}
             <ul class="download-list">
             {% for item in outputs %}
             <li>
-            {% if item.name.endswith(".png") %}
-            {% if edit and edit.last_good_revision %}
-            <p><img src="/api/examples/{{ analysis }}/renders/{{ edit.last_good_revision }}/{{ item.name }}" class="result-image" alt="{{ item.name }}"></p>
-            {% else %}
-            <p><img src="/samples/examples/{{ analysis }}/{{ item.name }}" class="result-image" alt="{{ item.name }}"></p>
-            {% endif %}
-            {% endif %}
             {% if edit and item.name in ("map.png", "graph.png", "shift.csv") and edit.last_good_revision %}
-            <p><a data-render-file="{{ item.name }}" href="/api/examples/{{ analysis }}/renders/{{ edit.last_good_revision }}/{{ item.name }}">{{ item.name }}</a> (<span data-render-size="{{ item.name }}">{{ render_sizes.get(item.name, item.size_bytes) }}</span> bytes)</p>
+            <p><a class="btn btn--secondary" data-render-file="{{ item.name }}" href="/api/examples/{{ analysis }}/renders/{{ edit.last_good_revision }}/{{ item.name }}">Download {{ item.name }}</a> (<span data-render-size="{{ item.name }}">{{ render_sizes.get(item.name, item.size_bytes) }}</span> bytes)</p>
             {% elif edit and item.name in ("map.png", "graph.png", "shift.csv") %}
-            <p><a data-render-file="{{ item.name }}" href="/samples/examples/{{ analysis }}/{{ item.name }}">{{ item.name }}</a> (<span data-render-size="{{ item.name }}">{{ item.size_bytes }}</span> bytes)</p>
+            <p><a class="btn btn--secondary" data-render-file="{{ item.name }}" href="/samples/examples/{{ analysis }}/{{ item.name }}">Download {{ item.name }}</a> (<span data-render-size="{{ item.name }}">{{ item.size_bytes }}</span> bytes)</p>
             {% else %}
-            <p><a href="/samples/examples/{{ analysis }}/{{ item.name }}">{{ item.name }}</a> ({{ item.size_bytes }} bytes)</p>
+            <p><a class="btn btn--secondary" href="/samples/examples/{{ analysis }}/{{ item.name }}">Download {{ item.name }}</a> ({{ item.size_bytes }} bytes)</p>
             {% endif %}
             </li>
             {% endfor %}
