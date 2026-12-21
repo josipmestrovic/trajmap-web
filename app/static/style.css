@@ -312,6 +312,24 @@ a {
     gap: var(--space-4);
 }
 
+.card-grid .card {
+    display: flex;
+    flex-direction: column;
+}
+
+.card-copy {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 4;
+    line-clamp: 4;
+    overflow: hidden;
+    min-height: calc(4 * var(--line-height-base) * 1em);
+}
+
+.card-grid .card p:last-child {
+    margin-top: auto;
+}
+
 .card h3 {
     margin-top: 0;
 }
