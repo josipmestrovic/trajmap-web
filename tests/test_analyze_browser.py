@@ -369,27 +369,24 @@ def test_difference_uploads_both_matrices_and_opens_the_result(page, api, tmp_pa
 
 def test_sample_map_fills_the_form_and_does_not_run(page, api):
     _goto(page, "/analyze?sample=map")
-    page.wait_for_selector("#sample-toast")
-    page.wait_for_function(
-        "document.getElementById('sample-toast').textContent.includes('You can now run this job')"
-    )
+    page.wait_for_selector("#sample-banner:not([hidden])")
+    assert "SAMPLE DATA LOADED" in page.locator("#sample-banner").inner_text()
+    assert page.locator("#sample-banner-read").get_attribute("href") == "/example/map"
     _visible(page, "map")
     sample_note = page.locator("#map-section .upload-note").inner_text()
     assert "protein_matrix.csv" in sample_note
     assert "Detected: 60 residues × 50 frames." in sample_note
-    assert page.locator("#sample-toast").evaluate("el => !el.classList.contains('is-stuck')")
-    page.evaluate("window.scrollTo(0, 200)")
-    page.wait_for_function("document.getElementById('sample-toast').classList.contains('is-stuck')")
-    page.evaluate("window.scrollTo(0, 0)")
-    page.wait_for_function("!document.getElementById('sample-toast').classList.contains('is-stuck')")
     assert page.locator("#map-csv-file").is_hidden()
     page.locator("#map-section .sample-remove").click()
     assert page.locator("#map-csv-file").is_visible()
     assert page.locator("#map-section .sample-remove").count() == 0
+    assert page.locator("#sample-banner").is_hidden()
     page.goto(page.base_url + "/analyze?sample=map", wait_until="domcontentloaded")
-    page.wait_for_function(
-        "document.getElementById('sample-toast') && document.getElementById('sample-toast').textContent.includes('You can now run this job')"
-    )
+    page.wait_for_selector("#sample-banner:not([hidden])")
+    page.locator("#sample-clear").click()
+    assert page.locator("#sample-banner").is_hidden()
+    page.goto(page.base_url + "/analyze?sample=map", wait_until="domcontentloaded")
+    page.wait_for_selector("#sample-banner:not([hidden])")
     assert api.jobs == []
     page.locator("#map-run").click()
     page.wait_for_url("**/result/**")
@@ -403,7 +400,7 @@ def test_sample_average_hides_the_comparable_checkbox_until_a_file_is_mixed(page
     }
     _goto(page, "/analyze?sample=average")
     page.wait_for_function(
-        "document.getElementById('sample-toast') && document.getElementById('sample-toast').textContent.includes('You can now run this job')"
+        "document.getElementById('sample-banner') && !document.getElementById('sample-banner').hidden"
     )
     assert page.locator("#average-comparable").is_hidden()
     page.locator("#average-section .sample-remove").first.click()
@@ -424,7 +421,7 @@ def test_sample_average_runs_without_the_comparable_checkbox(page, api):
     }
     _goto(page, "/analyze?sample=average")
     page.wait_for_function(
-        "document.getElementById('sample-toast') && document.getElementById('sample-toast').textContent.includes('You can now run this job')"
+        "document.getElementById('sample-banner') && !document.getElementById('sample-banner').hidden"
     )
     assert page.locator("#average-comparable").is_hidden()
     page.locator("#average-run").click()
@@ -440,7 +437,7 @@ def test_sample_average_runs_without_the_comparable_checkbox(page, api):
 def test_sample_difference_hides_the_comparable_checkbox(page, api):
     _goto(page, "/analyze?sample=difference")
     page.wait_for_function(
-        "document.getElementById('sample-toast') && document.getElementById('sample-toast').textContent.includes('You can now run this job')"
+        "document.getElementById('sample-banner') && !document.getElementById('sample-banner').hidden"
     )
     assert page.locator("#difference-comparable").is_hidden()
     assert api.jobs == []
@@ -449,7 +446,7 @@ def test_sample_difference_hides_the_comparable_checkbox(page, api):
 def test_sample_average_fills_three_matrices_and_does_not_run(page, api):
     _goto(page, "/analyze?sample=average")
     page.wait_for_function(
-        "document.getElementById('sample-toast') && document.getElementById('sample-toast').textContent.includes('You can now run this job')"
+        "document.getElementById('sample-banner') && !document.getElementById('sample-banner').hidden"
     )
     _visible(page, "average")
     notes = page.locator("#average-section .upload-note").all_inner_texts()

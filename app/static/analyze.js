@@ -11,10 +11,9 @@
 // eight. /analyze?sample=<analysis> fills catalog files after that list loads
 // and marks each filled upload card with the sample file name, size, and
 // CSV dimensions when the catalog has them.
-// A top notice then says the sample is ready and leaves after 8 seconds.
-// At the top of the page the notice sits under the header. After a scroll
-// it sticks 24px from the top of the window.
-// Remove sample file clears that slot and shows the file picker again.
+// A SAMPLE DATA LOADED banner then names the sample, links to its example,
+// and offers Clear sample. Remove sample file clears one slot and shows
+// that file picker again.
 // A file chosen before the fill is cancelled so Run sends the sample id.
 // /analyze?type=<analysis> opens that analysis tab. An unknown type opens
 // preprocessing. Difference is a later section and always uses exactly two, A minus B.
@@ -129,6 +128,9 @@ function clearSampleSlot(input) {
     if (card) card.insertAdjacentElement("afterend", note);
     updatePdbBoth();
     updateSubmitButtons();
+    if (![...document.querySelectorAll('input[type="file"]')].some((item) => sampleSlots.has(item))) {
+        hideSampleBanner();
+    }
 }
 
 function setUploadNote(input, text, isError) {
@@ -577,39 +579,52 @@ function clearExtraAverageRows() {
 }
 
 let sampleFillPending = false;
-let sampleToastTimer = 0;
 
-function placeSampleToast() {
-    const toast = document.getElementById("sample-toast");
-    if (!toast || toast.hidden) return;
-    toast.classList.toggle("is-stuck", window.scrollY > 0);
+const SAMPLE_BANNER = {
+    preprocessing: {
+        copy: "The preprocessing sample is filled in. You can now run this job.",
+        href: "/example/preprocessing",
+    },
+    map: {
+        copy: "The trajectory map sample is filled in. You can now run this job.",
+        href: "/example/map",
+    },
+    shift: {
+        copy: "The shift graph sample is filled in. You can now run this job.",
+        href: "/example/shift",
+    },
+    average: {
+        copy: "The matrix average sample is filled in. You can now run this job.",
+        href: "/example/average",
+    },
+    difference: {
+        copy: "The difference sample is filled in. You can now run this job.",
+        href: "/example/difference",
+    },
+};
+
+function showSampleBanner(analysis) {
+    const banner = document.getElementById("sample-banner");
+    const copy = document.getElementById("sample-banner-copy");
+    const read = document.getElementById("sample-banner-read");
+    const info = SAMPLE_BANNER[analysis];
+    if (!banner || !copy || !read || !info) return;
+    copy.textContent = info.copy;
+    read.href = info.href;
+    banner.hidden = false;
 }
 
-function showSampleToast(message) {
-    let toast = document.getElementById("sample-toast");
-    if (!toast) {
-        toast = document.createElement("div");
-        toast.id = "sample-toast";
-        toast.setAttribute("role", "status");
-        const text = document.createElement("p");
-        text.className = "sample-toast-text";
-        const bar = document.createElement("div");
-        bar.className = "sample-toast-bar";
-        bar.setAttribute("aria-hidden", "true");
-        toast.append(text, bar);
-        document.body.appendChild(toast);
-    }
-    toast.hidden = false;
-    placeSampleToast();
-    toast.querySelector(".sample-toast-text").textContent = message;
-    const bar = toast.querySelector(".sample-toast-bar");
-    bar.style.animation = "none";
-    void bar.offsetWidth;
-    bar.style.animation = "";
-    window.clearTimeout(sampleToastTimer);
-    sampleToastTimer = window.setTimeout(() => {
-        toast.hidden = true;
-    }, 8000);
+function hideSampleBanner() {
+    const banner = document.getElementById("sample-banner");
+    if (banner) banner.hidden = true;
+}
+
+function clearAllSamples() {
+    document.querySelectorAll('input[type="file"]').forEach((input) => {
+        if (sampleSlots.has(input)) clearSampleSlot(input);
+    });
+    hideSampleBanner();
+    updateSubmitButtons();
 }
 
 async function applySampleMode() {
@@ -680,8 +695,9 @@ async function applySampleMode() {
         fillSampleSlot(document.getElementById("diff-b-file"), byId.avg_30671);
     }
     note.remove();
-    showSampleToast("Sample files are filled in. You can now run this job.");
+    showSampleBanner(analysis);
     updateComparableConfirm();
+    updateSubmitButtons();
     } catch (e) {
         note.textContent = "Could not load the sample files.";
     } finally {
@@ -1345,4 +1361,5 @@ loadAverageCap();
 applyFromMode();
 applySampleMode();
 updateSubmitButtons();
-window.addEventListener("scroll", placeSampleToast, { passive: true });
+const sampleClear = document.getElementById("sample-clear");
+if (sampleClear) sampleClear.addEventListener("click", clearAllSamples);
