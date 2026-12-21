@@ -478,6 +478,12 @@ a {
     to { transform: translateX(280%); }
 }
 
+.example-switch {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-3);
+}
+
 .result-image {
     display: block;
     max-width: 100%;

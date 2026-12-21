@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import button %}
+{% from "_macros.html" import button, badge %}
 {% block title %}Example {{ analysis }} — TrajMap{% endblock %}
 {% block content %}
 {% set titles = {
@@ -10,13 +10,26 @@
     "difference": "Difference",
 } %}
 <header class="result-header card">
-    <h1>Example: {{ titles.get(analysis, analysis) }}</h1>
+    <p>{{ badge("Example result", "info") }}</p>
+    <h1>{{ titles.get(analysis, analysis) }}</h1>
     <p>{{ description }}</p>
     <p class="hero-actions">
-        {{ button("Try this sample", href="/analyze?sample=" ~ analysis) }}
         {{ button("Back to samples", variant="secondary", href="/samples") }}
     </p>
+    <p class="example-switch">
+        {% for key, title in titles.items() %}
+        <a href="/example/{{ key }}"{% if key == analysis %} aria-current="page"{% endif %}>{{ title }}</a>
+        {% endfor %}
+    </p>
 </header>
+
+<div class="sample-banner">
+    <p class="sample-banner-kicker">SAMPLE DATA</p>
+    <p>This published example uses catalog files. Try it yourself fills the analyzer and does not start a job.</p>
+    <p class="sample-banner-actions">
+        {{ button("Try it yourself", href="/analyze?sample=" ~ analysis) }}
+    </p>
+</div>
 
 <section class="card result-card">
     <h2>Inputs</h2>
@@ -36,8 +49,48 @@
     {% if parameters %}
     <table class="table">
         <tbody>
+        {% set labels = {
+            "molecule": "Molecule",
+            "stride": "Stride",
+            "title": "Title",
+            "vmin": "vmin",
+            "vmax": "vmax",
+            "cmap": "Colormap",
+            "aspect": "Aspect",
+            "x_major": "X major",
+            "x_minor": "X minor",
+            "y_major": "Y major",
+            "y_minor": "Y minor",
+            "res1": "First residue",
+            "res2": "Last residue",
+            "time1": "First frame",
+            "time2": "Last frame",
+            "roll_avg": "Rolling average",
+            "color": "Color",
+            "label": "Legend label",
+            "y_min": "Y min",
+            "y_max": "Y max",
+            "y_step": "Y step",
+            "y_tick": "Y tick",
+            "x_step": "X step",
+            "x_tick": "X tick",
+        } %}
+        {% set cmap_names = ["magma", "seismic", "viridis capped", "seismic capped", "viridis segmented"] %}
         {% for key, value in parameters.items() %}
-            <tr><th>{{ key }}</th><td>{{ value }}</td></tr>
+            <tr>
+                <th>{{ labels.get(key, key) }}</th>
+                <td>
+                    {% if key == "cmap" and value is number %}
+                        {{ cmap_names[value] if value < cmap_names|length else value }}
+                    {% elif key == "aspect" %}
+                        {{ "square pixels" if value in (1, "1") else "auto" }}
+                    {% elif key == "molecule" %}
+                        {{ "DNA" if value == "dna" else "Protein" }}
+                    {% else %}
+                        {{ value }}
+                    {% endif %}
+                </td>
+            </tr>
         {% endfor %}
         </tbody>
     </table>

@@ -129,7 +129,7 @@ def test_latest_and_download_need_the_same_cookie():
     assert page.count(">Download map.png</a>") == 1
     assert "Open full size" in page
     assert f"/api/examples/map/renders/{revision}/map.png" in page
-    assert "Try this sample" in page
+    assert "Try it yourself" in page
     assert "/analyze?sample=map" in page
     assert download.mimetype == "image/png"
     assert download.headers["X-Content-Type-Options"] == "nosniff"
