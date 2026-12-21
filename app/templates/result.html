@@ -75,24 +75,29 @@
     </table>
     {% endif %}
     {% if view.function == "preprocess" %}
-    <div class="card-grid">
-        <article class="card">
-            <h2>Trajectory map</h2>
-            {% if view.continuations and view.continuations.matrix2map %}
-            <p><a class="btn btn--primary" href="{{ url_for('pages.result_page', token=view.continuations.matrix2map) }}">View trajectory map</a></p>
-            {% else %}
-            <p><a class="btn btn--primary" href="{{ url_for('pages.analyze') }}?from={{ token }}">Continue to trajectory map</a></p>
-            {% endif %}
-        </article>
-        <article class="card">
-            <h2>Shift graph</h2>
-            {% if view.continuations and view.continuations.shift %}
-            <p><a class="btn btn--primary" href="{{ url_for('pages.result_page', token=view.continuations.shift) }}">View shift graph</a></p>
-            {% else %}
-            <p><a class="btn btn--primary" href="{{ url_for('pages.analyze') }}?from={{ token }}&amp;type=shift">Continue to shift graph</a></p>
-            {% endif %}
-        </article>
-    </div>
+    <section class="next-step" aria-labelledby="next-step-heading">
+        <h2 id="next-step-heading">Next step</h2>
+        <p>Create a trajectory map or a shift graph from this matrix without uploading again.</p>
+        <div class="card-grid">
+            <article class="card">
+                <h3>Trajectory map</h3>
+                {% if view.continuations and view.continuations.matrix2map %}
+                <p><a class="btn btn--primary" href="{{ url_for('pages.result_page', token=view.continuations.matrix2map) }}">View trajectory map</a></p>
+                {% else %}
+                <p><a class="btn btn--primary" href="{{ url_for('pages.analyze') }}?from={{ token }}">Continue to trajectory map</a></p>
+                {% endif %}
+            </article>
+            <article class="card">
+                <h3>Shift graph</h3>
+                {% if view.continuations and view.continuations.shift %}
+                <p><a class="btn btn--primary" href="{{ url_for('pages.result_page', token=view.continuations.shift) }}">View shift graph</a></p>
+                {% else %}
+                <p><a class="btn btn--primary" href="{{ url_for('pages.analyze') }}?from={{ token }}&amp;type=shift">Continue to shift graph</a></p>
+                {% endif %}
+            </article>
+        </div>
+        <p><a href="/analyze">Start a new analysis</a></p>
+    </section>
     {% endif %}
     {% if view.function == "matrix_average" %}
     <p>Plot the averaged CSV in Trajectory map or Shift graph if you want a picture.</p>
@@ -128,6 +133,7 @@
             <p><a class="btn btn--secondary" id="open-full-size" href="{{ preview.href }}" target="_blank" rel="noopener noreferrer">Open full size</a></p>
         </figure>
         {% endif %}
+        <h2>Output files</h2>
         <ul class="download-list">
         {% for item in view.outputs %}
         <li>
