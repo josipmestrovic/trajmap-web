@@ -211,11 +211,10 @@
             <dl class="limit-list">
                 <div><dt>Max file size</dt><dd>{{ limits.max_file_mib }} MiB</dd></div>
                 <div><dt>Max total input per job</dt><dd>{{ limits.max_job_input_mib }} MiB</dd></div>
-                <div><dt>Files for this analysis</dt><dd id="limit-files">2 (topology + trajectory)</dd></div>
+                <div><dt>Files</dt><dd id="limit-files">2 (topology + trajectory)</dd></div>
                 <div><dt>Max run time</dt><dd id="limit-run-time">{{ limits.max_run_minutes.preprocess }} min</dd></div>
                 <div><dt>Results kept for</dt><dd>{{ limits.retention_days }} days</dd></div>
             </dl>
-            <p class="side-note">Values are read from server configuration.</p>
         </section>
         <section class="side-card" aria-labelledby="about-heading">
             <h2 id="about-heading">About this analysis</h2>
