@@ -110,6 +110,7 @@ function sampleRemoveButton(input) {
 function clearSampleSlot(input) {
     sampleSlots.delete(input);
     setSampleLoaded(input, false);
+    updateComparableConfirm();
     const card = uploadCard(input);
     if (card) {
         const button = card.querySelector(".sample-remove");
@@ -209,6 +210,7 @@ function rememberFailure(input, message) {
 function onFileChosen(input) {
     if (sampleSlots.has(input)) clearSampleSlot(input);
     else setSampleLoaded(input, false);
+    updateComparableConfirm();
     if (input.dataset.retryReset === "1") {
         delete input.dataset.retryReset;
         if (!input.files || input.files.length === 0) return;
@@ -422,6 +424,40 @@ function fillSampleSlot(input, entry) {
     input.value = "";
     sampleSlots.set(input, { sample: entry.id });
     showSampleName(input, entry.filename);
+    updateComparableConfirm();
+}
+
+function inputsAreAllSamples(inputs) {
+    return inputs.length > 0 && inputs.every((input) => sampleSlots.has(input));
+}
+
+function setComparableVisible(checkboxId, visible) {
+    const box = document.getElementById(checkboxId);
+    if (!box) return;
+    const row = box.closest(".check-row");
+    const section = box.closest("section");
+    const error = section && section.querySelector('[data-error-for="comparable_confirmed"]');
+    if (row) row.hidden = !visible;
+    if (!visible) {
+        box.checked = false;
+        if (error) {
+            error.textContent = "";
+            error.hidden = true;
+        }
+    }
+}
+
+function updateComparableConfirm() {
+    setComparableVisible("average-comparable", !inputsAreAllSamples(averageEntries()));
+    setComparableVisible("difference-comparable", !inputsAreAllSamples([
+        document.getElementById("diff-a-file"),
+        document.getElementById("diff-b-file"),
+    ]));
+}
+
+function comparableConfirmed(checkboxId, inputs) {
+    if (inputsAreAllSamples(inputs)) return true;
+    return document.getElementById(checkboxId).checked;
 }
 
 function clearExtraAverageRows() {
@@ -500,6 +536,7 @@ async function applySampleMode() {
         fillSampleSlot(document.getElementById("diff-b-file"), byId.avg_30671);
     }
     note.textContent = "Sample files are filled in. Press Run to start the job.";
+    updateComparableConfirm();
     } catch (e) {
         note.textContent = "Could not load the sample files.";
     } finally {
@@ -904,6 +941,7 @@ document.getElementById("average-add").addEventListener("click", () => {
         row.remove();
         renumberAverageRows();
         updateAverageControls();
+        updateComparableConfirm();
     });
     fileLabel.classList.add("upload-card");
     row.append(fileLabel, error, remove);
@@ -911,6 +949,7 @@ document.getElementById("average-add").addEventListener("click", () => {
     bindDropzone(fileLabel);
     renumberAverageRows();
     updateAverageControls();
+    updateComparableConfirm();
 });
 
 document.getElementById("average-run").addEventListener("click", () => {
@@ -925,7 +964,7 @@ document.getElementById("average-run").addEventListener("click", () => {
                 paths.push(await pathFor(file));
             }
             const params = { csv_paths: paths };
-            if (document.getElementById("average-comparable").checked) {
+            if (comparableConfirmed("average-comparable", averageEntries())) {
                 params.comparable_confirmed = true;
             }
             const job = await createJob("matrix_average", params);
@@ -954,7 +993,10 @@ document.getElementById("subtract-run").addEventListener("click", () => {
                 csv_path_a: await pathFor(document.getElementById("diff-a-file")),
                 csv_path_b: await pathFor(document.getElementById("diff-b-file")),
             };
-            if (document.getElementById("difference-comparable").checked) {
+            if (comparableConfirmed("difference-comparable", [
+                document.getElementById("diff-a-file"),
+                document.getElementById("diff-b-file"),
+            ])) {
                 params.comparable_confirmed = true;
             }
             const job = await createJob("matrix_subtract", params);
@@ -977,6 +1019,7 @@ bindMultiChainDialog();
 showAnalysis(requestedAnalysis());
 renumberAverageRows();
 updateAverageControls();
+updateComparableConfirm();
 loadAverageCap();
 applyFromMode();
 applySampleMode();

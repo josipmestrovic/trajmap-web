@@ -388,6 +388,56 @@ def test_sample_map_fills_the_form_and_does_not_run(page, api):
     assert api.jobs[0]["params"]["csv_path"] == {"sample": "protein_matrix"}
 
 
+def test_sample_average_hides_the_comparable_checkbox_until_a_file_is_mixed(page, api, tmp_path):
+    api.poll_body = {
+        "status": "finished",
+        "outputs": [{"id": "average.csv", "label": "average.csv", "size_bytes": 9}],
+    }
+    _goto(page, "/analyze?sample=average")
+    page.wait_for_function(
+        "document.getElementById('sample-note') && document.getElementById('sample-note').textContent.includes('Press Run')"
+    )
+    assert page.locator("#average-comparable").is_hidden()
+    page.locator("#average-section .sample-remove").first.click()
+    assert page.locator("#average-comparable").is_visible()
+    page.locator("#matrix-a-file").set_input_files(_csv(tmp_path, "own.csv"))
+    page.wait_for_selector("#average-section .upload-note")
+    assert page.locator("#average-comparable").is_visible()
+    page.locator("#average-comparable").check()
+    page.locator("#average-run").click()
+    page.wait_for_url("**/result/**")
+    assert api.jobs[0]["params"]["comparable_confirmed"] is True
+
+
+def test_sample_average_runs_without_the_comparable_checkbox(page, api):
+    api.poll_body = {
+        "status": "finished",
+        "outputs": [{"id": "average.csv", "label": "average.csv", "size_bytes": 9}],
+    }
+    _goto(page, "/analyze?sample=average")
+    page.wait_for_function(
+        "document.getElementById('sample-note') && document.getElementById('sample-note').textContent.includes('Press Run')"
+    )
+    assert page.locator("#average-comparable").is_hidden()
+    page.locator("#average-run").click()
+    page.wait_for_url("**/result/**")
+    assert api.jobs[0]["params"]["comparable_confirmed"] is True
+    assert api.jobs[0]["params"]["csv_paths"] == [
+        {"sample": "avg1A"},
+        {"sample": "avg2A"},
+        {"sample": "avg3A"},
+    ]
+
+
+def test_sample_difference_hides_the_comparable_checkbox(page, api):
+    _goto(page, "/analyze?sample=difference")
+    page.wait_for_function(
+        "document.getElementById('sample-note') && document.getElementById('sample-note').textContent.includes('Press Run')"
+    )
+    assert page.locator("#difference-comparable").is_hidden()
+    assert api.jobs == []
+
+
 def test_sample_average_fills_three_matrices_and_does_not_run(page, api):
     _goto(page, "/analyze?sample=average")
     page.wait_for_function(
@@ -398,6 +448,7 @@ def test_sample_average_fills_three_matrices_and_does_not_run(page, api):
     assert "avg1A.csv" in notes[0]
     assert "avg2A.csv" in notes[1]
     assert "avg3A.csv" in notes[2]
+    assert page.locator("#average-comparable").is_hidden()
     assert api.jobs == []
 
 
