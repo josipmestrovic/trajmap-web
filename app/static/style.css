@@ -682,6 +682,10 @@ a {
     overflow-x: auto;
 }
 
+.help-body h2 {
+    margin-top: var(--space-5);
+}
+
 .help-layout {
     display: grid;
     grid-template-columns: 16rem minmax(0, 1fr);

@@ -22,11 +22,12 @@
         </p>
 
         <h2 id="input-formats">Input formats and preprocessing</h2>
-        <ul>
-            <li>Topology: <code>.gro</code>, <code>.pdb</code></li>
-            <li>Trajectory: <code>.xtc</code>, <code>.nc</code>, or <code>.pdb</code></li>
-            <li>Precomputed matrix: <code>.csv</code> (residue × frame)</li>
-        </ul>
+        <table class="limits-table">
+            <tr><th>Input</th><th>Formats</th></tr>
+            <tr><td>Topology</td><td><code>.gro</code>, <code>.pdb</code></td></tr>
+            <tr><td>Trajectory</td><td><code>.xtc</code>, <code>.nc</code>, or <code>.pdb</code></td></tr>
+            <tr><td>Precomputed matrix</td><td><code>.csv</code> (residue × frame)</td></tr>
+        </table>
         <p>
             Preprocessing needs a molecule choice, Protein or DNA. Check
             Use one PDB file as both topology and trajectory when that PDB is
@@ -84,14 +85,21 @@
             <tr>
                 <td>Maximum run time</td>
                 <td>
+                    {% set run_labels = {
+                        "preprocess": "Preprocessing",
+                        "matrix2map": "Trajectory map",
+                        "shift": "Shift graph",
+                        "matrix_average": "Matrix average",
+                        "matrix_subtract": "Difference",
+                    } %}
                     {% for name, minutes in limits.max_run_minutes.items() %}
-                    {{ name }} {{ minutes }} min{% if not loop.last %}; {% endif %}
+                    {{ run_labels.get(name, name) }} {{ minutes }} min{% if not loop.last %}; {% endif %}
                     {% endfor %}
                 </td>
             </tr>
         </table>
         <p>
-            A running job that uses too much memory or storage, or runs while the server disk is nearly full, is stopped and shows status resource_limit with the reason.
+            A running job that uses too much memory or storage, or runs while the server disk is nearly full, is stopped and shows status Stopped: resource limit, with the reason.
         </p>
 
         <h2 id="privacy">Privacy and retention</h2>
