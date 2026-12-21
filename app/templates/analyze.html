@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_macros.html" import upload_card with context %}
 {% block title %}Analyze — TrajMap{% endblock %}
 {% block content %}
 <h1>New analysis</h1>
@@ -54,9 +55,10 @@
                 <p>Convert a raw trajectory into a displacement matrix (CSV).</p>
                 <p>If a later chain starts with a residue number lower than the previous residue, that residue is renumbered to the previous number plus 1.</p>
                 <p><button type="button" class="file-like-btn" id="multi-chain-open">How multi-chain numbering works?</button></p>
-                <label class="upload-card">Topology (.gro/.pdb). Leave the trajectory empty to use this file for both. <input type="file" id="topology-file" data-field="topology_path"></label>
+                <p>Leave the trajectory empty to use one PDB as both topology and trajectory.</p>
+                {{ upload_card("Topology", ".gro, .pdb", "topology-file", "topology_path") }}
                 <p class="field-error error" data-error-for="topology_path" hidden></p>
-                <label class="upload-card">Trajectory (.xtc/.nc/.pdb, optional) <input type="file" id="trajectory-file" data-field="trajectory_path"></label>
+                {{ upload_card("Trajectory (optional)", ".xtc, .nc, .pdb", "trajectory-file", "trajectory_path") }}
                 <p class="field-error error" data-error-for="trajectory_path" hidden></p>
             </div>
             <div class="parameters">
@@ -80,7 +82,7 @@
             <div class="input-files">
                 <h2><span class="step-index" aria-hidden="true">2</span> Input files</h2>
                 <p>Render a heatmap from a displacement matrix. Frame 1 is the empty reference, real frames start at 2, and residues start at 1. The picture is large and is scaled to fit this page.</p>
-                <label class="matrix-file upload-card">CSV <input type="file" id="map-csv-file" data-field="csv_path"></label>
+                {{ upload_card("CSV", ".csv", "map-csv-file", "csv_path", "matrix-file") }}
                 <p class="field-error error" data-error-for="csv_path" hidden></p>
             </div>
             <div class="parameters">
@@ -111,7 +113,7 @@
             <div class="input-files">
                 <h2><span class="step-index" aria-hidden="true">2</span> Input files</h2>
                 <p>Plot displacement of a single residue or region over time (inclusive range). Residues start at 1. Frame 1 is the empty reference, so the first real frame is 2.</p>
-                <label class="matrix-file upload-card">CSV <input type="file" id="shift-csv-file" data-field="csv_path"></label>
+                {{ upload_card("CSV", ".csv", "shift-csv-file", "csv_path", "matrix-file") }}
                 <p class="field-error error" data-error-for="csv_path" hidden></p>
             </div>
             <div class="parameters">
@@ -156,9 +158,9 @@
             <div class="input-files">
                 <h2><span class="step-index" aria-hidden="true">2</span> Input files</h2>
                 <p id="average-intro">Mean of two or more matrices of the same shape, up to {{ limits.max_average_matrices }}.</p>
-                <label class="upload-card">Matrix A <input type="file" id="matrix-a-file" data-field="csv_paths"></label>
+                {{ upload_card("Matrix A", ".csv", "matrix-a-file", "csv_paths") }}
                 <p class="field-error error" data-error-for="csv_paths[0]" hidden></p>
-                <label class="upload-card">Matrix B <input type="file" id="matrix-b-file" data-field="csv_paths"></label>
+                {{ upload_card("Matrix B", ".csv", "matrix-b-file", "csv_paths") }}
                 <p class="field-error error" data-error-for="csv_paths[1]" hidden></p>
                 <p class="field-error error" data-error-for="csv_paths" hidden></p>
                 <div id="average-extra"></div>
@@ -178,9 +180,9 @@
             <div class="input-files">
                 <h2><span class="step-index" aria-hidden="true">2</span> Input files</h2>
                 <p>Subtract matrix B from matrix A. The download is <code>difference.csv</code> only, not a heatmap image. To plot it, open that CSV in Trajectory map and choose a seismic colormap.</p>
-                <label class="upload-card">Matrix A <input type="file" id="diff-a-file" data-field="csv_path_a"></label>
+                {{ upload_card("Matrix A", ".csv", "diff-a-file", "csv_path_a") }}
                 <p class="field-error error" data-error-for="csv_path_a" hidden></p>
-                <label class="upload-card">Matrix B <input type="file" id="diff-b-file" data-field="csv_path_b"></label>
+                {{ upload_card("Matrix B", ".csv", "diff-b-file", "csv_path_b") }}
                 <p class="field-error error" data-error-for="csv_path_b" hidden></p>
             </div>
             <div class="parameters">

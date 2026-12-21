@@ -311,6 +311,23 @@ a {
     background: var(--bg-subtle);
 }
 
+.upload-name {
+    display: block;
+    font-weight: var(--font-weight-semibold);
+}
+
+.upload-drop-copy {
+    display: block;
+    margin-top: var(--space-2);
+}
+
+.upload-formats {
+    display: block;
+    margin-top: var(--space-1);
+    color: var(--text-secondary);
+    font-size: var(--font-size-small);
+}
+
 .upload-card.is-drop,
 .upload-card.is-sample {
     border-style: solid;

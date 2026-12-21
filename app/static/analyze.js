@@ -1010,7 +1010,7 @@ function renumberAverageRows() {
     });
     [...document.querySelectorAll("#average-extra .average-row")].forEach((row, index) => {
         const letter = matrixLetter(index + 2);
-        row.querySelector(".row-file-label").textContent = `Matrix ${letter} file`;
+        row.querySelector(".row-file-label").textContent = `Matrix ${letter}`;
     });
     if (section) {
         section.querySelectorAll("[data-error-for^='csv_paths[']").forEach((slot) => {
@@ -1035,12 +1035,18 @@ document.getElementById("average-add").addEventListener("click", () => {
     row.className = "average-row";
     const fileLabel = document.createElement("label");
     const fileText = document.createElement("span");
-    fileText.className = "row-file-label";
-    fileText.textContent = `Matrix ${letter} file`;
+    fileText.className = "row-file-label upload-name";
+    fileText.textContent = `Matrix ${letter}`;
+    const dropCopy = document.createElement("span");
+    dropCopy.className = "upload-drop-copy";
+    dropCopy.textContent = "Drag & drop a file, or browse";
+    const formats = document.createElement("span");
+    formats.className = "upload-formats";
+    formats.textContent = ".csv · max " + (document.body.dataset.maxFileMib || "") + " MiB";
     const file = document.createElement("input");
     file.type = "file";
     file.setAttribute("data-field", "csv_paths");
-    fileLabel.append(fileText, file);
+    fileLabel.append(fileText, dropCopy, formats, file);
     const error = document.createElement("p");
     error.className = "field-error error";
     error.hidden = true;

@@ -109,6 +109,7 @@ def test_analyze_page_has_tabs_dialog_and_average_error_slots():
     assert 'id="tab-preprocessing"' in page
     assert "New analysis" in page
     assert "Choose an analysis" in page
+    assert "Drag &amp; drop a file, or browse" in page
     assert 'href="/samples"' in page
     assert "Current limits" in page
     assert "About this analysis" in page
