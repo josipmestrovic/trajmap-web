@@ -131,6 +131,7 @@ def test_preprocessing_uses_the_topology_when_the_trajectory_is_empty(page, api,
     _goto(page)
     page.locator("#topology-file").set_input_files(_tiny(tmp_path, "topology.pdb"))
     page.wait_for_selector("text=Detected: 60 residues × 50 frames.")
+    page.locator("#pdb-both").check()
     page.locator("#preproc-run").click()
     page.wait_for_selector("text=Open the result")
     assert api.jobs[0]["function"] == "preprocess"
@@ -158,6 +159,7 @@ def test_preprocessing_polls_queued_and_running_then_finishes(page, api, tmp_pat
     _goto(page)
     page.locator("#topology-file").set_input_files(_tiny(tmp_path, "topology.pdb"))
     page.wait_for_selector(".upload-note")
+    page.locator("#pdb-both").check()
     page.locator("#preproc-run").click()
     page.wait_for_selector("text=Running for")
     clock = page.locator("#preproc-status").inner_text()
@@ -496,6 +498,7 @@ def test_a_failed_job_shows_the_error_message(page, api, tmp_path):
     _goto(page)
     page.locator("#topology-file").set_input_files(_tiny(tmp_path, "topology.pdb"))
     page.wait_for_selector(".upload-note")
+    page.locator("#pdb-both").check()
     page.locator("#preproc-run").click()
     page.wait_for_selector("text=The analysis failed.")
 
@@ -505,15 +508,21 @@ def test_a_failed_job_without_a_message_names_the_status(page, api, tmp_path):
     _goto(page)
     page.locator("#topology-file").set_input_files(_tiny(tmp_path, "topology.pdb"))
     page.wait_for_selector(".upload-note")
+    page.locator("#pdb-both").check()
     page.locator("#preproc-run").click()
     page.wait_for_selector("text=The job ended with status timeout.")
 
 
 def test_submit_stays_disabled_until_the_required_files_are_ready(page, tmp_path):
     _goto(page)
+    assert page.locator("#pdb-both").is_checked() is False
+    assert page.locator("#trajectory-slot").is_visible()
     assert page.locator("#preproc-run").is_disabled()
     assert page.locator("#preproc-hint").inner_text() == "Add a topology file."
     page.locator("#topology-file").set_input_files(_tiny(tmp_path, "topology.pdb"))
+    page.wait_for_function("document.getElementById('preproc-hint').textContent === 'Add a trajectory file.'")
+    assert page.locator("#preproc-run").is_disabled()
+    page.locator("#pdb-both").check()
     page.wait_for_function("document.getElementById('preproc-run').disabled === false")
     assert page.locator("#preproc-hint").inner_text() == ""
     page.locator("#pdb-both").uncheck()
@@ -523,7 +532,8 @@ def test_submit_stays_disabled_until_the_required_files_are_ready(page, tmp_path
 
 def test_a_gro_topology_cannot_reuse_the_same_file_as_trajectory(page, api, tmp_path):
     _goto(page)
-    assert page.locator("#trajectory-slot").is_hidden()
+    assert page.locator("#pdb-both").is_checked() is False
+    assert page.locator("#trajectory-slot").is_visible()
     page.locator("#topology-file").set_input_files(_tiny(tmp_path, "topology.gro"))
     page.locator("#gro-trajectory-note").wait_for()
     assert page.locator("#pdb-both").is_disabled()
