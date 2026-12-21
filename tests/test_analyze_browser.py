@@ -493,6 +493,18 @@ def test_a_failed_job_without_a_message_names_the_status(page, api, tmp_path):
     page.wait_for_selector("text=The job ended with status timeout.")
 
 
+def test_submit_stays_disabled_until_the_required_files_are_ready(page, tmp_path):
+    _goto(page)
+    assert page.locator("#preproc-run").is_disabled()
+    assert page.locator("#preproc-hint").inner_text() == "Add a topology file."
+    page.locator("#topology-file").set_input_files(_tiny(tmp_path, "topology.pdb"))
+    page.wait_for_function("document.getElementById('preproc-run').disabled === false")
+    assert page.locator("#preproc-hint").inner_text() == ""
+    page.locator("#pdb-both").uncheck()
+    assert page.locator("#preproc-run").is_disabled()
+    assert page.locator("#preproc-hint").inner_text() == "Add a trajectory file."
+
+
 def test_a_gro_topology_cannot_reuse_the_same_file_as_trajectory(page, api, tmp_path):
     _goto(page)
     assert page.locator("#trajectory-slot").is_hidden()

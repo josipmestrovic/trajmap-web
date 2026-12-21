@@ -79,7 +79,11 @@
                 </label>
                 <p class="field-error error" data-error-for="molecule" hidden></p>
                 <p class="output-note">Output: aligned backbone PDB and displacement matrix CSV. From the result page you can continue to a trajectory map or a shift graph without uploading again.</p>
+            </div>
+            <div class="submit-box">
+                <h2>Submit analysis</h2>
                 <button class="button" id="preproc-run">Run preprocessing</button>
+                <p class="submit-hint" id="preproc-hint"></p>
                 <p id="preproc-status" class="job-status"></p>
             </div>
         </section>
@@ -110,7 +114,12 @@
                 <p class="field-error error" data-error-for="cmap" hidden></p>
                 <p>A seismic map keeps the color range symmetric around zero.</p>
                 <p>Frame 1 is the reference. The black edge on the left and bottom is padding added by the TrajMap core.</p>
+                <p class="output-note">Output: PNG (800 DPI).</p>
+            </div>
+            <div class="submit-box">
+                <h2>Submit analysis</h2>
                 <button class="button" id="map-run">Generate map</button>
+                <p class="submit-hint" id="map-hint"></p>
                 <p id="map-status" class="job-status"></p>
             </div>
         </section>
@@ -155,7 +164,11 @@
                 <p class="field-error error" data-error-for="title" hidden></p>
                 <label class="field">Legend label <input type="text" id="shift-label" data-field="label" value="region"></label>
                 <p class="field-error error" data-error-for="label" hidden></p>
+            </div>
+            <div class="submit-box">
+                <h2>Submit analysis</h2>
                 <button class="button" id="shift-run">Generate shift graph</button>
+                <p class="submit-hint" id="shift-hint"></p>
                 <p id="shift-status" class="job-status"></p>
             </div>
         </section>
@@ -177,7 +190,11 @@
                 <h2><span class="step-index" aria-hidden="true">3</span> Parameters</h2>
                 <label class="check-row"><input type="checkbox" id="average-comparable" data-field="comparable_confirmed"> Confirm that the matrices are comparable.</label>
                 <p class="field-error error" data-error-for="comparable_confirmed" hidden></p>
+            </div>
+            <div class="submit-box">
+                <h2>Submit analysis</h2>
                 <button class="button" id="average-run">Average</button>
+                <p class="submit-hint" id="average-hint"></p>
                 <p id="average-status" class="job-status"></p>
             </div>
         </section>
@@ -197,7 +214,11 @@
                 <p>To compare groups of runs, average each group first, then take the difference of the averages.</p>
                 <label class="check-row"><input type="checkbox" id="difference-comparable" data-field="comparable_confirmed"> Confirm that the matrices are comparable.</label>
                 <p class="field-error error" data-error-for="comparable_confirmed" hidden></p>
+            </div>
+            <div class="submit-box">
+                <h2>Submit analysis</h2>
                 <button class="button" id="subtract-run">Difference (A − B)</button>
+                <p class="submit-hint" id="difference-hint"></p>
                 <p id="difference-status" class="job-status"></p>
             </div>
         </section>

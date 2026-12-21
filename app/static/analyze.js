@@ -19,7 +19,8 @@
 // /analyze?type=<analysis> opens that analysis tab. An unknown type opens
 // preprocessing. Difference is a later section and always uses exactly two, A minus B.
 // The page sends at most two uploads at once. A second Run click in a section
-// does nothing until the first one finishes. The Run button stays enabled.
+// does nothing until the first one finishes. The submit button stays disabled
+// until the required files are ready, and the hint under it names what is missing.
 // While a job runs, the status line shows the elapsed time. Any status other
 // than finished shows error_message, or a fallback that names the status.
 // A rejected upload writes its message once, on the field error under that file.
@@ -127,6 +128,7 @@ function clearSampleSlot(input) {
     note.classList.remove("is-sample", "error");
     if (card) card.insertAdjacentElement("afterend", note);
     updatePdbBoth();
+    updateSubmitButtons();
 }
 
 function setUploadNote(input, text, isError) {
@@ -256,6 +258,7 @@ function onFileChosen(input) {
     else setSampleLoaded(input, false);
     updateComparableConfirm();
     updatePdbBoth();
+    updateSubmitButtons();
     if (input.dataset.retryReset === "1") {
         delete input.dataset.retryReset;
         if (!input.files || input.files.length === 0) return;
@@ -308,12 +311,14 @@ async function sendUpload(state) {
         state.path = data.path;
         state.controller = null;
         setUploadNote(state.input, detectedNote(data), false);
+        updateSubmitButtons();
     } catch (error) {
         if (state.dropped || (error && error.name === "AbortError")) return;
         state.path = null;
         state.error = (error && error.message) || "Upload failed.";
         showInputError(state.input, state.error);
         allowRetry(state.input);
+        updateSubmitButtons();
     } finally {
         if (state.resolve) state.resolve();
     }
@@ -526,6 +531,7 @@ function fillSampleSlot(input, entry) {
     showSampleName(input, entry);
     updatePdbBoth();
     updateComparableConfirm();
+    updateSubmitButtons();
 }
 
 function inputsAreAllSamples(inputs) {
@@ -774,15 +780,103 @@ async function applyFromMode() {
 
 const sectionBusy = new WeakMap();
 
-// The button stays enabled. A second click in this section does nothing
-// until the first request, including its uploads, has settled.
+const SUBMIT_CONTROLS = {
+    "preprocess-section": { button: "preproc-run", hint: "preproc-hint", label: "Run preprocessing" },
+    "map-section": { button: "map-run", hint: "map-hint", label: "Generate map" },
+    "shift-section": { button: "shift-run", hint: "shift-hint", label: "Generate shift graph" },
+    "average-section": { button: "average-run", hint: "average-hint", label: "Average" },
+    "difference-section": { button: "subtract-run", hint: "difference-hint", label: "Difference (A − B)" },
+};
+
+function inputReady(input) {
+    if (!input) return false;
+    if (sampleSlots.has(input) && !uploads.get(input)) return true;
+    const state = uploads.get(input);
+    return Boolean(state && state.path);
+}
+
+function inputBusy(input) {
+    const state = input ? uploads.get(input) : null;
+    return Boolean(state && !state.path && !state.error);
+}
+
+function inputFailed(input) {
+    const state = input ? uploads.get(input) : null;
+    return Boolean(state && state.error);
+}
+
+function missingSubmitReason(sectionId) {
+    if (parentToken() && (sectionId === "map-section" || sectionId === "shift-section")) {
+        return "";
+    }
+    if (sectionId === "preprocess-section") {
+        const topology = document.getElementById("topology-file");
+        const trajectory = document.getElementById("trajectory-file");
+        if (inputBusy(topology) || (!usingOnePdb() && inputBusy(trajectory))) {
+            return "Wait for the upload to finish.";
+        }
+        if (inputFailed(topology) || (!usingOnePdb() && inputFailed(trajectory))) {
+            return "Fix the file error before submitting.";
+        }
+        if (!inputReady(topology)) return "Add a topology file.";
+        if (!usingOnePdb() && !inputReady(trajectory)) return "Add a trajectory file.";
+        return "";
+    }
+    if (sectionId === "map-section" || sectionId === "shift-section") {
+        const csv = document.getElementById(sectionId === "map-section" ? "map-csv-file" : "shift-csv-file");
+        if (inputBusy(csv)) return "Wait for the upload to finish.";
+        if (inputFailed(csv)) return "Fix the file error before submitting.";
+        if (!inputReady(csv)) return "Add a CSV file.";
+        return "";
+    }
+    if (sectionId === "average-section") {
+        const files = averageEntries();
+        if (files.some(inputBusy)) return "Wait for the upload to finish.";
+        if (files.some(inputFailed)) return "Fix the file error before submitting.";
+        if (files.filter(inputReady).length < 2) return "Add at least two CSV matrices.";
+        return "";
+    }
+    if (sectionId === "difference-section") {
+        const a = document.getElementById("diff-a-file");
+        const b = document.getElementById("diff-b-file");
+        if (inputBusy(a) || inputBusy(b)) return "Wait for the upload to finish.";
+        if (inputFailed(a) || inputFailed(b)) return "Fix the file error before submitting.";
+        if (!inputReady(a) || !inputReady(b)) return "Add matrix A and matrix B.";
+        return "";
+    }
+    return "";
+}
+
+function updateSubmitButtons() {
+    Object.entries(SUBMIT_CONTROLS).forEach(([sectionId, control]) => {
+        const button = document.getElementById(control.button);
+        const hint = document.getElementById(control.hint);
+        if (!button || !hint) return;
+        const section = document.getElementById(sectionId);
+        if (sectionBusy.get(section)) {
+            button.disabled = true;
+            button.textContent = "Submitting…";
+            hint.textContent = "";
+            return;
+        }
+        const reason = missingSubmitReason(sectionId);
+        button.disabled = Boolean(reason);
+        button.textContent = control.label;
+        hint.textContent = reason;
+    });
+}
+
+// A second click in this section does nothing until the first request,
+// including its uploads, has settled.
 async function whileRunning(section, action) {
     if (sampleFillPending || sectionBusy.get(section)) return;
     sectionBusy.set(section, true);
+    updateSubmitButtons();
     try {
         await action();
     } finally {
         sectionBusy.set(section, false);
+        updateSubmitButtons();
     }
 }
 
@@ -1089,6 +1183,7 @@ document.getElementById("average-add").addEventListener("click", () => {
         renumberAverageRows();
         updateAverageControls();
         updateComparableConfirm();
+        updateSubmitButtons();
     });
     fileLabel.classList.add("upload-card");
     row.append(fileLabel, error, remove);
@@ -1097,6 +1192,7 @@ document.getElementById("average-add").addEventListener("click", () => {
     renumberAverageRows();
     updateAverageControls();
     updateComparableConfirm();
+    updateSubmitButtons();
 });
 
 document.getElementById("average-run").addEventListener("click", () => {
@@ -1196,9 +1292,16 @@ function bindPdbBoth() {
     const box = document.getElementById("pdb-both");
     const topology = document.getElementById("topology-file");
     if (!box || !topology) return;
-    box.addEventListener("change", updatePdbBoth);
-    topology.addEventListener("change", updatePdbBoth);
+    box.addEventListener("change", () => {
+        updatePdbBoth();
+        updateSubmitButtons();
+    });
+    topology.addEventListener("change", () => {
+        updatePdbBoth();
+        updateSubmitButtons();
+    });
     updatePdbBoth();
+    updateSubmitButtons();
 }
 
 bindAnalysisTabs();
@@ -1212,4 +1315,5 @@ updateComparableConfirm();
 loadAverageCap();
 applyFromMode();
 applySampleMode();
+updateSubmitButtons();
 window.addEventListener("scroll", placeSampleToast, { passive: true });

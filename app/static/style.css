@@ -37,6 +37,20 @@ a {
     margin-bottom: 1.5rem;
 }
 
+.submit-box {
+    margin-bottom: 1.5rem;
+    padding: var(--space-4);
+    border: 1px solid var(--border-default);
+    border-radius: var(--radius-md);
+    background: var(--bg-surface);
+}
+
+.submit-hint {
+    margin: var(--space-2) 0 0;
+    color: var(--text-secondary);
+    font-size: var(--font-size-small);
+}
+
 .input-files,
 .parameters {
     background: var(--bg-surface);
