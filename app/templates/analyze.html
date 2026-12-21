@@ -64,19 +64,21 @@
                 <label class="upload-card">Trajectory (.xtc/.nc/.pdb, optional) <input type="file" id="trajectory-file" data-field="trajectory_path"></label>
                 <p class="field-error error" data-error-for="trajectory_path" hidden></p>
             </div>
-            <h2><span class="step-index" aria-hidden="true">3</span> Parameters</h2>
-            <label class="field">Stride <input type="number" id="stride" data-field="stride" value="1" min="1"></label>
-            <p class="field-error error" data-error-for="stride" hidden></p>
-            <label class="field">Molecule type
-                <select id="molecule-type" data-field="molecule">
-                    <option value="protein">Protein</option>
-                    <option value="DNA">DNA</option>
-                </select>
-            </label>
-            <p class="field-error error" data-error-for="molecule" hidden></p>
-            <p class="output-note">Output: aligned backbone PDB and displacement matrix CSV. From the result page you can continue to a trajectory map or a shift graph without uploading again.</p>
-            <button class="button" id="preproc-run">Run preprocessing</button>
-            <p id="preproc-status" class="job-status"></p>
+            <div class="parameters">
+                <h2><span class="step-index" aria-hidden="true">3</span> Parameters</h2>
+                <label class="field">Stride <input type="number" id="stride" data-field="stride" value="1" min="1"></label>
+                <p class="field-error error" data-error-for="stride" hidden></p>
+                <label class="field">Molecule type
+                    <select id="molecule-type" data-field="molecule">
+                        <option value="protein">Protein</option>
+                        <option value="DNA">DNA</option>
+                    </select>
+                </label>
+                <p class="field-error error" data-error-for="molecule" hidden></p>
+                <p class="output-note">Output: aligned backbone PDB and displacement matrix CSV. From the result page you can continue to a trajectory map or a shift graph without uploading again.</p>
+                <button class="button" id="preproc-run">Run preprocessing</button>
+                <p id="preproc-status" class="job-status"></p>
+            </div>
         </section>
 
         <section class="workflow" id="map-section" role="tabpanel" aria-labelledby="tab-map" hidden>
@@ -86,26 +88,28 @@
                 <label class="matrix-file upload-card">CSV <input type="file" id="map-csv-file" data-field="csv_path"></label>
                 <p class="field-error error" data-error-for="csv_path" hidden></p>
             </div>
-            <h2><span class="step-index" aria-hidden="true">3</span> Parameters</h2>
-            <label class="field">Title <input type="text" id="map-title" value="My analysis"></label>
-            <label class="field">vmin <input type="number" id="map-vmin" data-field="vmin" value="0" step="0.1"></label>
-            <p class="field-error error" data-error-for="vmin" hidden></p>
-            <label class="field">vmax <input type="number" id="map-vmax" data-field="vmax" value="7" step="0.1"></label>
-            <p class="field-error error" data-error-for="vmax" hidden></p>
-            <label class="field">Colormap
-                <select id="map-cmap" data-field="cmap">
-                    <option value="0">magma (single simulation)</option>
-                    <option value="1">seismic (difference map)</option>
-                    <option value="2">viridis capped</option>
-                    <option value="3">seismic capped</option>
-                    <option value="4">viridis segmented</option>
-                </select>
-            </label>
-            <p class="field-error error" data-error-for="cmap" hidden></p>
-            <p>A seismic map keeps the color range symmetric around zero.</p>
-            <p>Frame 1 is the reference. The black edge on the left and bottom is padding added by the TrajMap core.</p>
-            <button class="button" id="map-run">Generate map</button>
-            <p id="map-status" class="job-status"></p>
+            <div class="parameters">
+                <h2><span class="step-index" aria-hidden="true">3</span> Parameters</h2>
+                <label class="field">Title <input type="text" id="map-title" value="My analysis"></label>
+                <label class="field">vmin <input type="number" id="map-vmin" data-field="vmin" value="0" step="0.1"></label>
+                <p class="field-error error" data-error-for="vmin" hidden></p>
+                <label class="field">vmax <input type="number" id="map-vmax" data-field="vmax" value="7" step="0.1"></label>
+                <p class="field-error error" data-error-for="vmax" hidden></p>
+                <label class="field">Colormap
+                    <select id="map-cmap" data-field="cmap">
+                        <option value="0">magma (single simulation)</option>
+                        <option value="1">seismic (difference map)</option>
+                        <option value="2">viridis capped</option>
+                        <option value="3">seismic capped</option>
+                        <option value="4">viridis segmented</option>
+                    </select>
+                </label>
+                <p class="field-error error" data-error-for="cmap" hidden></p>
+                <p>A seismic map keeps the color range symmetric around zero.</p>
+                <p>Frame 1 is the reference. The black edge on the left and bottom is padding added by the TrajMap core.</p>
+                <button class="button" id="map-run">Generate map</button>
+                <p id="map-status" class="job-status"></p>
+            </div>
         </section>
 
         <section class="workflow" id="shift-section" role="tabpanel" aria-labelledby="tab-shift" hidden>
@@ -115,40 +119,42 @@
                 <label class="matrix-file upload-card">CSV <input type="file" id="shift-csv-file" data-field="csv_path"></label>
                 <p class="field-error error" data-error-for="csv_path" hidden></p>
             </div>
-            <h2><span class="step-index" aria-hidden="true">3</span> Parameters</h2>
-            <label class="field">Residue 1 <input type="number" id="res1" data-field="res1" value="1" min="1"></label>
-            <p class="field-error error" data-error-for="res1" hidden></p>
-            <label class="field">Residue 2 (same as Residue 1 for a single residue) <input type="number" id="res2" data-field="res2" value="1" min="1"></label>
-            <p class="field-error error" data-error-for="res2" hidden></p>
-            <label class="field">Frame 1 <input type="number" id="time1" data-field="time1" value="2" min="2"></label>
-            <p class="field-error error" data-error-for="time1" hidden></p>
-            <label class="field">Frame 2 <input type="number" id="time2" data-field="time2" value="101" min="2"></label>
-            <p class="field-error error" data-error-for="time2" hidden></p>
-            <label class="field">Rolling average window (empty = off) <input type="number" id="roll-avg" data-field="roll_avg" min="0" placeholder="off"></label>
-            <p class="field-error error" data-error-for="roll_avg" hidden></p>
-            <label class="field">Y min (optional, Å) <input type="number" id="y-min" data-field="y_min" step="0.1"></label>
-            <p class="field-error error" data-error-for="y_min" hidden></p>
-            <label class="field">Y max (optional, Å) <input type="number" id="y-max" data-field="y_max" step="0.1"></label>
-            <p class="field-error error" data-error-for="y_max" hidden></p>
-            <p>Leave Y max empty and the axis grows to fit the data.</p>
-            <label class="field">Color
-                <select id="shift-color" data-field="color">
-                    <option value="black">black</option>
-                    <option value="blue">blue</option>
-                    <option value="red">red</option>
-                    <option value="green">green</option>
-                    <option value="orange">orange</option>
-                    <option value="purple">purple</option>
-                    <option value="gray">gray</option>
-                </select>
-            </label>
-            <p class="field-error error" data-error-for="color" hidden></p>
-            <label class="field">Title <input type="text" id="shift-title" data-field="title" value="Shift graph"></label>
-            <p class="field-error error" data-error-for="title" hidden></p>
-            <label class="field">Legend label <input type="text" id="shift-label" data-field="label" value="region"></label>
-            <p class="field-error error" data-error-for="label" hidden></p>
-            <button class="button" id="shift-run">Generate shift graph</button>
-            <p id="shift-status" class="job-status"></p>
+            <div class="parameters">
+                <h2><span class="step-index" aria-hidden="true">3</span> Parameters</h2>
+                <label class="field">Residue 1 <input type="number" id="res1" data-field="res1" value="1" min="1"></label>
+                <p class="field-error error" data-error-for="res1" hidden></p>
+                <label class="field">Residue 2 (same as Residue 1 for a single residue) <input type="number" id="res2" data-field="res2" value="1" min="1"></label>
+                <p class="field-error error" data-error-for="res2" hidden></p>
+                <label class="field">Frame 1 <input type="number" id="time1" data-field="time1" value="2" min="2"></label>
+                <p class="field-error error" data-error-for="time1" hidden></p>
+                <label class="field">Frame 2 <input type="number" id="time2" data-field="time2" value="101" min="2"></label>
+                <p class="field-error error" data-error-for="time2" hidden></p>
+                <label class="field">Rolling average window (empty = off) <input type="number" id="roll-avg" data-field="roll_avg" min="0" placeholder="off"></label>
+                <p class="field-error error" data-error-for="roll_avg" hidden></p>
+                <label class="field">Y min (optional, Å) <input type="number" id="y-min" data-field="y_min" step="0.1"></label>
+                <p class="field-error error" data-error-for="y_min" hidden></p>
+                <label class="field">Y max (optional, Å) <input type="number" id="y-max" data-field="y_max" step="0.1"></label>
+                <p class="field-error error" data-error-for="y_max" hidden></p>
+                <p>Leave Y max empty and the axis grows to fit the data.</p>
+                <label class="field">Color
+                    <select id="shift-color" data-field="color">
+                        <option value="black">black</option>
+                        <option value="blue">blue</option>
+                        <option value="red">red</option>
+                        <option value="green">green</option>
+                        <option value="orange">orange</option>
+                        <option value="purple">purple</option>
+                        <option value="gray">gray</option>
+                    </select>
+                </label>
+                <p class="field-error error" data-error-for="color" hidden></p>
+                <label class="field">Title <input type="text" id="shift-title" data-field="title" value="Shift graph"></label>
+                <p class="field-error error" data-error-for="title" hidden></p>
+                <label class="field">Legend label <input type="text" id="shift-label" data-field="label" value="region"></label>
+                <p class="field-error error" data-error-for="label" hidden></p>
+                <button class="button" id="shift-run">Generate shift graph</button>
+                <p id="shift-status" class="job-status"></p>
+            </div>
         </section>
 
         <section class="workflow" id="average-section" role="tabpanel" aria-labelledby="tab-average" data-average-cap="{{ limits.max_average_matrices }}" hidden>
@@ -164,11 +170,13 @@
                 <button class="button" type="button" id="average-add">Add matrix</button>
                 <span id="average-limit" hidden>You can average at most {{ limits.max_average_matrices }} matrices.</span>
             </div>
-            <h2><span class="step-index" aria-hidden="true">3</span> Parameters</h2>
-            <label class="check-row"><input type="checkbox" id="average-comparable" data-field="comparable_confirmed"> Confirm that the matrices are comparable.</label>
-            <p class="field-error error" data-error-for="comparable_confirmed" hidden></p>
-            <button class="button" id="average-run">Average</button>
-            <p id="average-status" class="job-status"></p>
+            <div class="parameters">
+                <h2><span class="step-index" aria-hidden="true">3</span> Parameters</h2>
+                <label class="check-row"><input type="checkbox" id="average-comparable" data-field="comparable_confirmed"> Confirm that the matrices are comparable.</label>
+                <p class="field-error error" data-error-for="comparable_confirmed" hidden></p>
+                <button class="button" id="average-run">Average</button>
+                <p id="average-status" class="job-status"></p>
+            </div>
         </section>
 
         <section class="workflow" id="difference-section" role="tabpanel" aria-labelledby="tab-difference" hidden>
@@ -180,13 +188,15 @@
                 <label class="upload-card">Matrix B <input type="file" id="diff-b-file" data-field="csv_path_b"></label>
                 <p class="field-error error" data-error-for="csv_path_b" hidden></p>
             </div>
-            <h2><span class="step-index" aria-hidden="true">3</span> Parameters</h2>
-            <p>Positive values mean the residue moved more in A than in B.</p>
-            <p>To compare groups of runs, average each group first, then take the difference of the averages.</p>
-            <label class="check-row"><input type="checkbox" id="difference-comparable" data-field="comparable_confirmed"> Confirm that the matrices are comparable.</label>
-            <p class="field-error error" data-error-for="comparable_confirmed" hidden></p>
-            <button class="button" id="subtract-run">Difference (A − B)</button>
-            <p id="difference-status" class="job-status"></p>
+            <div class="parameters">
+                <h2><span class="step-index" aria-hidden="true">3</span> Parameters</h2>
+                <p>Positive values mean the residue moved more in A than in B.</p>
+                <p>To compare groups of runs, average each group first, then take the difference of the averages.</p>
+                <label class="check-row"><input type="checkbox" id="difference-comparable" data-field="comparable_confirmed"> Confirm that the matrices are comparable.</label>
+                <p class="field-error error" data-error-for="comparable_confirmed" hidden></p>
+                <button class="button" id="subtract-run">Difference (A − B)</button>
+                <p id="difference-status" class="job-status"></p>
+            </div>
         </section>
     </div>
 

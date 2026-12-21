@@ -34,11 +34,16 @@ a {
 }
 
 .workflow {
+    margin-bottom: 1.5rem;
+}
+
+.input-files,
+.parameters {
     background: var(--bg-surface);
     border: 1px solid var(--border-default);
     border-radius: var(--radius-md);
     padding: 1rem 1.5rem;
-    margin-bottom: 1.5rem;
+    margin-bottom: var(--space-4);
 }
 
 .workflow label {
