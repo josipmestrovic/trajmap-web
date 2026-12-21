@@ -1,8 +1,34 @@
 # TrajMap web
 
+[![CI](https://github.com/josipmestrovic/trajmap-web/actions/workflows/ci.yml/badge.svg)](https://github.com/josipmestrovic/trajmap-web/actions/workflows/ci.yml)
+[![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue)](https://www.python.org/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+
 Web interface for [TrajMap](https://github.com/matkozic/TrajMap), [Matej Kožić](https://github.com/mtjkzc)'s tool for viewing residue shifts from molecular dynamics simulations.
 
 This is a development version.
+
+## Overview
+
+TrajMap web turns molecular dynamics trajectories into displacement matrices, trajectory maps, and shift graphs in the browser, without requiring an account.
+
+Available analyses:
+
+- **Preprocessing** – convert a trajectory into a displacement matrix
+- **Trajectory map** – heat map of residue shifts over time
+- **Shift graph** – shift of one residue or a residue range over time
+- **Matrix average** – average of several displacement matrices
+- **Difference** – difference between two displacement matrices
+
+**Citation:** M. Kožić and B. Bertoša, *NAR Genomics and Bioinformatics*, 6 (2024), 1–8, https://doi.org/10.1093/nargab/lqad114
+
+## Contents
+
+- [Overview](#overview)
+- [Run](#run)
+- [Server](#server)
+- [Samples](#samples)
+- [Tests](#tests)
 
 ## Run
 
