@@ -16,9 +16,8 @@
 <p><a href="/analyze">Back to Analyze</a></p>
 {% else %}
 <header class="result-header card">
-    <p id="status-line">Status: <strong id="status-value">{{ status_label }}</strong> {{ badge(status_label, status_badge) }}</p>
+    <p id="status-line">{{ badge(status_label, status_badge) }}</p>
     <h1>{{ function_label }}</h1>
-    <p>Function: {{ function_label }}</p>
     {% if view.sample_data %}
     <p>{{ badge("Sample data", "info") }}</p>
     {% endif %}

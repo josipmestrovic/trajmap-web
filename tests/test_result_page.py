@@ -234,7 +234,7 @@ def test_each_result_state_shows_only_public_fields(tmp_path):
             "resource_limit": "Stopped: resource limit",
         }
         assert labels[status] in text
-        assert f'id="status-value">{labels[status]}<' in text
+        assert text.count(labels[status]) == 1
         api = client.get("/api/jobs/" + jobs.get_job(job_id)["token"]).get_json()
         assert api["status"] == status
         if code:
@@ -423,7 +423,8 @@ def test_a_finished_shift_names_the_matrix_file():
     jobs.mark_finished(job_id, ["shift.csv", "graph.png"], {"n_points": 3})
     token = jobs.get_job(job_id)["token"]
     text = app.test_client().get("/result/" + token).get_data(as_text=True)
-    assert "Function: Shift graph" in text
+    assert "Shift graph" in text
+    assert "Function:" not in text
     assert "Source: sample_matrix.csv" in text
     assert "uploads/" not in text
     assert session_id not in text
@@ -447,7 +448,8 @@ def test_a_stored_shift_graph_names_its_csv():
     response = app.test_client().get("/result/" + token)
     text = response.get_data(as_text=True)
     assert response.status_code == 200
-    assert "Function: Shift graph" in text
+    assert "Shift graph" in text
+    assert "Function:" not in text
     assert "Source: shift.csv" in text
     assert "shift2graph" not in text
     assert "Shift graph" in text
@@ -463,7 +465,8 @@ def test_a_finished_job_with_no_input_name_omits_the_source_line():
     jobs.mark_finished(job_id, ["map.png"], {})
     token = jobs.get_job(job_id)["token"]
     text = app.test_client().get("/result/" + token).get_data(as_text=True)
-    assert "Function: Trajectory map" in text
+    assert "Trajectory map" in text
+    assert "Function:" not in text
     assert "Source:" not in text
 
 
