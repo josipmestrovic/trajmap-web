@@ -59,9 +59,27 @@
 <section class="page-section" aria-labelledby="how-heading">
     <h2 id="how-heading">How it works</h2>
     <ol class="steps">
-        <li>Upload a topology and trajectory, or a CSV matrix you already have.</li>
-        <li>Choose one analysis and set its parameters.</li>
-        <li>Open the private result link, download the files, and redraw a finished map or shift if needed.</li>
+        <li>
+            <span class="step-number" aria-hidden="true">1</span>
+            <div>
+                <h3>Upload &amp; set parameters</h3>
+                <p>Choose an analysis, upload your files and set the plot parameters.</p>
+            </div>
+        </li>
+        <li>
+            <span class="step-number" aria-hidden="true">2</span>
+            <div>
+                <h3>Submit</h3>
+                <p>Your job enters a queue and runs on our server.</p>
+            </div>
+        </li>
+        <li>
+            <span class="step-number" aria-hidden="true">3</span>
+            <div>
+                <h3>Get a private result link</h3>
+                <p>Follow progress, view and download the results for {{ limits.retention_days }} days.</p>
+            </div>
+        </li>
     </ol>
 </section>
 

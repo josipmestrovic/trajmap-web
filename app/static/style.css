@@ -398,7 +398,56 @@ a {
     margin-bottom: var(--space-2);
 }
 
-.steps,
+.steps {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-4);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.steps li {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: var(--space-3);
+    align-items: start;
+    min-height: 100%;
+    padding: var(--space-4);
+    background: var(--bg-surface);
+    border: 1px solid var(--border-default);
+    border-radius: var(--radius-md);
+}
+
+.step-number {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 2rem;
+    height: 2rem;
+    border-radius: 999px;
+    background: var(--brand-primary);
+    color: #ffffff;
+    font-weight: var(--font-weight-bold);
+    line-height: 1;
+}
+
+.steps h3 {
+    margin: 0;
+    font-size: var(--font-size-body);
+}
+
+.steps p {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
+    min-height: calc(2 * var(--line-height-base) * 1em);
+    margin: var(--space-1) 0 0;
+    color: var(--text-secondary);
+}
+
 .sample-links {
     padding-left: 1.25rem;
 }
@@ -475,7 +524,8 @@ a {
 
     .hero,
     .help-layout,
-    .result-workspace--edit {
+    .result-workspace--edit,
+    .steps {
         grid-template-columns: 1fr;
     }
 

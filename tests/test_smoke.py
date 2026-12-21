@@ -67,6 +67,8 @@ def test_landing_has_the_citation_hero_and_funding_banner():
     assert "Start analysis" in page
     assert "Browse samples" in page
     assert "CSV file" in page
+    assert "Upload &amp; set parameters" in page
+    assert "Get a private result link" in page
     for key in ("preprocessing", "map", "shift", "average", "difference"):
         assert "/analyze?sample=" + key in page
         assert "/analyze?type=" + key in page
