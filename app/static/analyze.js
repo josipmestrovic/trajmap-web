@@ -11,6 +11,8 @@
 // eight. /analyze?sample=<analysis> fills catalog files after that list loads
 // and marks each filled upload card with the sample file name.
 // A top notice then says the sample is ready and leaves after 8 seconds.
+// At the top of the page the notice sits under the header. After a scroll
+// it sticks 24px from the top of the window.
 // Remove sample file clears that slot and shows the file picker again.
 // A file chosen before the fill is cancelled so Run sends the sample id.
 // /analyze?type=<analysis> opens that analysis tab. An unknown type opens
@@ -473,6 +475,12 @@ function clearExtraAverageRows() {
 let sampleFillPending = false;
 let sampleToastTimer = 0;
 
+function placeSampleToast() {
+    const toast = document.getElementById("sample-toast");
+    if (!toast || toast.hidden) return;
+    toast.classList.toggle("is-stuck", window.scrollY > 0);
+}
+
 function showSampleToast(message) {
     let toast = document.getElementById("sample-toast");
     if (!toast) {
@@ -488,6 +496,7 @@ function showSampleToast(message) {
         document.body.appendChild(toast);
     }
     toast.hidden = false;
+    placeSampleToast();
     toast.querySelector(".sample-toast-text").textContent = message;
     const bar = toast.querySelector(".sample-toast-bar");
     bar.style.animation = "none";
@@ -1052,3 +1061,4 @@ updateComparableConfirm();
 loadAverageCap();
 applyFromMode();
 applySampleMode();
+window.addEventListener("scroll", placeSampleToast, { passive: true });
