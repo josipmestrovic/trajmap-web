@@ -158,6 +158,22 @@ a {
     margin-top: var(--space-2);
 }
 
+.upload-card input[type="file"]::file-selector-button {
+    margin-right: var(--space-3);
+    min-height: 2.5rem;
+    padding: 0.5rem 1rem;
+    border: 1px solid var(--brand-primary);
+    border-radius: var(--radius-sm);
+    background: var(--bg-surface);
+    color: var(--brand-primary);
+    font: var(--font-weight-semibold) var(--font-size-body) / 1 var(--font-sans);
+    cursor: pointer;
+}
+
+.upload-card input[type="file"]::file-selector-button:hover {
+    background: var(--brand-primary-soft);
+}
+
 .upload-card.is-sample input[type="file"] {
     display: none;
 }
