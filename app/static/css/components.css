@@ -36,8 +36,8 @@
 .site-header .brand {
     font-family: var(--font-mono);
     font-weight: var(--font-weight-bold);
-    font-size: 1.25rem;
-    letter-spacing: 0.02em;
+    font-size: 1.4rem;
+    letter-spacing: 0.08em;
     text-decoration: none;
     color: #ffffff;
 }
@@ -80,7 +80,7 @@
 .header-logo {
     display: inline-flex;
     align-items: center;
-    margin-left: var(--space-2);
+    margin-left: var(--space-4);
 }
 
 .header-logo img {
