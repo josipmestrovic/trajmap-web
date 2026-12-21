@@ -133,16 +133,26 @@
             </div>
             <div class="parameters">
                 <h2><span class="step-index" aria-hidden="true">3</span> Parameters</h2>
-                <label class="field">Residue 1 <input type="number" id="res1" data-field="res1" value="1" min="1"></label>
+                <fieldset class="shift-mode">
+                    <legend>Residues</legend>
+                    <label class="check-row"><input type="radio" name="shift-mode" id="shift-mode-single" value="single" checked> Single residue</label>
+                    <label class="check-row"><input type="radio" name="shift-mode" id="shift-mode-range" value="range"> Residue range</label>
+                </fieldset>
+                <label class="field"><span id="res1-label">Residue</span> <input type="number" id="res1" data-field="res1" value="1" min="1"></label>
                 <p class="field-error error" data-error-for="res1" hidden></p>
-                <label class="field">Residue 2 (same as Residue 1 for a single residue) <input type="number" id="res2" data-field="res2" value="1" min="1"></label>
-                <p class="field-error error" data-error-for="res2" hidden></p>
+                <div id="res2-row" hidden>
+                    <label class="field">Last residue <input type="number" id="res2" data-field="res2" value="1" min="1"></label>
+                    <p class="field-error error" data-error-for="res2" hidden></p>
+                </div>
                 <label class="field">Frame 1 <input type="number" id="time1" data-field="time1" value="2" min="2"></label>
                 <p class="field-error error" data-error-for="time1" hidden></p>
                 <label class="field">Frame 2 <input type="number" id="time2" data-field="time2" value="101" min="2"></label>
                 <p class="field-error error" data-error-for="time2" hidden></p>
-                <label class="field">Rolling average window (empty = off) <input type="number" id="roll-avg" data-field="roll_avg" min="0" placeholder="off"></label>
-                <p class="field-error error" data-error-for="roll_avg" hidden></p>
+                <label class="check-row"><input type="checkbox" id="roll-avg-on"> Rolling average</label>
+                <div id="roll-avg-row" hidden>
+                    <label class="field">Window size <input type="number" id="roll-avg" data-field="roll_avg" min="1" value="3"></label>
+                    <p class="field-error error" data-error-for="roll_avg" hidden></p>
+                </div>
                 <label class="field">Y min (optional, Å) <input type="number" id="y-min" data-field="y_min" step="0.1"></label>
                 <p class="field-error error" data-error-for="y_min" hidden></p>
                 <label class="field">Y max (optional, Å) <input type="number" id="y-max" data-field="y_max" step="0.1"></label>

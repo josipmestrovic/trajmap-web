@@ -654,9 +654,12 @@ async function applySampleMode() {
         fillSampleSlot(document.getElementById("shift-csv-file"), byId.protein_matrix);
         document.getElementById("res1").value = "46";
         document.getElementById("res2").value = "47";
+        document.getElementById("shift-mode-range").checked = true;
         document.getElementById("time1").value = "2";
         document.getElementById("time2").value = "51";
+        document.getElementById("roll-avg-on").checked = true;
         document.getElementById("roll-avg").value = "3";
+        updateShiftMode();
         document.getElementById("shift-color").value = "purple";
         document.getElementById("y-min").value = "0";
         document.getElementById("y-max").value = "2";
@@ -771,6 +774,8 @@ async function applyFromMode() {
         if (!Number.isInteger(meta.n_residues) || !Number.isInteger(meta.n_frames)) return;
         document.getElementById("res1").value = "1";
         document.getElementById("res2").value = String(meta.n_residues);
+        document.getElementById("shift-mode-range").checked = meta.n_residues > 1;
+        updateShiftMode();
         document.getElementById("time1").value = "2";
         document.getElementById("time2").value = String(meta.n_frames + 1);
     } catch (e) {
@@ -1034,16 +1039,18 @@ document.getElementById("shift-run").addEventListener("click", () => {
         try {
             status.textContent = "Reading the matrix...";
             const fromToken = parentToken();
+            const res1 = parseInt(document.getElementById("res1").value, 10);
+            const range = document.getElementById("shift-mode-range").checked;
             const params = {
-                res1: parseInt(document.getElementById("res1").value, 10),
-                res2: parseInt(document.getElementById("res2").value, 10),
+                res1,
+                res2: range ? parseInt(document.getElementById("res2").value, 10) : res1,
                 time1: parseInt(document.getElementById("time1").value, 10),
                 time2: parseInt(document.getElementById("time2").value, 10),
                 title: shiftText("shift-title", "Shift graph"),
                 label: shiftText("shift-label", "region"),
-                roll_avg: document.getElementById("roll-avg").value.trim() === ""
-                    ? 0
-                    : parseInt(document.getElementById("roll-avg").value, 10),
+                roll_avg: document.getElementById("roll-avg-on").checked
+                    ? parseInt(document.getElementById("roll-avg").value, 10)
+                    : 0,
                 color: document.getElementById("shift-color").value,
             };
             const yMin = document.getElementById("y-min").value;
@@ -1304,10 +1311,32 @@ function bindPdbBoth() {
     updateSubmitButtons();
 }
 
+function updateShiftMode() {
+    const range = document.getElementById("shift-mode-range");
+    const res2Row = document.getElementById("res2-row");
+    const res1Label = document.getElementById("res1-label");
+    const rollOn = document.getElementById("roll-avg-on");
+    const rollRow = document.getElementById("roll-avg-row");
+    if (!range || !res2Row || !rollOn || !rollRow) return;
+    res2Row.hidden = !range.checked;
+    if (res1Label) res1Label.textContent = range.checked ? "First residue" : "Residue";
+    rollRow.hidden = !rollOn.checked;
+}
+
+function bindShiftMode() {
+    document.querySelectorAll('input[name="shift-mode"]').forEach((input) => {
+        input.addEventListener("change", updateShiftMode);
+    });
+    const rollOn = document.getElementById("roll-avg-on");
+    if (rollOn) rollOn.addEventListener("change", updateShiftMode);
+    updateShiftMode();
+}
+
 bindAnalysisTabs();
 bindDropzones();
 bindMultiChainDialog();
 bindPdbBoth();
+bindShiftMode();
 showAnalysis(requestedAnalysis());
 renumberAverageRows();
 updateAverageControls();

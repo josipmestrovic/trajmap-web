@@ -71,10 +71,22 @@ a {
     max-width: 100%;
 }
 
-.workflow input[type="checkbox"] {
+.workflow input[type="checkbox"],
+.workflow input[type="radio"] {
     display: inline;
     margin: 0 0.4rem 0 0;
     vertical-align: middle;
+}
+
+.shift-mode {
+    margin: var(--space-3) 0;
+    padding: 0;
+    border: 0;
+}
+
+.shift-mode legend {
+    font-weight: var(--font-weight-semibold);
+    margin-bottom: var(--space-2);
 }
 
 .button {
