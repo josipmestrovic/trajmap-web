@@ -118,7 +118,9 @@ def test_samples_page_lists_every_entry_and_the_nav_link():
     for key in ("preprocessing", "map", "shift", "average", "difference"):
         assert "/example/" + key in text
         assert "/analyze?sample=" + key in text
-        assert "Try this sample" in text
+        assert "Try in analyzer" in text
+        assert "Sample data" in text
+        assert " bytes" not in text
     assert "coming soon" not in text.lower()
     for entry in load_manifest():
         assert entry["display_name"] in text
