@@ -283,7 +283,9 @@ def test_a_finished_map_links_the_file_and_shows_the_image(tmp_path):
         assert job_id not in text
         assert session_id not in text
         assert "sessions/" not in text
-        assert "http://" not in text
+        assert f"http://localhost/result/{token}" in text
+        stripped_link = text.replace(f"http://localhost/result/{token}", "")
+        assert "http://" not in stripped_link
         shell_https = (
             "https://www.midnadisc.eu/",
             "https://github.com/josipmestrovic/trajmap-web/blob/main/LICENSE",
