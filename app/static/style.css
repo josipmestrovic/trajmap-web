@@ -501,6 +501,19 @@ a {
     padding: var(--space-3) var(--space-4);
 }
 
+.landing-split {
+    display: grid;
+    grid-template-columns: minmax(0, 1.4fr) minmax(12rem, 0.6fr);
+    gap: var(--space-5);
+    align-items: start;
+}
+
+@media (max-width: 720px) {
+    .landing-split {
+        grid-template-columns: 1fr;
+    }
+}
+
 .hero {
     display: grid;
     grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr);
