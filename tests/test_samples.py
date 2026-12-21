@@ -297,6 +297,8 @@ def test_example_pages_and_files_are_public_and_a_miss_is_404(caplog):
     preprocessing = client.get("/example/preprocessing").get_data(as_text=True)
     assert "2-51" in preprocessing
     assert "2-50" not in preprocessing
+    molecule_row = preprocessing.split("<th>Molecule</th>", 1)[1]
+    assert "Protein" in molecule_row.split("</tr>", 1)[0]
     png = client.get("/samples/examples/map/map.png")
     assert png.status_code == 200
     assert png.mimetype == "image/png"
@@ -323,6 +325,40 @@ def test_example_pages_and_files_are_public_and_a_miss_is_404(caplog):
     client.get("/example/nope")
     after = len(limiter._events.get("127.0.0.1", []))
     assert after == before
+
+
+def test_example_molecule_label_treats_dna_case_insensitively():
+    from flask import render_template
+
+    app, _client_unused = _client()
+    with app.test_request_context("/example/preprocessing"):
+        for value in ("DNA", "dna", "Dna"):
+            page = render_template(
+                "example.html",
+                analysis="preprocessing",
+                description="DNA example",
+                inputs=[],
+                parameters={"molecule": value, "stride": 1},
+                outputs=[],
+                edit=None,
+                render_sizes={},
+            )
+            molecule_row = page.split("<th>Molecule</th>", 1)[1].split("</tr>", 1)[0]
+            assert "DNA" in molecule_row
+            assert "Protein" not in molecule_row
+        protein = render_template(
+            "example.html",
+            analysis="preprocessing",
+            description="Protein example",
+            inputs=[],
+            parameters={"molecule": "protein", "stride": 1},
+            outputs=[],
+            edit=None,
+            render_sizes={},
+        )
+        molecule_row = protein.split("<th>Molecule</th>", 1)[1].split("</tr>", 1)[0]
+        assert "Protein" in molecule_row
+        assert "DNA" not in molecule_row
 
 
 def test_missing_examples_are_404_not_500(caplog):
