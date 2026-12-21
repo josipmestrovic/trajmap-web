@@ -743,6 +743,14 @@ function showSectionErrors(section, fields) {
             slot.hidden = false;
         });
     });
+    const range = document.getElementById("shift-mode-range");
+    if (fields.res2 && range && !range.checked) {
+        const visible = section.querySelector('[data-error-for="res1"]');
+        if (visible && visible.hidden) {
+            visible.textContent = fields.res2;
+            visible.hidden = false;
+        }
+    }
 }
 
 function onFieldEdited(event) {

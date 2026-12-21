@@ -247,6 +247,24 @@ def test_from_mode_submits_from_token_for_map_and_shift(page, api):
     assert api.jobs[0]["from_token"] == TOKEN
 
 
+def test_a_single_residue_shift_shows_a_res2_error_beside_the_residue_field(page, api, tmp_path):
+    api.create_status = 422
+    api.create_body = {
+        "error": "Residue 2 is outside the matrix.",
+        "fields": {"res2": "Residue 2 is outside the matrix."},
+    }
+    _goto(page)
+    page.locator("#tab-shift").click()
+    page.locator("#shift-csv-file").set_input_files(_csv(tmp_path, "matrix.csv"))
+    page.wait_for_selector("#shift-section .upload-note")
+    page.locator("#shift-mode-single").check()
+    page.locator("#shift-run").click()
+    slot = page.locator('#shift-section [data-error-for="res1"]')
+    slot.wait_for()
+    assert slot.inner_text() == "Residue 2 is outside the matrix."
+    assert page.locator("#res2-row").is_hidden()
+
+
 def test_shift_payload_sends_title_label_roll_avg_and_optional_limits(page, api, tmp_path):
     _goto(page)
     page.locator("#tab-shift").click()
