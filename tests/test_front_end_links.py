@@ -34,6 +34,15 @@ def test_result_js_reads_the_panel_urls():
     assert "pollSeq" in text
 
 
+def test_the_progress_bar_respects_reduced_motion():
+    text = (ROOT / "app" / "static" / "style.css").read_text(encoding="utf-8")
+    assert "@media (prefers-reduced-motion: reduce)" in text
+    assert ".progress-indeterminate::before" in text
+    block = text.split("@media (prefers-reduced-motion: reduce)", 1)[1]
+    assert "animation: none" in block
+    assert "width: 100%" in block
+
+
 def test_the_front_end_has_no_old_result_links():
     paths = list((ROOT / "app" / "static").glob("*.js"))
     paths += list((ROOT / "app" / "templates").glob("*.html"))

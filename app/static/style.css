@@ -500,6 +500,14 @@ a {
     to { transform: translateX(280%); }
 }
 
+@media (prefers-reduced-motion: reduce) {
+    .progress-indeterminate::before {
+        animation: none;
+        width: 100%;
+        transform: none;
+    }
+}
+
 .example-switch {
     display: flex;
     flex-wrap: wrap;
