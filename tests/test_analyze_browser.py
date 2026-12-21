@@ -489,3 +489,24 @@ def test_a_failed_job_without_a_message_names_the_status(page, api, tmp_path):
     page.wait_for_selector(".upload-note")
     page.locator("#preproc-run").click()
     page.wait_for_selector("text=The job ended with status timeout.")
+
+
+def test_a_rejected_upload_shows_the_error_once(page, api, tmp_path):
+    message = '".png" is not supported for matrix. Accepted: .csv.'
+    api.upload_status = 400
+    api.upload_body = {"error": message}
+    _goto(page, "/analyze?type=difference")
+    page.locator("#diff-a-file").set_input_files(_tiny(tmp_path, "bad.png"))
+    slot = page.locator('#difference-section [data-error-for="csv_path_a"]')
+    slot.wait_for()
+    assert slot.inner_text() == message
+    assert page.locator("#difference-section").inner_text().count(message) == 1
+    assert page.locator("#difference-section .upload-note.error").count() == 0
+
+    _goto(page, "/analyze?type=average")
+    page.locator("#matrix-b-file").set_input_files(_tiny(tmp_path, "bad-b.png"))
+    average_slot = page.locator('#average-section [data-error-for="csv_paths[1]"]')
+    average_slot.wait_for()
+    assert average_slot.inner_text() == message
+    assert page.locator('#average-section [data-error-for="csv_paths"]').is_hidden()
+    assert page.locator("#average-section").inner_text().count(message) == 1

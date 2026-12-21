@@ -21,6 +21,7 @@
 // does nothing until the first one finishes. The Run button stays enabled.
 // While a job runs, the status line shows the elapsed time. Any status other
 // than finished shows error_message, or a fallback that names the status.
+// A rejected upload writes its message once, on the field error under that file.
 
 function elapsedClock(startedAt) {
     const started = new Date(startedAt);
@@ -133,15 +134,28 @@ function setUploadNote(input, text, isError) {
     if (!isError) setSampleLoaded(input, false);
 }
 
-function showInputError(input, message) {
-    setUploadNote(input, message, true);
+function errorFieldFor(input) {
     const field = input.getAttribute("data-field");
+    if (field !== "csv_paths") return field;
+    const index = averageEntries().indexOf(input);
+    return index >= 0 ? "csv_paths[" + index + "]" : field;
+}
+
+function showInputError(input, message) {
     const section = sectionOf(input);
-    if (!section || !field) return;
-    section.querySelectorAll(`[data-error-for="${field}"]`).forEach((slot) => {
-        slot.textContent = message;
-        slot.hidden = false;
-    });
+    const field = errorFieldFor(input);
+    const slots = section && field
+        ? [...section.querySelectorAll(`[data-error-for="${field}"]`)]
+        : [];
+    if (slots.length) {
+        setUploadNote(input, "", false);
+        slots.forEach((slot) => {
+            slot.textContent = message;
+            slot.hidden = false;
+        });
+        return;
+    }
+    setUploadNote(input, message, true);
 }
 
 function dropQueued(state) {
