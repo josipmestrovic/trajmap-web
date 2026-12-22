@@ -30,6 +30,7 @@
     <main id="main" class="container">
         {% block content %}{% endblock %}
     </main>
+    {% block footer %}
     <footer class="site-footer">
         <div class="container site-footer-inner">
             <div class="site-footer-row">
@@ -52,6 +53,7 @@
             </div>
         </div>
     </footer>
+    {% endblock %}
     <script src="{{ url_for('static', filename='app.js') }}"></script>
     {% block scripts %}{% endblock %}
 </body>

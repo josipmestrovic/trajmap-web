@@ -94,6 +94,9 @@ def test_the_shell_uses_self_hosted_assets_and_the_brand_links():
         assert "img/favicon-192.png" in page
         assert "css/tokens.css" in page
         assert "css/components.css" in page
+        assert "TrajMap webserver" not in page
+
+    for page in (landing, samples, help_page):
         assert "University of Zagreb, Faculty of Science · MI-DNA Disc" in page
         assert "Please cite:" in page
         assert "No login · No tracking · No third-party cookies" in page
@@ -103,7 +106,8 @@ def test_the_shell_uses_self_hosted_assets_and_the_brand_links():
         assert 'href="https://github.com/josipmestrovic/trajmap-web"' in page
         assert 'href="https://github.com/josipmestrovic/trajmap-web/blob/main/LICENSE"' in page
         assert 'href="https://doi.org/10.1093/nargab/lqad114"' in page
-        assert "TrajMap webserver" not in page
+    assert 'class="site-footer"' not in analyze
+    assert "Please cite:" not in analyze
 
     assert 'href="/" aria-current="page"' in landing
     assert 'href="/analyze" aria-current="page"' in analyze

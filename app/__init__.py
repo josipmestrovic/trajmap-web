@@ -7,6 +7,8 @@ A token lookup that has failed too often gets 429 and no cookie. The count
 is kept in this process. SESSION_COOKIE_SECURE follows
 TRAJMAP_COOKIE_SECURE (default true) so plain HTTP can turn the flag off.
 The help page reads the retention setting from the app config.
+An unknown browser URL renders the Page not found page. An unknown URL
+under /api/ stays a JSON 404. /result/<token> keeps its own not-found page.
 """
 
 from __future__ import annotations
@@ -125,6 +127,17 @@ def create_app(*, debug: bool = False) -> Flask:
                 config.LOOKUP_WINDOW_SECONDS,
             )
         return response
+
+    @app.errorhandler(404)
+    def page_not_found(_error):
+        """HTML for a browser miss. A path under /api/ stays JSON.
+
+        A view that already returned its own 404, including the result
+        page, does not come through here.
+        """
+        if request.path == "/api" or request.path.startswith("/api/"):
+            return jsonify({"error": "Not found."}), 404
+        return render_template("404.html"), 404
 
     @app.errorhandler(413)
     def request_too_large(_error):

@@ -106,6 +106,36 @@ def test_landing_shows_the_live_average_cap_and_retention(monkeypatch):
     assert "kept for 12 days" in page
 
 
+def test_unknown_browser_path_is_html_and_unknown_api_path_is_json():
+    from app import create_app
+
+    client = create_app().test_client()
+    page = client.get("/does-not-exist")
+    assert page.status_code == 404
+    text = page.get_data(as_text=True)
+    assert "Page not found" in text
+    assert 'id="main"' in text
+    assert "Skip to content" in text
+    assert 'class="site-header"' in text
+    assert 'href="/"' in text
+    assert 'href="/analyze"' in text
+    assert "New analysis" in text
+    assert 'class="site-footer"' not in text
+    api = client.get("/api/does-not-exist")
+    assert api.status_code == 404
+    assert api.is_json
+    assert api.get_json() == {"error": "Not found."}
+    result = client.get("/result/abc")
+    result_text = result.get_data(as_text=True)
+    assert result.status_code == 404
+    assert "Result not found. Check the link you were given." in result_text
+    assert "Page not found" not in result_text
+    assert result.headers["X-Robots-Tag"] == "noindex, nofollow"
+    assert result.headers["Referrer-Policy"] == "no-referrer"
+    assert result.headers["Cache-Control"] == "no-store"
+    assert 'class="site-footer"' not in result_text
+
+
 def test_analyze_page_has_tabs_dialog_and_average_error_slots():
     from app import create_app
 
@@ -138,6 +168,7 @@ def test_analyze_page_has_tabs_dialog_and_average_error_slots():
     assert 'id="shift-label"' in page
     assert "n_residues" not in page
     assert "/results/" not in page
+    assert 'class="site-footer"' not in page
 
 
 def test_funding_banner_is_landing_only():

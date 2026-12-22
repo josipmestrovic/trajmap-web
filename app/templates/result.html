@@ -245,3 +245,8 @@ setTimeout(poll, 2000);
 </script>
 {% endif %}
 {% endblock %}
+{% block footer %}
+{% if not (blocked or not_found or expired) %}
+{{ super() }}
+{% endif %}
+{% endblock %}
