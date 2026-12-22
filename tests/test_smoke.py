@@ -152,6 +152,9 @@ def test_analyze_page_has_tabs_dialog_and_average_error_slots():
     assert 'id="tab-preprocessing"' in page
     assert "New analysis" in page
     assert "Choose an analysis" in page
+    assert "Select an analysis above" in page
+    assert 'id="preprocess-section"' in page
+    assert 'id="analysis-empty"' in page
     assert "Drag &amp; drop a file, or browse" in page
     assert "Submit analysis" in page
     assert "Output: PNG (800 DPI)." in page

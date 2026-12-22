@@ -17,7 +17,7 @@
 <section class="choose-analysis" aria-labelledby="choose-heading">
     <h2 id="choose-heading"><span class="step-index" aria-hidden="true">1</span> Choose an analysis</h2>
     <div class="analysis-tabs" role="tablist" aria-label="Analysis">
-        <button type="button" class="analysis-tab" role="tab" id="tab-preprocessing" data-analysis="preprocessing" aria-controls="preprocess-section" aria-selected="true">
+        <button type="button" class="analysis-tab" role="tab" id="tab-preprocessing" data-analysis="preprocessing" aria-controls="preprocess-section" aria-selected="false">
             <span class="analysis-tab-radio" aria-hidden="true"></span>
             <span class="analysis-tab-copy">
                 <span class="analysis-tab-name">Preprocessing</span>
@@ -55,9 +55,14 @@
     </div>
 </section>
 
-<div class="analyze-layout">
+<section class="analysis-empty" id="analysis-empty">
+    <p class="analysis-empty-title">Select an analysis above</p>
+    <p>Its inputs, parameters and the current limits will appear here.</p>
+</section>
+
+<div class="analyze-layout" id="analyze-layout" hidden>
     <div class="analyze-main">
-        <section class="workflow" id="preprocess-section" role="tabpanel" aria-labelledby="tab-preprocessing">
+        <section class="workflow" id="preprocess-section" role="tabpanel" aria-labelledby="tab-preprocessing" hidden>
             <div class="input-files">
                 <h2><span class="step-index" aria-hidden="true">2</span> Input files</h2>
                 <p>Convert a raw trajectory into a displacement matrix (CSV).</p>
@@ -156,7 +161,7 @@
                 <p class="field-error error" data-error-for="time1" hidden></p>
                 <label class="field">Frame 2 <input type="number" id="time2" data-field="time2" value="101" min="2"></label>
                 <p class="field-error error" data-error-for="time2" hidden></p>
-                <label class="check-row"><input type="checkbox" id="roll-avg-on"> Rolling average</label>
+                <label class="check-row roll-avg-toggle"><input type="checkbox" id="roll-avg-on"> Rolling average</label>
                 <div id="roll-avg-row" hidden>
                     <label class="field">Window size <input type="number" id="roll-avg" data-field="roll_avg" min="1" value="3"></label>
                     <p class="field-error error" data-error-for="roll_avg" hidden></p>

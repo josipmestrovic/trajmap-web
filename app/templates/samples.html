@@ -12,21 +12,39 @@
 {%- endif -%}
 {%- endmacro %}
 <h1>Sample data &amp; example results</h1>
-<p>Download the catalog, open a published example, or fill the analyzer with one sample. A sample job starts only when you press Run.</p>
+<p>Sample inputs prepared by the authors. Use them to check the expected file formats, try any analysis, or view example results.</p>
 
-<section class="card page-section" aria-labelledby="all-inputs-heading">
-    <h2 id="all-inputs-heading">All sample inputs</h2>
-    <p>Catalog files for the five analyses. A sample job starts only when you press Run.</p>
+<section class="card page-section samples-download" aria-labelledby="all-inputs-heading">
+    <div class="samples-download-copy">
+        <h2 id="all-inputs-heading">All sample inputs</h2>
+        <p>Catalog files for the five analyses. A sample job starts only when you press Run.</p>
+    </div>
     <p class="hero-actions">
         {{ button("Download all (.zip)", href="/samples/bundle.zip") }}
         {{ button("Try with sample data", variant="secondary", href="/analyze?sample=map") }}
     </p>
 </section>
 
-<section class="page-section" aria-labelledby="analyses-heading">
-    <h2 id="analyses-heading">Published examples</h2>
+{% macro sample_inputs(sample_ids, note="") -%}
+{%- for sample_id in sample_ids -%}
+{%- for item in files if item.id == sample_id -%}
+<p class="sample-file">{{ item.filename }} · {{ file_size(item.size_bytes) }}</p>
+{%- endfor -%}
+{%- endfor -%}
+{%- if note -%}
+<p class="sample-note">{{ note }}</p>
+{%- endif -%}
+<p class="sample-downloads">
+{%- for sample_id in sample_ids -%}
+{%- for item in files if item.id == sample_id -%}
+<a href="/samples/files/{{ item.id }}">{% if sample_ids|length == 1 %}Download files{% else %}Download {{ item.filename }}{% endif %}</a>
+{%- endfor -%}
+{%- endfor -%}
+</p>
+{%- endmacro %}
+<section class="page-section" aria-label="Published examples">
     <div class="table-wrap">
-        <table class="table">
+        <table class="table samples-table">
             <thead>
                 <tr>
                     <th>Analysis</th>
@@ -38,33 +56,48 @@
             <tbody>
                 <tr>
                     <td>Preprocessing</td>
-                    <td>test_protein.pdb<br><a href="/samples/files/test_protein">Download</a></td>
-                    <td><a href="/example/preprocessing">View example result</a></td>
-                    <td><a href="/analyze?sample=preprocessing">Try in analyzer</a></td>
+                    <td>{{ sample_inputs(["test_protein"], "Used as both topology and trajectory.") }}</td>
+                    <td>
+                        <p class="sample-output">Matrix CSV</p>
+                        <a href="/example/preprocessing">View example result</a>
+                    </td>
+                    <td>{{ button("Try in analyzer", variant="secondary", href="/analyze?sample=preprocessing") }}</td>
                 </tr>
                 <tr>
                     <td>Trajectory map</td>
-                    <td>protein_matrix.csv<br><a href="/samples/files/protein_matrix">Download</a></td>
-                    <td><a href="/example/map">View example result</a></td>
-                    <td><a href="/analyze?sample=map">Try in analyzer</a></td>
+                    <td>{{ sample_inputs(["protein_matrix"]) }}</td>
+                    <td>
+                        <p class="sample-output">Heatmap PNG</p>
+                        <a href="/example/map">View example result</a>
+                    </td>
+                    <td>{{ button("Try in analyzer", variant="secondary", href="/analyze?sample=map") }}</td>
                 </tr>
                 <tr>
                     <td>Shift graph</td>
-                    <td>protein_matrix.csv<br><a href="/samples/files/protein_matrix">Download</a></td>
-                    <td><a href="/example/shift">View example result</a></td>
-                    <td><a href="/analyze?sample=shift">Try in analyzer</a></td>
+                    <td>{{ sample_inputs(["protein_matrix"]) }}</td>
+                    <td>
+                        <p class="sample-output">Line graph PNG + CSV</p>
+                        <a href="/example/shift">View example result</a>
+                    </td>
+                    <td>{{ button("Try in analyzer", variant="secondary", href="/analyze?sample=shift") }}</td>
                 </tr>
                 <tr>
                     <td>Matrix average</td>
-                    <td>avg1A.csv, avg2A.csv, avg3A.csv<br>Live average of the three DNA 30223 replicas.</td>
-                    <td><a href="/example/average">View example result</a></td>
-                    <td><a href="/analyze?sample=average">Try in analyzer</a></td>
+                    <td>{{ sample_inputs(["avg1A", "avg2A", "avg3A"]) }}</td>
+                    <td>
+                        <p class="sample-output">Average CSV + heatmap PNG</p>
+                        <a href="/example/average">View example result</a>
+                    </td>
+                    <td>{{ button("Try in analyzer", variant="secondary", href="/analyze?sample=average") }}</td>
                 </tr>
                 <tr>
                     <td>Difference</td>
-                    <td>avg_30223.csv and avg_30671.csv<br>CSV only. There is no difference heatmap.</td>
-                    <td><a href="/example/difference">View example result</a></td>
-                    <td><a href="/analyze?sample=difference">Try in analyzer</a></td>
+                    <td>{{ sample_inputs(["avg_30223", "avg_30671"]) }}</td>
+                    <td>
+                        <p class="sample-output">Difference CSV</p>
+                        <a href="/example/difference">View example result</a>
+                    </td>
+                    <td>{{ button("Try in analyzer", variant="secondary", href="/analyze?sample=difference") }}</td>
                 </tr>
             </tbody>
         </table>

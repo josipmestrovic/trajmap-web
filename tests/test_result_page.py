@@ -278,6 +278,9 @@ def test_a_finished_map_links_the_file_and_shows_the_image(tmp_path):
         assert 'alt="Trajectory map"' in text
         assert text.index('class="result-image"') < text.index("<li>")
         assert "Open full size" in text
+        assert 'id="open-full-size"' in text
+        assert link + "?inline=1" in text
+        assert f'href="{link}"' in text
         assert 'class="result-line"' in text
         assert 'href="/api/results/files' not in text
         assert job_id not in text
@@ -320,6 +323,7 @@ def test_a_finished_graph_shows_the_shift_image():
     assert 'alt="Shift graph"' in text
     assert text.index('class="result-image"') < text.index("<li>")
     assert "Open full size" in text
+    assert link + "?inline=1" in text
     assert job_id not in text
     assert session_id not in text
 

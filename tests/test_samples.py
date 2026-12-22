@@ -114,13 +114,22 @@ def test_samples_page_lists_every_entry_and_the_nav_link():
     assert response.headers.getlist("Set-Cookie") == []
     text = response.get_data(as_text=True)
     assert 'href="/samples"' in text
+    assert "Sample inputs prepared by the authors. Use them to check the expected file formats, try any analysis, or view example results." in text
     assert "/samples/bundle.zip" in text
     for key in ("preprocessing", "map", "shift", "average", "difference"):
         assert "/example/" + key in text
         assert "/analyze?sample=" + key in text
         assert "Try in analyzer" in text
+        assert "View example result" in text
         assert "Sample data" in text
         assert " bytes" not in text
+    assert "Matrix CSV" in text
+    assert "Heatmap PNG" in text
+    assert "Line graph PNG + CSV" in text
+    assert "Average CSV + heatmap PNG" in text
+    assert "Difference CSV" in text
+    assert "Difference CSV + PNG" not in text
+    assert "Download files" in text
     assert "coming soon" not in text.lower()
     for entry in load_manifest():
         assert entry["display_name"] in text
@@ -302,8 +311,15 @@ def test_example_pages_and_files_are_public_and_a_miss_is_404(caplog):
     png = client.get("/samples/examples/map/map.png")
     assert png.status_code == 200
     assert png.mimetype == "image/png"
+    assert png.headers["Content-Disposition"].startswith("attachment")
     assert png.headers["X-Content-Type-Options"] == "nosniff"
     assert png.headers.getlist("Set-Cookie") == []
+    inline = client.get("/samples/examples/map/map.png?inline=1")
+    assert inline.status_code == 200
+    assert inline.mimetype == "image/png"
+    assert "attachment" not in inline.headers.get("Content-Disposition", "")
+    csv_inline = client.get("/samples/examples/difference/difference.csv?inline=1")
+    assert csv_inline.headers["Content-Disposition"].startswith("attachment")
     csv_file = client.get("/samples/examples/difference/difference.csv")
     assert csv_file.status_code == 200
     assert csv_file.mimetype == "text/csv"

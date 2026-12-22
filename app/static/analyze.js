@@ -1,12 +1,10 @@
 // /analyze page: choosing a file uploads it. Run waits for that upload.
 // Open /analyze?from=<token> to use a finished preprocessing result.
-// The map and the shift graph open their result at once. Preprocessing
-// stays on this page and links to its result. Average and difference take
-// uploaded CSVs and then open their result.
+// After the server accepts a job, every analysis says Redirecting to result page
+// and then opens /result/<token>.
 // /analyze?from=<token> shows only the map and the shift graph, hides their
 // file pickers, and sends that token instead of a matrix path. When that
-// result stores a residue count and a frame count, the shift form uses them. The browser
-// polls /api/jobs/<token> while it waits and opens /result/<token>. Average
+// result stores a residue count and a frame count, the shift form uses them. Average
 // is its own section. Its cap comes from GET /api/limits and falls back to
 // eight. /analyze?sample=<analysis> fills catalog files after that list loads
 // and marks each filled upload card with the sample file name, size, and
@@ -15,8 +13,9 @@
 // and offers Clear sample. Remove sample file clears one slot and shows
 // that file picker again.
 // A file chosen before the fill is cancelled so Run sends the sample id.
-// /analyze?type=<analysis> opens that analysis tab. An unknown type opens
-// preprocessing. Difference is a later section and always uses exactly two, A minus B.
+// /analyze?type=<analysis> opens that analysis tab. Plain /analyze and an
+// unknown type leave every analysis unselected. Difference is a later section
+// and always uses exactly two, A minus B.
 // The page sends at most two uploads at once. A second Run click in a section
 // does nothing until the first one finishes. The submit button stays disabled
 // until the required files are ready, and the hint under it names what is missing.
@@ -25,32 +24,15 @@
 // A rejected upload writes its message once, on the field error under that file.
 // The side panel shows the live limits and a short note for the chosen analysis.
 
-function elapsedClock(startedAt) {
-    const started = new Date(startedAt);
-    if (!startedAt || Number.isNaN(started.getTime())) return "";
-    const seconds = Math.max(0, Math.floor((Date.now() - started.getTime()) / 1000));
-    const minutes = Math.floor(seconds / 60);
-    const rest = String(seconds % 60).padStart(2, "0");
-    return `${minutes}:${rest}`;
-}
+let redirecting = false;
 
-function failureMessage(result) {
-    return result.error_message || `The job ended with status ${result.status}.`;
-}
-
-async function pollJob(token, statusEl) {
-    while (true) {
-        const res = await fetch(`/api/jobs/${encodeURIComponent(token)}`);
-        const data = await readJson(res);
-        if (!data.status && !data.error) throw new Error("Could not read the job.");
-        if (!res.ok) throw new Error(data.error || "Could not read the job.");
-        if (data.status !== "queued" && data.status !== "running") return data;
-        if (statusEl) {
-            const clock = elapsedClock(data.started_at);
-            if (clock) statusEl.textContent = `Running for ${clock}`;
-        }
-        await new Promise((r) => setTimeout(r, 1500));
-    }
+function redirectToResult(token, statusEl) {
+    redirecting = true;
+    updateSubmitButtons();
+    statusEl.textContent = "Redirecting to result page";
+    window.setTimeout(() => {
+        window.location.assign(`/result/${encodeURIComponent(token)}`);
+    }, 400);
 }
 
 // Two at once, matching the server default. Not read from GET /api/limits.
@@ -341,16 +323,6 @@ async function pathFor(input) {
     }
 }
 
-function resultFileLink(token, name, label) {
-    const link = document.createElement("a");
-    link.href = "/api/results/"
-        + encodeURIComponent(token) + "/"
-        + encodeURIComponent(name);
-    link.download = name;
-    link.textContent = label;
-    return link;
-}
-
 function parentToken() {
     return new URLSearchParams(window.location.search).get("from");
 }
@@ -376,7 +348,7 @@ function requestedAnalysis() {
     const sample = params.get("sample");
     if (sample && ANALYSIS_SECTIONS[sample]) return sample;
     if (type && ANALYSIS_SECTIONS[type]) return type;
-    return "preprocessing";
+    return null;
 }
 
 function visibleAnalysisTabs() {
@@ -437,8 +409,9 @@ function updateAnalyzeSide(analysis) {
 }
 
 function showAnalysis(analysis) {
-    let chosen = ANALYSIS_SECTIONS[analysis] ? analysis : "preprocessing";
+    let chosen = ANALYSIS_SECTIONS[analysis] ? analysis : null;
     if (parentToken() && chosen !== "map" && chosen !== "shift") chosen = "map";
+    const empty = chosen === null;
     Object.entries(ANALYSIS_SECTIONS).forEach(([key, sectionId]) => {
         const section = document.getElementById(sectionId);
         const tab = document.getElementById("tab-" + key);
@@ -449,7 +422,15 @@ function showAnalysis(analysis) {
             tab.tabIndex = active ? 0 : -1;
         }
     });
-    updateAnalyzeSide(chosen);
+    if (empty) {
+        const first = visibleAnalysisTabs()[0];
+        if (first) first.tabIndex = 0;
+    }
+    const emptyBox = document.getElementById("analysis-empty");
+    const layout = document.getElementById("analyze-layout");
+    if (emptyBox) emptyBox.hidden = !empty;
+    if (layout) layout.hidden = empty;
+    if (!empty) updateAnalyzeSide(chosen);
 }
 
 function bindAnalysisTabs() {
@@ -882,7 +863,7 @@ function updateSubmitButtons() {
         const hint = document.getElementById(control.hint);
         if (!button || !hint) return;
         const section = document.getElementById(sectionId);
-        if (sectionBusy.get(section)) {
+        if (sectionBusy.get(section) || redirecting) {
             button.disabled = true;
             button.textContent = "Submitting…";
             hint.textContent = "";
@@ -925,32 +906,14 @@ document.getElementById("preproc-run").addEventListener("click", () => {
             const stride = parseInt(document.getElementById("stride").value, 10);
             const molecule = document.getElementById("molecule-type").value;
 
-            status.textContent = "Running preprocessing...";
+            status.textContent = "Submitting…";
             const job = await createJob("preprocess", {
                 topology_path: topologyPath,
                 trajectory_path: trajectoryPath,
                 stride,
                 molecule,
             });
-            const result = await pollJob(job.token, status);
-            if (result.status !== "finished") { status.textContent = failureMessage(result); return; }
-
-            const meta = result.metadata || {};
-            const summary = Number.isInteger(meta.n_residues) && Number.isInteger(meta.n_frames)
-                ? `Done. ${meta.n_residues} residues, ${meta.n_frames} frames. `
-                : "Done. ";
-            const files = result.outputs || [];
-            status.replaceChildren(document.createTextNode(summary));
-            files.forEach((item, index) => {
-                if (index > 0) status.appendChild(document.createTextNode(", "));
-                const label = item.id === "traj2pdb_output.pdb" ? "Aligned trajectory (PDB)" : item.id;
-                status.appendChild(resultFileLink(job.token, item.id, label));
-            });
-            const openResult = document.createElement("a");
-            openResult.href = `/result/${encodeURIComponent(job.token)}`;
-            openResult.textContent = "Open the result";
-            status.appendChild(document.createTextNode(" "));
-            status.appendChild(openResult);
+            redirectToResult(job.token, status);
         } catch (e) {
             status.textContent = e.message;
             showSectionErrors(section, e.fields);
@@ -1046,7 +1009,7 @@ document.getElementById("map-run").addEventListener("click", () => {
                     ...fields,
                     csv_path: await pathFor(document.getElementById("map-csv-file")),
                 });
-            goToResults(job.token);
+            redirectToResult(job.token, status);
         } catch (e) {
             showStatusError(status, e);
             showSectionErrors(section, e.fields);
@@ -1087,7 +1050,7 @@ document.getElementById("shift-run").addEventListener("click", () => {
                     ...params,
                     csv_path: await pathFor(document.getElementById("shift-csv-file")),
                 });
-            goToResults(job.token);
+            redirectToResult(job.token, status);
         } catch (e) {
             showStatusError(status, e);
             showSectionErrors(section, e.fields);
@@ -1242,12 +1205,7 @@ document.getElementById("average-run").addEventListener("click", () => {
                 params.comparable_confirmed = true;
             }
             const job = await createJob("matrix_average", params);
-            status.textContent = "Running...";
-            const result = await pollJob(job.token, status);
-            if (result.status !== "finished") { status.textContent = failureMessage(result); return; }
-            const matrix = (result.outputs || []).find((item) => item.id === "average.csv");
-            if (!matrix) { status.textContent = "The average file is missing."; return; }
-            goToResults(job.token);
+            redirectToResult(job.token, status);
         } catch (e) {
             showStatusError(status, e);
             showSectionErrors(section, e.fields);
@@ -1274,12 +1232,7 @@ document.getElementById("subtract-run").addEventListener("click", () => {
                 params.comparable_confirmed = true;
             }
             const job = await createJob("matrix_subtract", params);
-            status.textContent = "Running...";
-            const result = await pollJob(job.token, status);
-            if (result.status !== "finished") { status.textContent = failureMessage(result); return; }
-            const matrix = (result.outputs || []).find((item) => item.id === "difference.csv");
-            if (!matrix) { status.textContent = "The difference file is missing."; return; }
-            goToResults(job.token);
+            redirectToResult(job.token, status);
         } catch (e) {
             showStatusError(status, e);
             showSectionErrors(section, e.fields);

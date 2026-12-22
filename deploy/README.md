@@ -200,9 +200,9 @@ From an address you allowed through the firewall, open `http://<this-machine>:80
 
 On the home page, click `Start analysis`. Choose a small trajectory of your own. Set the topology file. Check `Use one PDB file as both topology and trajectory` only when that same PDB is both files. A `.gro` topology still needs a trajectory. Click `Run preprocessing`.
 
-You should see `Uploading files...`, then `Running preprocessing...`, then `Running for` and a clock such as `0:12`. When it finishes, the line starts with `Done.` and names the residue count and the frame count, for example `Done. 100 residues, 50 frames.` The numbers come from your file. The line also has links `matrix.csv` and `Aligned trajectory (PDB)`. Click each link. The file downloads.
+You should see the status line say `Redirecting to result page`. The browser then opens the result page. A fast job may already show `Finished`. A longer job shows `Queued` or `Running` and the private result link.
 
-The Done line links to the result page. Open it. It shows `Continue to trajectory map` and `Continue to shift graph`. Click `Continue to trajectory map`. The analyze page shows only the map and the shift, and a note that the matrix comes from that result. Click `Generate map`. The result page shows the `Finished` badge, a map picture, Open full size, and a Download button for `map.png`. Click the button. The file downloads.
+When the preprocessing result is finished, it shows `Continue to trajectory map` and `Continue to shift graph`. Click `Continue to trajectory map`. The analyze page shows only the map and the shift, and a note that the matrix comes from that result. Click `Generate map`. The result page shows the `Finished` badge, a map picture, Open full size, and a Download button for `map.png`. Click the button. The file downloads.
 
 Go back to the preprocessing result. Click `Continue to shift graph`. The trajectory needs at least 10 frames. Leave `Single residue` selected, set `Residue` to 1, `Frame 1` to 2, and `Frame 2` to 10. If the Done line showed fewer than 10 frames, set `Frame 2` to that last frame number. Click `Generate shift graph`. The result page shows the `Finished` badge, the graph picture, Open full size, and Download buttons for `shift.csv` and `graph.png`. Click `Download graph.png`. The file downloads.
 

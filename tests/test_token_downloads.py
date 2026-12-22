@@ -350,6 +350,32 @@ def test_is_token_request_includes_every_token_download():
             assert sessions.is_token_request() is True
 
 
+def test_inline_png_is_shown_and_other_files_stay_attachments():
+    from app import create_app, jobs
+
+    _ready()
+    app = create_app()
+    job_id, token = _finished_map(b"\x89PNG\r\n")
+    client = app.test_client()
+    plain = client.get("/api/results/" + token + "/map.png")
+    inline = client.get("/api/results/" + token + "/map.png?inline=1")
+    assert plain.headers["Content-Disposition"] == "attachment; filename=map.png"
+    assert inline.status_code == 200
+    assert inline.mimetype == "image/png"
+    assert "attachment" not in inline.headers.get("Content-Disposition", "")
+    assert inline.headers["X-Content-Type-Options"] == "nosniff"
+    assert inline.headers["Cache-Control"] == "no-store"
+    assert inline.headers["X-Robots-Tag"] == "noindex, nofollow"
+    assert inline.headers["Referrer-Policy"] == "no-referrer"
+    from app import config
+
+    folder = config.SESSIONS_DIR / jobs.get_job(job_id)["session_id"] / "results" / job_id
+    (folder / "matrix.csv").write_bytes(b"1,2\n")
+    jobs.mark_finished(job_id, ["map.png", "matrix.csv"], {})
+    csv_inline = client.get("/api/results/" + token + "/matrix.csv?inline=1")
+    assert csv_inline.headers["Content-Disposition"] == "attachment; filename=matrix.csv"
+
+
 def test_a_png_download_is_image_png_and_nosniff():
     from app import create_app
 

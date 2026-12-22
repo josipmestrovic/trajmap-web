@@ -102,9 +102,16 @@ a {
 }
 
 .remove-row {
-    font-size: 0.8rem;
-    padding: 0.1rem 0.45rem;
-    margin-left: 0.5rem;
+    display: inline;
+    margin: var(--space-2) 0 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--status-error-text);
+    font: inherit;
+    text-align: left;
+    text-decoration: underline;
+    cursor: pointer;
 }
 
 .error { color: var(--status-error-text); font-weight: 600; }
@@ -211,10 +218,9 @@ a {
 
 .analysis-tab {
     display: flex;
-    align-items: flex-start;
+    align-items: center;
     gap: var(--space-2);
-    min-height: 4.25rem;
-    padding: 0.7rem 0.75rem;
+    padding: 0.75rem;
     border: 1px solid var(--border-default);
     border-radius: var(--radius-md);
     background: var(--bg-surface);
@@ -228,10 +234,28 @@ a {
     flex: 0 0 0.9rem;
     width: 0.9rem;
     height: 0.9rem;
-    margin-top: 0.15rem;
     border: 1.5px solid var(--border-strong);
     border-radius: 999px;
     background: var(--bg-surface);
+}
+
+.analysis-empty {
+    margin: 0 0 var(--space-4);
+    padding: var(--space-8) var(--space-5);
+    border: 1px dashed var(--border-strong);
+    border-radius: var(--radius-md);
+    text-align: center;
+    color: var(--text-secondary);
+}
+
+.analysis-empty p {
+    margin: 0;
+}
+
+.analysis-empty-title {
+    margin-bottom: var(--space-2);
+    color: var(--text-primary);
+    font-weight: var(--font-weight-semibold);
 }
 
 .analysis-tab-copy {
@@ -396,6 +420,11 @@ a {
     align-items: flex-start;
     gap: var(--space-2);
     margin: var(--space-3) 0;
+}
+
+.workflow .roll-avg-toggle {
+    margin-top: var(--space-5);
+    margin-bottom: var(--space-5);
 }
 
 #multi-chain-dialog {
@@ -631,6 +660,24 @@ a {
     margin: var(--space-6) 0;
 }
 
+.samples-download {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-4);
+}
+
+.samples-download-copy h2,
+.samples-download-copy p,
+.samples-download .hero-actions {
+    margin: 0;
+}
+
+.samples-download-copy p {
+    margin-top: var(--space-2);
+}
+
 .card-grid {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
@@ -758,6 +805,50 @@ a {
     overflow-x: auto;
 }
 
+.samples-table {
+    background: var(--bg-surface);
+}
+
+.samples-table th,
+.samples-table td {
+    border-left: 0;
+    border-right: 0;
+    padding: 0.85rem 1rem;
+    vertical-align: middle;
+}
+
+.samples-table th {
+    background: var(--bg-subtle);
+    font-weight: var(--font-weight-semibold);
+}
+
+.samples-table td:first-child {
+    font-weight: var(--font-weight-semibold);
+}
+
+.samples-table .sample-file,
+.samples-table .sample-output,
+.samples-table .sample-note,
+.samples-table .sample-downloads {
+    margin: 0;
+}
+
+.samples-table .sample-note {
+    color: var(--text-secondary);
+    font-size: var(--font-size-small);
+}
+
+.samples-table .sample-downloads {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-1);
+}
+
+.samples-table .btn {
+    white-space: nowrap;
+}
+
 .help-body h2 {
     margin-top: var(--space-5);
 }
@@ -787,6 +878,15 @@ a {
 
 .help-nav ol {
     padding-left: 1.2rem;
+    margin: var(--space-3) 0 0;
+}
+
+.help-nav li + li {
+    margin-top: 0.7rem;
+}
+
+.help-nav a {
+    line-height: 1.45;
 }
 
 @media (max-width: 720px) {

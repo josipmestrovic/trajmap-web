@@ -32,6 +32,7 @@ def test_result_js_reads_the_panel_urls():
     assert "/api/jobs/" not in text
     assert "previewPanel && latest && latest.revision < accepted" in text
     assert "pollSeq" in text
+    assert 'fullSize.href = url + (url.includes("?") ? "&" : "?") + "inline=1"' in text
 
 
 def test_the_progress_bar_respects_reduced_motion():

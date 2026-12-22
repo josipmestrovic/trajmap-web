@@ -123,7 +123,7 @@
             {% if preview.href %}
             <figure class="result-preview">
                 <img src="{{ preview.href }}" class="result-image" alt="{{ preview.alt }}">
-                <p><a class="btn btn--secondary" id="open-full-size" href="{{ preview.href }}" target="_blank" rel="noopener noreferrer">Open full size</a></p>
+                <p><a class="btn btn--secondary" id="open-full-size" href="{{ preview.href }}?inline=1" target="_blank" rel="noopener noreferrer">Open full size</a></p>
             </figure>
             {% endif %}
             <ul class="download-list">

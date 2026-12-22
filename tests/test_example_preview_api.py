@@ -125,10 +125,15 @@ def test_latest_and_download_need_the_same_cookie():
     revision = body["last_good"]["revision"]
     download = client.get(f"/api/examples/map/renders/{revision}/map.png")
     assert download.status_code == 200
+    assert download.headers["Content-Disposition"].startswith("attachment")
+    inline = client.get(f"/api/examples/map/renders/{revision}/map.png?inline=1")
+    assert inline.status_code == 200
+    assert "attachment" not in inline.headers.get("Content-Disposition", "")
     page = client.get("/example/map").get_data(as_text=True)
     assert page.count(">Download map.png</a>") == 1
     assert "Open full size" in page
-    assert f"/api/examples/map/renders/{revision}/map.png" in page
+    assert f"/api/examples/map/renders/{revision}/map.png?inline=1" in page
+    assert f'href="/api/examples/map/renders/{revision}/map.png"' in page
     assert "Try it yourself" in page
     assert "/analyze?sample=map" in page
     assert download.mimetype == "image/png"

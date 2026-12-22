@@ -163,7 +163,7 @@ if (panel) {
                 panel.parentNode.insertBefore(image, panel);
             }
             image.src = url;
-            if (fullSize) fullSize.href = url;
+            if (fullSize) fullSize.href = url + (url.includes("?") ? "&" : "?") + "inline=1";
             shownRevision = revision;
             const box = document.getElementById("render-downloads");
             if (box) box.hidden = false;

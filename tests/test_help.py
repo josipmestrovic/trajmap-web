@@ -31,6 +31,12 @@ def test_help_lists_the_current_limits_and_the_chain_hint(monkeypatch):
     ):
         assert label in page
     assert "Trajectory map" in page
+    assert "Analyses (workflows)" in page
+    assert "difference.csv" in page
+    assert "Protein or DNA" in page
+    assert "Number of residues" not in page
+    assert "2 to 3 compatible CSV matrices" in page
+    assert "2-3 compatible" not in page
     assert "matrix2map" not in page
     assert _CHAIN in page
     assert _CHAIN in client.get("/analyze").get_data(as_text=True)

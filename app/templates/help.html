@@ -35,6 +35,37 @@
             The residue count is read from the topology; it is not typed by hand.
         </p>
 
+        <h2 id="analyses">Analyses (workflows)</h2>
+        <table class="limits-table">
+            <tr><th>Analysis</th><th>Input</th><th>Output</th></tr>
+            <tr><td>Preprocessing</td><td>Topology and trajectory, molecule Protein or DNA</td><td>Aligned backbone PDB and displacement matrix CSV</td></tr>
+            <tr><td>Trajectory map</td><td>1 CSV matrix</td><td>PNG heatmap</td></tr>
+            <tr><td>Shift graph</td><td>1 CSV matrix, residue or range, frame interval</td><td>PNG graph and CSV series</td></tr>
+            <tr><td>Matrix average</td><td>2 to {{ limits.max_average_matrices }} compatible CSV matrices</td><td>CSV average matrix</td></tr>
+            <tr><td>Difference</td><td>2 compatible CSV matrices A, B</td><td>difference.csv</td></tr>
+        </table>
+        <p>
+            After preprocessing you can create a trajectory map or a shift graph directly from the generated CSV, without uploading again.
+            That result expires together with the preprocessing job.
+        </p>
+
+        <h2 id="parameters">Parameters</h2>
+        <table class="limits-table">
+            <tr><th>Parameter</th><th>Used in</th><th>Meaning / allowed values</th></tr>
+            <tr><td>Stride</td><td>Preprocessing</td><td>Use every n-th frame. Positive integer.</td></tr>
+            <tr><td>Molecule</td><td>Preprocessing</td><td>Protein or DNA. The residue count is read from the topology.</td></tr>
+            <tr><td>vmin / vmax</td><td>Trajectory map</td><td>Colour scale bounds in Å. vmin must be less than vmax. A seismic map stays symmetric around zero.</td></tr>
+            <tr><td>Colormap</td><td>Trajectory map</td><td>magma, seismic, viridis capped, seismic capped, or viridis segmented.</td></tr>
+            <tr><td>Tick steps</td><td>Maps, shift graph</td><td>Optional. Positive numbers.</td></tr>
+            <tr><td>Aspect</td><td>Maps</td><td>auto or square pixels</td></tr>
+            <tr><td>Residues</td><td>Shift graph</td><td>One residue, or an inclusive range. Residues start at 1.</td></tr>
+            <tr><td>Frames</td><td>Shift graph</td><td>From 2 through one more than the stored frame count.</td></tr>
+            <tr><td>Rolling average window</td><td>Shift graph</td><td>Off, or an integer from 1 to one less than the number of plotted points.</td></tr>
+            <tr><td>Y min / Y max</td><td>Shift graph</td><td>Optional. The axis fits the data when they are left empty.</td></tr>
+            <tr><td>Colour</td><td>Shift graph</td><td>black, blue, red, green, orange, purple, or gray.</td></tr>
+            <tr><td>Matrices</td><td>Matrix average</td><td>2 to {{ limits.max_average_matrices }} matrices of the same shape.</td></tr>
+        </table>
+
         <h2 id="trajectory-map">Trajectory map</h2>
         <p>
             The map colours each residue and frame by displacement from the reference.
