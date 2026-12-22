@@ -116,6 +116,16 @@
     margin: 0;
 }
 
+.site-footer-name,
+.site-footer nav {
+    font-size: 16px;
+}
+
+.site-footer-cite,
+.site-footer-note {
+    font-size: 12px;
+}
+
 .site-footer-note {
     text-align: right;
 }
