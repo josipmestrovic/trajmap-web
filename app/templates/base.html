@@ -32,15 +32,24 @@
     </main>
     <footer class="site-footer">
         <div class="container site-footer-inner">
-            <p>TrajMap · University of Zagreb, Faculty of Science · MI-DNA Disc</p>
-            <nav aria-label="Footer">
-                <a href="/analyze">Analyze</a>
-                <a href="/samples">Samples</a>
-                <a href="/help">Help</a>
-                <a href="https://github.com/josipmestrovic/trajmap-web">GitHub</a>
-                <a href="https://github.com/josipmestrovic/trajmap-web/blob/main/LICENSE">MIT License</a>
-                <a href="https://doi.org/10.1093/nargab/lqad114">NAR 2024</a>
-            </nav>
+            <div class="site-footer-row">
+                <p class="site-footer-name">TrajMap · University of Zagreb, Faculty of Science · MI-DNA Disc</p>
+                <nav aria-label="Footer">
+                    <a href="/analyze">Analyze</a>
+                    <a href="/samples">Samples</a>
+                    <a href="/help">Help</a>
+                    <a href="https://github.com/josipmestrovic/trajmap-web">GitHub</a>
+                    <a href="https://github.com/josipmestrovic/trajmap-web/blob/main/LICENSE">MIT License</a>
+                    <a href="https://doi.org/10.1093/nargab/lqad114">NAR 2024</a>
+                </nav>
+            </div>
+            <div class="site-footer-row">
+                <p class="site-footer-cite">
+                    Please cite: M. Kožić and B. Bertoša, <cite>NAR Genomics and Bioinformatics</cite>, 6 (2024), 1–8.
+                    <a href="https://doi.org/10.1093/nargab/lqad114" target="_blank" rel="noopener noreferrer">https://doi.org/10.1093/nargab/lqad114</a>
+                </p>
+                <p class="site-footer-note">No login · No tracking · No third-party cookies</p>
+            </div>
         </div>
     </footer>
     <script src="{{ url_for('static', filename='app.js') }}"></script>

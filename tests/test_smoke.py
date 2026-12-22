@@ -58,7 +58,13 @@ def test_landing_has_the_citation_hero_and_funding_banner():
     page = client.get("/").get_data(as_text=True)
     assert "M. Kožić and B. Bertoša" in page
     assert "NAR Genomics and Bioinformatics" in page
+    assert 'class="citation-bar"' in page
+    assert page.index('class="citation-bar"') < page.index('class="hero"')
     assert 'href="https://doi.org/10.1093/nargab/lqad114"' in page
+    assert "Please cite:" in page
+    assert ">GitHub</a>" in page
+    assert ">MIT License</a>" in page
+    assert ">NAR 2024</a>" in page
     assert "img/trajmap-hero-map.png" in page
     assert "img/unizg-logo.png" in page
     assert "img/pmf-logo.png" in page

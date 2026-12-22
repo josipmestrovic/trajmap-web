@@ -95,6 +95,11 @@ def test_the_shell_uses_self_hosted_assets_and_the_brand_links():
         assert "css/tokens.css" in page
         assert "css/components.css" in page
         assert "University of Zagreb, Faculty of Science · MI-DNA Disc" in page
+        assert "Please cite:" in page
+        assert "No login · No tracking · No third-party cookies" in page
+        assert ">GitHub</a>" in page
+        assert ">MIT License</a>" in page
+        assert ">NAR 2024</a>" in page
         assert 'href="https://github.com/josipmestrovic/trajmap-web"' in page
         assert 'href="https://github.com/josipmestrovic/trajmap-web/blob/main/LICENSE"' in page
         assert 'href="https://doi.org/10.1093/nargab/lqad114"' in page
