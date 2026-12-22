@@ -58,21 +58,38 @@ def test_landing_has_the_citation_hero_and_funding_banner():
     page = client.get("/").get_data(as_text=True)
     assert "M. Kožić and B. Bertoša" in page
     assert "NAR Genomics and Bioinformatics" in page
+    assert 'class="citation-bar"' in page
+    assert page.index('class="citation-bar"') < page.index('class="hero"')
     assert 'href="https://doi.org/10.1093/nargab/lqad114"' in page
-    assert "img/trajmap-hero-map.png" in page
-    assert "img/unizg-logo.png" in page
-    assert "img/funded-by-eu.png" in page
+    assert "Please cite:" in page
+    assert ">GitHub</a>" in page
+    assert ">MIT License</a>" in page
+    assert ">NAR 2024</a>" in page
+    assert "img/trajmap-hero-map.webp" in page
+    assert "img/unizg-logo.webp" in page
+    assert "img/pmf-logo.webp" in page
+    assert "img/funded-by-eu.webp" in page
     assert _FUNDING in page
     assert "Start analysis" in page
     assert "Browse samples" in page
+    assert "Privacy &amp; data retention" in page
+    assert 'href="https://github.com/josipmestrovic/trajmap-web/blob/main/LICENSE"' in page
+    assert "Read full license" in page
+    assert 'target="_blank"' in page
+    assert "external-link-icon" in page
+    assert 'rel="noopener noreferrer"' in page
     assert "CSV file" in page
+    assert "Upload &amp; set parameters" in page
+    assert "Get a private result link" in page
+    assert "/analyze?sample=map" in page
     for key in ("preprocessing", "map", "shift", "average", "difference"):
-        assert "/analyze?sample=" + key in page
         assert "/analyze?type=" + key in page
+        assert "/analyze?sample=" + key in client.get("/samples").get_data(as_text=True)
     for path in (
-        "/static/img/trajmap-hero-map.png",
-        "/static/img/unizg-logo.png",
-        "/static/img/funded-by-eu.png",
+        "/static/img/trajmap-hero-map.webp",
+        "/static/img/unizg-logo.webp",
+        "/static/img/pmf-logo.webp",
+        "/static/img/funded-by-eu.webp",
     ):
         response = client.get(path)
         assert response.status_code == 200, path
@@ -89,6 +106,36 @@ def test_landing_shows_the_live_average_cap_and_retention(monkeypatch):
     assert "kept for 12 days" in page
 
 
+def test_unknown_browser_path_is_html_and_unknown_api_path_is_json():
+    from app import create_app
+
+    client = create_app().test_client()
+    page = client.get("/does-not-exist")
+    assert page.status_code == 404
+    text = page.get_data(as_text=True)
+    assert "Page not found" in text
+    assert 'id="main"' in text
+    assert "Skip to content" in text
+    assert 'class="site-header"' in text
+    assert 'href="/"' in text
+    assert 'href="/analyze"' in text
+    assert "New analysis" in text
+    assert 'class="site-footer"' not in text
+    api = client.get("/api/does-not-exist")
+    assert api.status_code == 404
+    assert api.is_json
+    assert api.get_json() == {"error": "Not found."}
+    result = client.get("/result/abc")
+    result_text = result.get_data(as_text=True)
+    assert result.status_code == 404
+    assert "Result not found. Check the link you were given." in result_text
+    assert "Page not found" not in result_text
+    assert result.headers["X-Robots-Tag"] == "noindex, nofollow"
+    assert result.headers["Referrer-Policy"] == "no-referrer"
+    assert result.headers["Cache-Control"] == "no-store"
+    assert 'class="site-footer"' not in result_text
+
+
 def test_analyze_page_has_tabs_dialog_and_average_error_slots():
     from app import create_app
 
@@ -103,6 +150,18 @@ def test_analyze_page_has_tabs_dialog_and_average_error_slots():
         assert f'id="{section_id}"' in page
     assert 'role="tablist"' in page
     assert 'id="tab-preprocessing"' in page
+    assert "New analysis" in page
+    assert "Choose an analysis" in page
+    assert "Select an analysis above" in page
+    assert 'id="preprocess-section"' in page
+    assert 'id="analysis-empty"' in page
+    assert "Drag &amp; drop a file, or browse" in page
+    assert "Submit analysis" in page
+    assert "Output: PNG (800 DPI)." in page
+    assert 'href="/samples"' in page
+    assert "Current limits" in page
+    assert "About this analysis" in page
+    assert 'id="about-help"' in page
     assert 'id="multi-chain-dialog"' in page
     assert 'href="/help#multi-chain"' in page
     assert 'data-error-for="csv_paths[0]"' in page
@@ -112,6 +171,7 @@ def test_analyze_page_has_tabs_dialog_and_average_error_slots():
     assert 'id="shift-label"' in page
     assert "n_residues" not in page
     assert "/results/" not in page
+    assert 'class="site-footer"' not in page
 
 
 def test_funding_banner_is_landing_only():
@@ -121,8 +181,9 @@ def test_funding_banner_is_landing_only():
     for path in ("/samples", "/help", "/analyze"):
         page = client.get(path).get_data(as_text=True)
         assert _FUNDING not in page
-        assert "img/unizg-logo.png" not in page
-        assert "img/funded-by-eu.png" not in page
+        assert "img/unizg-logo.webp" not in page
+        assert "img/pmf-logo.webp" not in page
+        assert "img/funded-by-eu.webp" not in page
 
 
 def test_core_import_does_not_prompt_or_write(monkeypatch, tmp_path):

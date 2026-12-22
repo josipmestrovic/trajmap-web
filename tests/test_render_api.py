@@ -326,6 +326,11 @@ def test_post_run_latest_and_download_replace_the_previous_revision():
     assert latest["last_good"]["revision"] == 1
     first = client.get(f"/api/results/{job['token']}/render/1/map.png")
     assert first.status_code == 200
+    assert first.headers["Content-Disposition"].startswith("attachment")
+    inline = client.get(f"/api/results/{job['token']}/render/1/map.png?inline=1")
+    assert inline.status_code == 200
+    assert "attachment" not in inline.headers.get("Content-Disposition", "")
+    assert inline.headers["X-Content-Type-Options"] == "nosniff"
     assert first.headers.getlist("Set-Cookie") == []
     assert first.headers["X-Robots-Tag"] == "noindex, nofollow"
     assert first.headers["Referrer-Policy"] == "no-referrer"

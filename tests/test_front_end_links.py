@@ -32,6 +32,16 @@ def test_result_js_reads_the_panel_urls():
     assert "/api/jobs/" not in text
     assert "previewPanel && latest && latest.revision < accepted" in text
     assert "pollSeq" in text
+    assert 'fullSize.href = url + (url.includes("?") ? "&" : "?") + "inline=1"' in text
+
+
+def test_the_progress_bar_respects_reduced_motion():
+    text = (ROOT / "app" / "static" / "style.css").read_text(encoding="utf-8")
+    assert "@media (prefers-reduced-motion: reduce)" in text
+    assert ".progress-indeterminate::before" in text
+    block = text.split("@media (prefers-reduced-motion: reduce)", 1)[1]
+    assert "animation: none" in block
+    assert "width: 100%" in block
 
 
 def test_the_front_end_has_no_old_result_links():
@@ -74,25 +84,39 @@ def test_the_shell_uses_self_hosted_assets_and_the_brand_links():
         assert 'class="site-header"' in page
         assert 'class="brand"' in page
         assert "TrajMap" in page
+        assert 'href="/"' in page
+        assert ">Home</a>" in page
         assert 'alt="MI-DNA Disc"' in page
         assert 'href="https://www.midnadisc.eu/"' in page
         assert 'target="_blank"' in page
         assert 'rel="noopener noreferrer"' in page
-        assert "img/mi-dna-disc-negative-colour.png" in page
+        assert "img/mi-dna-disc-negative-colour.webp" in page
         assert "img/favicon.png" in page
         assert "img/favicon-192.png" in page
         assert "css/tokens.css" in page
         assert "css/components.css" in page
+        assert "TrajMap webserver" not in page
+
+    for page in (landing, samples, help_page):
         assert "University of Zagreb, Faculty of Science · MI-DNA Disc" in page
+        assert "Please cite:" in page
+        assert "No login · No tracking · No third-party cookies" in page
+        assert ">GitHub</a>" in page
+        assert ">MIT License</a>" in page
+        assert ">NAR 2024</a>" in page
         assert 'href="https://github.com/josipmestrovic/trajmap-web"' in page
         assert 'href="https://github.com/josipmestrovic/trajmap-web/blob/main/LICENSE"' in page
         assert 'href="https://doi.org/10.1093/nargab/lqad114"' in page
-        assert "TrajMap webserver" not in page
+    assert 'class="site-footer"' not in analyze
+    assert "Please cite:" not in analyze
 
+    assert 'href="/" aria-current="page"' in landing
     assert 'href="/analyze" aria-current="page"' in analyze
     assert 'href="/samples" aria-current="page"' in samples
     assert 'href="/help" aria-current="page"' in help_page
-    assert 'aria-current="page"' not in landing
+    assert 'href="/" aria-current="page"' not in analyze
+    assert 'href="/" aria-current="page"' not in samples
+    assert 'href="/" aria-current="page"' not in help_page
 
     for path in (
         "/static/css/tokens.css",
@@ -105,12 +129,13 @@ def test_the_shell_uses_self_hosted_assets_and_the_brand_links():
         "/static/fonts/OFL.txt",
         "/static/img/favicon.png",
         "/static/img/favicon-192.png",
-        "/static/img/mi-dna-disc-negative-colour.png",
-        "/static/img/trajmap-hero-map.png",
-        "/static/img/unizg-logo.png",
-        "/static/img/funded-by-eu.png",
-        "/static/img/trajmap-wordmark-white.png",
-        "/static/img/trajmap-wordmark-dark.png",
+        "/static/img/mi-dna-disc-negative-colour.webp",
+        "/static/img/trajmap-hero-map.webp",
+        "/static/img/unizg-logo.webp",
+        "/static/img/pmf-logo.webp",
+        "/static/img/funded-by-eu.webp",
+        "/static/img/trajmap-wordmark-white.webp",
+        "/static/img/trajmap-wordmark-dark.webp",
     ):
         response = client.get(path)
         assert response.status_code == 200, path

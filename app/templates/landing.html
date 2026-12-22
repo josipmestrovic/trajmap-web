@@ -21,7 +21,7 @@
         </p>
     </div>
     <figure class="hero-figure">
-        <img src="{{ url_for('static', filename='img/trajmap-hero-map.png') }}" alt="Example TrajMap trajectory map of residue displacement over a simulation" width="1200" height="943">
+        <img src="{{ url_for('static', filename='img/trajmap-hero-map.webp') }}" alt="Example TrajMap trajectory map of residue displacement over a simulation" width="1200" height="943">
     </figure>
 </section>
 
@@ -30,28 +30,28 @@
     <div class="card-grid">
         <article class="card">
             <h3>Preprocessing</h3>
-            <p>Turn a protein or DNA trajectory into a residue-by-frame CSV matrix. A single PDB can be used as both topology and trajectory.</p>
-            <p><a href="/analyze?type=preprocessing">Open Analyze</a></p>
+            <p class="card-copy">Turn a protein or DNA trajectory into a CSV. One PDB can fill both file roles.</p>
+            <p><a class="card-start" href="/analyze?type=preprocessing">Start <span aria-hidden="true">→</span></a></p>
         </article>
         <article class="card">
             <h3>Trajectory map</h3>
-            <p>Draw a 2D residue-by-frame heatmap. Colormaps include magma, seismic, and the viridis variants.</p>
-            <p><a href="/analyze?type=map">Open Analyze</a></p>
+            <p class="card-copy">Draw a residue-by-frame heatmap in magma, seismic, or viridis.</p>
+            <p><a class="card-start" href="/analyze?type=map">Start <span aria-hidden="true">→</span></a></p>
         </article>
         <article class="card">
             <h3>Shift graph</h3>
-            <p>Plot one residue or a residue range over time, with an optional rolling average.</p>
-            <p><a href="/analyze?type=shift">Open Analyze</a></p>
+            <p class="card-copy">Plot one residue or a residue range over time, with an optional rolling average.</p>
+            <p><a class="card-start" href="/analyze?type=shift">Start <span aria-hidden="true">→</span></a></p>
         </article>
         <article class="card">
             <h3>Matrix average</h3>
-            <p>Average 2 to {{ limits.max_average_matrices }} compatible CSV matrices of the same shape.</p>
-            <p><a href="/analyze?type=average">Open Analyze</a></p>
+            <p class="card-copy">Average 2 to {{ limits.max_average_matrices }} compatible CSV matrices of the same shape.</p>
+            <p><a class="card-start" href="/analyze?type=average">Start <span aria-hidden="true">→</span></a></p>
         </article>
         <article class="card">
             <h3>Difference</h3>
-            <p>Subtract matrix B from matrix A. The result is a CSV file, not a heatmap image.</p>
-            <p><a href="/analyze?type=difference">Open Analyze</a></p>
+            <p class="card-copy">Subtract matrix B from matrix A. The result is a CSV file, not a heatmap image.</p>
+            <p><a class="card-start" href="/analyze?type=difference">Start <span aria-hidden="true">→</span></a></p>
         </article>
     </div>
 </section>
@@ -59,9 +59,27 @@
 <section class="page-section" aria-labelledby="how-heading">
     <h2 id="how-heading">How it works</h2>
     <ol class="steps">
-        <li>Upload a topology and trajectory, or a CSV matrix you already have.</li>
-        <li>Choose one analysis and set its parameters.</li>
-        <li>Open the private result link, download the files, and redraw a finished map or shift if needed.</li>
+        <li>
+            <span class="step-number" aria-hidden="true">1</span>
+            <div>
+                <h3>Upload &amp; set parameters</h3>
+                <p>Choose an analysis, upload your files and set the plot parameters.</p>
+            </div>
+        </li>
+        <li>
+            <span class="step-number" aria-hidden="true">2</span>
+            <div>
+                <h3>Submit</h3>
+                <p>Your job enters a queue and runs on our server.</p>
+            </div>
+        </li>
+        <li>
+            <span class="step-number" aria-hidden="true">3</span>
+            <div>
+                <h3>Get a private result link</h3>
+                <p>Follow progress, view and download the results for {{ limits.retention_days }} days.</p>
+            </div>
+        </li>
     </ol>
 </section>
 
@@ -73,34 +91,31 @@
         {{ button("Download all samples (.zip)", variant="secondary", href="/samples/bundle.zip") }}
         {{ button("Browse samples", variant="ghost", href="/samples") }}
     </p>
-    <ul class="sample-links">
-        <li><a href="/analyze?sample=preprocessing">Preprocessing sample</a></li>
-        <li><a href="/analyze?sample=map">Trajectory map sample</a></li>
-        <li><a href="/analyze?sample=shift">Shift graph sample</a></li>
-        <li><a href="/analyze?sample=average">Matrix average sample</a></li>
-        <li><a href="/analyze?sample=difference">Difference sample</a></li>
+</section>
+
+<div class="landing-split">
+<section class="landing-note" aria-labelledby="privacy-heading">
+    <h2 id="privacy-heading">Privacy &amp; data retention</h2>
+    <ul>
+        <li>Uploaded files and results are kept for {{ limits.retention_days }} days from submission, then deleted automatically.</li>
+        <li>Each job gets a private, unguessable result link. Anyone with the link can view the results until they expire.</li>
+        <li>There is no public list of jobs. No tracking, analytics, or third-party cookies.</li>
     </ul>
 </section>
 
-<section class="page-section" aria-labelledby="privacy-heading">
-    <h2 id="privacy-heading">Privacy and retention</h2>
-    <p>
-        There are no user accounts. A finished job is opened with its private result link.
-        Uploads and results are kept for {{ limits.retention_days }} days after the job is submitted, then deleted.
-        Anyone with the link can view that one job until it expires. There is no public list of jobs.
-    </p>
-</section>
-
-<section class="page-section" aria-labelledby="license-heading">
+<section class="landing-note" aria-labelledby="license-heading">
     <h2 id="license-heading">License</h2>
     <p>TrajMap is released under the MIT License.</p>
+    <p><a class="external-link" href="https://github.com/josipmestrovic/trajmap-web/blob/main/LICENSE" target="_blank" rel="noopener noreferrer" aria-label="Read full license (opens in a new tab)">Read full license <svg class="external-link-icon" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true" focusable="false"><path d="M3.5 2.5h6v6M9.5 2.5 2.5 9.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></a></p>
 </section>
+</div>
 
 <section class="funding-banner" aria-labelledby="funding-heading">
     <h2 id="funding-heading">Funding</h2>
     <div class="funding-logos">
-        <img src="{{ url_for('static', filename='img/unizg-logo.png') }}" alt="University of Zagreb" width="200" height="200">
-        <img src="{{ url_for('static', filename='img/funded-by-eu.png') }}" alt="Funded by the European Union" width="600" height="134">
+        <img src="{{ url_for('static', filename='img/unizg-logo.webp') }}" alt="University of Zagreb" width="200" height="200">
+        <img src="{{ url_for('static', filename='img/pmf-logo.webp') }}" alt="University of Zagreb, Faculty of Science" width="591" height="591">
+        <img src="{{ url_for('static', filename='img/funded-by-eu.webp') }}" alt="Funded by the European Union" width="600" height="134">
     </div>
     <p>
         This work was supported by the MI-DNA Disc project, funded by the European Commission under the Horizon Europe – European Innovation Council (EIC) Transition Programme (Grant Agreement No. 101115215). This research was also supported by the European Union – NextGenerationEU, through the National Recovery and Resilience Plan 2021–2026, under the institutional grants of the University of Zagreb, Faculty of Science.

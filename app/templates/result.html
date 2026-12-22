@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import badge, button %}
+{% from "_macros.html" import badge, button, file_size %}
 {% block title %}Result — TrajMap{% endblock %}
 {% block head %}
 <meta name="robots" content="noindex, nofollow">
@@ -16,23 +16,30 @@
 <p><a href="/analyze">Back to Analyze</a></p>
 {% else %}
 <header class="result-header card">
-    <p id="status-line">Status: <strong id="status-value">{{ status_label }}</strong> {{ badge(status_label, status_badge) }}</p>
+    <p id="status-line">{{ badge(status_label, status_badge) }}</p>
     <h1>{{ function_label }}</h1>
-    <p>Function: {{ function_label }}</p>
     {% if view.sample_data %}
     <p>{{ badge("Sample data", "info") }}</p>
     {% endif %}
     {% if view.parent_token %}
     <p>From job <a href="{{ url_for('pages.result_page', token=view.parent_token) }}">view source job</a></p>
     {% endif %}
+</header>
+
+<section class="card result-link-card" aria-labelledby="result-link-heading">
+    <h2 id="result-link-heading">Private result link</h2>
+    <p>This page opens with the link alone. No login is required.</p>
+    <p><code id="result-link-url">{{ request.url_root.rstrip("/") }}/result/{{ token }}</code></p>
     <p class="hero-actions">
         <button type="button" class="btn btn--secondary" id="copy-result-link">Copy link</button>
         <span id="copy-result-status" hidden>Link copied.</span>
     </p>
-</header>
+    <p>Expires: <time datetime="{{ view.expires_at }}">{{ when(view.expires_at) }}</time></p>
+</section>
 
 {% if view.status == "queued" %}
 <section class="card result-card">
+    <div class="progress-indeterminate" role="progressbar" aria-label="Waiting in the queue" aria-valuetext="Queued"></div>
     <p>Submitted: <time datetime="{{ view.submitted_at }}">{{ when(view.submitted_at) }}</time></p>
     {% if view.jobs_ahead == 0 %}
     <p>You are next.</p>
@@ -46,6 +53,7 @@
 </section>
 {% elif view.status == "running" %}
 <section class="card result-card">
+    <div class="progress-indeterminate" role="progressbar" aria-label="Analysis running" aria-valuetext="Running"></div>
     <p id="elapsed" data-started="{{ view.started_at or '' }}"></p>
     <p>Maximum run time: {{ view.max_runtime_minutes }} minutes.</p>
     <p>This page updates automatically.</p>
@@ -67,24 +75,29 @@
     </table>
     {% endif %}
     {% if view.function == "preprocess" %}
-    <div class="card-grid">
-        <article class="card">
-            <h2>Trajectory map</h2>
-            {% if view.continuations and view.continuations.matrix2map %}
-            <p><a class="btn btn--primary" href="{{ url_for('pages.result_page', token=view.continuations.matrix2map) }}">View trajectory map</a></p>
-            {% else %}
-            <p><a class="btn btn--primary" href="{{ url_for('pages.analyze') }}?from={{ token }}">Continue to trajectory map</a></p>
-            {% endif %}
-        </article>
-        <article class="card">
-            <h2>Shift graph</h2>
-            {% if view.continuations and view.continuations.shift %}
-            <p><a class="btn btn--primary" href="{{ url_for('pages.result_page', token=view.continuations.shift) }}">View shift graph</a></p>
-            {% else %}
-            <p><a class="btn btn--primary" href="{{ url_for('pages.analyze') }}?from={{ token }}&amp;type=shift">Continue to shift graph</a></p>
-            {% endif %}
-        </article>
-    </div>
+    <section class="next-step" aria-labelledby="next-step-heading">
+        <h2 id="next-step-heading">Next step</h2>
+        <p>Create a trajectory map or a shift graph from this matrix without uploading again.</p>
+        <div class="card-grid">
+            <article class="card">
+                <h3>Trajectory map</h3>
+                {% if view.continuations and view.continuations.matrix2map %}
+                <p><a class="btn btn--primary" href="{{ url_for('pages.result_page', token=view.continuations.matrix2map) }}">View trajectory map</a></p>
+                {% else %}
+                <p><a class="btn btn--primary" href="{{ url_for('pages.analyze') }}?from={{ token }}">Continue to trajectory map</a></p>
+                {% endif %}
+            </article>
+            <article class="card">
+                <h3>Shift graph</h3>
+                {% if view.continuations and view.continuations.shift %}
+                <p><a class="btn btn--primary" href="{{ url_for('pages.result_page', token=view.continuations.shift) }}">View shift graph</a></p>
+                {% else %}
+                <p><a class="btn btn--primary" href="{{ url_for('pages.analyze') }}?from={{ token }}&amp;type=shift">Continue to shift graph</a></p>
+                {% endif %}
+            </article>
+        </div>
+        <p><a href="/analyze">Start a new analysis</a></p>
+    </section>
     {% endif %}
     {% if view.function == "matrix_average" %}
     <p>Plot the averaged CSV in Trajectory map or Shift graph if you want a picture.</p>
@@ -94,32 +107,48 @@
 </section>
 
 {% set editable = ("map.png", "graph.png", "shift.csv") %}
+{% set preview = namespace(href="", alt="") %}
+{% for item in view.outputs %}
+    {% if item.id == "map.png" %}
+        {% set preview.alt = "Trajectory map" %}
+        {% if view.render and view.render.last_good_revision %}
+            {% set preview.href = url_for('api.download_render', token=token, revision=view.render.last_good_revision, name='map.png') %}
+        {% else %}
+            {% set preview.href = url_for('api.download_by_token', rest=token ~ '/' ~ item.id) %}
+        {% endif %}
+    {% elif item.id == "graph.png" %}
+        {% set preview.alt = "Shift graph" %}
+        {% if view.render and view.render.last_good_revision %}
+            {% set preview.href = url_for('api.download_render', token=token, revision=view.render.last_good_revision, name='graph.png') %}
+        {% else %}
+            {% set preview.href = url_for('api.download_by_token', rest=token ~ '/' ~ item.id) %}
+        {% endif %}
+    {% endif %}
+{% endfor %}
 <div class="result-workspace{% if edit %} result-workspace--edit{% endif %}">
     <div class="result-main">
+        {% if preview.href %}
+        <figure class="result-preview">
+            <img src="{{ preview.href }}" class="result-image" alt="{{ preview.alt }}">
+            <p><a class="btn btn--secondary" id="open-full-size" href="{{ preview.href }}?inline=1" target="_blank" rel="noopener noreferrer">Open full size</a></p>
+        </figure>
+        {% endif %}
+        <h2>Output files</h2>
         <ul class="download-list">
         {% for item in view.outputs %}
         <li>
             <span class="result-line">
             {% if edit and item.id in editable and view.render and view.render.last_good_revision %}
-            <a data-render-file="{{ item.id }}" href="{{ url_for('api.download_render', token=token, revision=view.render.last_good_revision, name=item.id) }}">{% if item.id == "traj2pdb_output.pdb" %}Aligned trajectory (PDB){% else %}{{ item.label }}{% endif %}</a>
-            (<span data-render-size="{{ item.id }}">{{ render_sizes.get(item.id, item.size_bytes) }}</span> bytes)
+            <a class="btn btn--secondary" data-render-file="{{ item.id }}" href="{{ url_for('api.download_render', token=token, revision=view.render.last_good_revision, name=item.id) }}">Download {% if item.id == "traj2pdb_output.pdb" %}Aligned trajectory (PDB){% else %}{{ item.label }}{% endif %}</a>
+            <span class="download-size" data-render-size="{{ item.id }}">{{ file_size(render_sizes.get(item.id, item.size_bytes)) }}</span>
             {% elif edit and item.id in editable %}
-            <a data-render-file="{{ item.id }}" href="{{ url_for('api.download_by_token', rest=token ~ '/' ~ item.id) }}">{% if item.id == "traj2pdb_output.pdb" %}Aligned trajectory (PDB){% else %}{{ item.label }}{% endif %}</a>
-            (<span data-render-size="{{ item.id }}">{{ item.size_bytes }}</span> bytes)
+            <a class="btn btn--secondary" data-render-file="{{ item.id }}" href="{{ url_for('api.download_by_token', rest=token ~ '/' ~ item.id) }}">Download {% if item.id == "traj2pdb_output.pdb" %}Aligned trajectory (PDB){% else %}{{ item.label }}{% endif %}</a>
+            <span class="download-size" data-render-size="{{ item.id }}">{{ file_size(item.size_bytes) }}</span>
             {% else %}
-            <a href="{{ url_for('api.download_by_token', rest=token ~ '/' ~ item.id) }}">{% if item.id == "traj2pdb_output.pdb" %}Aligned trajectory (PDB){% else %}{{ item.label }}{% endif %}</a>
-            ({{ item.size_bytes }} bytes)
+            <a class="btn btn--secondary" href="{{ url_for('api.download_by_token', rest=token ~ '/' ~ item.id) }}">Download {% if item.id == "traj2pdb_output.pdb" %}Aligned trajectory (PDB){% else %}{{ item.label }}{% endif %}</a>
+            <span class="download-size">{{ file_size(item.size_bytes) }}</span>
             {% endif %}
             </span>
-            {% if item.id == "map.png" and view.render and view.render.last_good_revision %}
-            <img src="{{ url_for('api.download_render', token=token, revision=view.render.last_good_revision, name='map.png') }}" class="result-image" alt="Trajectory map">
-            {% elif item.id == "map.png" %}
-            <img src="{{ url_for('api.download_by_token', rest=token ~ '/' ~ item.id) }}" class="result-image" alt="Trajectory map">
-            {% elif item.id == "graph.png" and view.render and view.render.last_good_revision %}
-            <img src="{{ url_for('api.download_render', token=token, revision=view.render.last_good_revision, name='graph.png') }}" class="result-image" alt="Shift graph">
-            {% elif item.id == "graph.png" %}
-            <img src="{{ url_for('api.download_by_token', rest=token ~ '/' ~ item.id) }}" class="result-image" alt="Shift graph">
-            {% endif %}
         </li>
         {% endfor %}
         </ul>
@@ -138,7 +167,6 @@
     <p><a href="/analyze">Back to Analyze</a></p>
 </section>
 {% endif %}
-<p>Expires: <time datetime="{{ view.expires_at }}">{{ when(view.expires_at) }}</time></p>
 {% endif %}
 {% endblock %}
 {% block scripts %}
@@ -200,7 +228,8 @@ setTimeout(poll, 2000);
     const note = document.getElementById("copy-result-status");
     if (!button) return;
     button.addEventListener("click", async () => {
-        const url = window.location.href;
+        const shown = document.getElementById("result-link-url");
+        const url = shown ? shown.textContent.trim() : (window.location.origin + window.location.pathname);
         try {
             if (navigator.clipboard && navigator.clipboard.writeText) {
                 await navigator.clipboard.writeText(url);
@@ -214,5 +243,10 @@ setTimeout(poll, 2000);
     });
 })();
 </script>
+{% endif %}
+{% endblock %}
+{% block footer %}
+{% if not (blocked or not_found or expired) %}
+{{ super() }}
 {% endif %}
 {% endblock %}

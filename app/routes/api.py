@@ -25,7 +25,8 @@ GET /api/results/<token>/<name> sends one file of a finished job. Every
 miss is the same JSON 404, including an expired job and the old files URL.
 The response sets no cookie, sends the privacy headers, and sets
 X-Content-Type-Options to nosniff. The type comes from the extension, not
-from the operating system.
+from the operating system. A PNG requested with inline=1 is served inline.
+Every other file, and a PNG without that query, is an attachment.
 
 POST /api/jobs/<token>/renders queues one redraw of a finished map or shift.
 Only the fields the result page edits are stored. Path keys, dpi, and any
@@ -594,6 +595,11 @@ def latest_render(token: str):
     return jsonify(latest_render_body(job))
 
 
+def _serve_inline_png(mimetype: str) -> bool:
+    """Open full size asks for the PNG in the tab. Other downloads stay attachments."""
+    return request.args.get("inline") == "1" and mimetype == "image/png"
+
+
 def _send_result_file(folder, safe_name: str):
     """One result file, with a fixed type and nosniff."""
     mimetype = _DOWNLOAD_TYPES.get(Path(safe_name).suffix.lower())
@@ -602,7 +608,7 @@ def _send_result_file(folder, safe_name: str):
     response = send_from_directory(
         folder,
         safe_name,
-        as_attachment=True,
+        as_attachment=not _serve_inline_png(mimetype),
         download_name=safe_name,
         mimetype=mimetype,
     )
@@ -768,7 +774,7 @@ def download_example_preview(analysis: str, revision: str, name: str):
     response = send_from_directory(
         folder,
         safe_name,
-        as_attachment=True,
+        as_attachment=not _serve_inline_png(mimetype),
         download_name=safe_name,
         mimetype=mimetype,
     )

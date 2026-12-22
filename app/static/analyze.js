@@ -1,48 +1,40 @@
 // /analyze page: choosing a file uploads it. Run waits for that upload.
 // Open /analyze?from=<token> to use a finished preprocessing result.
-// The map and the shift graph open their result at once. Preprocessing
-// stays on this page and links to its result. Average and difference take
-// uploaded CSVs and then open their result.
+// After the server accepts a job, every analysis says Redirecting to result page
+// and then opens /result/<token>.
 // /analyze?from=<token> shows only the map and the shift graph, hides their
 // file pickers, and sends that token instead of a matrix path. When that
-// result stores a residue count and a frame count, the shift form uses them. The browser
-// polls /api/jobs/<token> while it waits and opens /result/<token>. Average
+// result stores a residue count and a frame count, the shift form uses them. Average
 // is its own section. Its cap comes from GET /api/limits and falls back to
-// eight. /analyze?sample=<analysis> fills catalog files after that list loads.
+// eight. /analyze?sample=<analysis> fills catalog files after that list loads
+// and marks each filled upload card with the sample file name, size, and
+// CSV dimensions when the catalog has them.
+// A SAMPLE DATA LOADED banner then names the sample, links to its example,
+// and offers Clear sample. Remove sample file clears one slot and shows
+// that file picker again.
 // A file chosen before the fill is cancelled so Run sends the sample id.
-// /analyze?type=<analysis> opens that analysis tab. An unknown type opens
-// preprocessing. Difference is a later section and always uses exactly two, A minus B.
+// /analyze?type=<analysis> opens that analysis tab. Plain /analyze and an
+// unknown type leave every analysis unselected. Difference is a later section
+// and always uses exactly two, A minus B.
 // The page sends at most two uploads at once. A second Run click in a section
-// does nothing until the first one finishes. The Run button stays enabled.
+// does nothing until the first one finishes. The submit button stays disabled
+// until the required files are ready, and the hint under it names what is missing.
+// An added average row must be filled or removed. A checked rolling average
+// needs a window of at least 1.
 // While a job runs, the status line shows the elapsed time. Any status other
 // than finished shows error_message, or a fallback that names the status.
+// A rejected upload writes its message once, on the field error under that file.
+// The side panel shows the live limits and a short note for the chosen analysis.
 
-function elapsedClock(startedAt) {
-    const started = new Date(startedAt);
-    if (!startedAt || Number.isNaN(started.getTime())) return "";
-    const seconds = Math.max(0, Math.floor((Date.now() - started.getTime()) / 1000));
-    const minutes = Math.floor(seconds / 60);
-    const rest = String(seconds % 60).padStart(2, "0");
-    return `${minutes}:${rest}`;
-}
+let redirecting = false;
 
-function failureMessage(result) {
-    return result.error_message || `The job ended with status ${result.status}.`;
-}
-
-async function pollJob(token, statusEl) {
-    while (true) {
-        const res = await fetch(`/api/jobs/${encodeURIComponent(token)}`);
-        const data = await readJson(res);
-        if (!data.status && !data.error) throw new Error("Could not read the job.");
-        if (!res.ok) throw new Error(data.error || "Could not read the job.");
-        if (data.status !== "queued" && data.status !== "running") return data;
-        if (statusEl) {
-            const clock = elapsedClock(data.started_at);
-            if (clock) statusEl.textContent = `Running for ${clock}`;
-        }
-        await new Promise((r) => setTimeout(r, 1500));
-    }
+function redirectToResult(token, statusEl) {
+    redirecting = true;
+    updateSubmitButtons();
+    statusEl.textContent = "Redirecting to result page";
+    window.setTimeout(() => {
+        window.location.assign(`/result/${encodeURIComponent(token)}`);
+    }, 400);
 }
 
 // Two at once, matching the server default. Not read from GET /api/limits.
@@ -62,7 +54,16 @@ function roleFor(input) {
     return "";
 }
 
+function uploadCard(input) {
+    return input.closest(".upload-card");
+}
+
 function uploadNote(input) {
+    const card = uploadCard(input);
+    if (card) {
+        const inside = card.querySelector(".upload-note");
+        if (inside) return inside;
+    }
     const anchor = input.closest("label") || input;
     const next = anchor.nextElementSibling;
     if (next && next.classList.contains("upload-note")) return next;
@@ -72,21 +73,80 @@ function uploadNote(input) {
     return note;
 }
 
+function setSampleLoaded(input, loaded) {
+    const card = uploadCard(input);
+    if (card) card.classList.toggle("is-sample", loaded);
+    input.hidden = Boolean(loaded);
+}
+
+function sampleRemoveButton(input) {
+    const card = uploadCard(input);
+    if (!card) return null;
+    let button = card.querySelector(".sample-remove");
+    if (button) return button;
+    button = document.createElement("button");
+    button.type = "button";
+    button.className = "sample-remove";
+    button.textContent = "Remove sample file";
+    button.addEventListener("click", (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        clearSampleSlot(input);
+    });
+    card.appendChild(button);
+    return button;
+}
+
+function clearSampleSlot(input) {
+    sampleSlots.delete(input);
+    setSampleLoaded(input, false);
+    updateComparableConfirm();
+    const card = uploadCard(input);
+    if (card) {
+        const button = card.querySelector(".sample-remove");
+        if (button) button.remove();
+    }
+    const note = uploadNote(input);
+    note.textContent = "";
+    note.classList.remove("is-sample", "error");
+    if (card) card.insertAdjacentElement("afterend", note);
+    updatePdbBoth();
+    updateSubmitButtons();
+    if (![...document.querySelectorAll('input[type="file"]')].some((item) => sampleSlots.has(item))) {
+        hideSampleBanner();
+    }
+}
+
 function setUploadNote(input, text, isError) {
     const note = uploadNote(input);
     note.textContent = text;
     note.classList.toggle("error", Boolean(isError));
+    note.classList.toggle("is-sample", false);
+    if (!isError) setSampleLoaded(input, false);
+}
+
+function errorFieldFor(input) {
+    const field = input.getAttribute("data-field");
+    if (field !== "csv_paths") return field;
+    const index = averageEntries().indexOf(input);
+    return index >= 0 ? "csv_paths[" + index + "]" : field;
 }
 
 function showInputError(input, message) {
-    setUploadNote(input, message, true);
-    const field = input.getAttribute("data-field");
     const section = sectionOf(input);
-    if (!section || !field) return;
-    section.querySelectorAll(`[data-error-for="${field}"]`).forEach((slot) => {
-        slot.textContent = message;
-        slot.hidden = false;
-    });
+    const field = errorFieldFor(input);
+    const slots = section && field
+        ? [...section.querySelectorAll(`[data-error-for="${field}"]`)]
+        : [];
+    if (slots.length) {
+        setUploadNote(input, "", false);
+        slots.forEach((slot) => {
+            slot.textContent = message;
+            slot.hidden = false;
+        });
+        return;
+    }
+    setUploadNote(input, message, true);
 }
 
 function dropQueued(state) {
@@ -113,14 +173,38 @@ function counted(n, one, many) {
     return n + " " + (n === 1 ? one : many);
 }
 
-function detectedNote(data) {
-    const detected = data.detected;
+function formatBytes(bytes) {
+    if (!Number.isFinite(bytes) || bytes < 0) return "";
+    if (bytes < 1024) return bytes + " B";
+    if (bytes < 1024 * 1024) {
+        const kib = bytes / 1024;
+        return (kib < 10 ? kib.toFixed(1) : String(Math.round(kib))) + " KiB";
+    }
+    return (bytes / (1024 * 1024)).toFixed(1) + " MiB";
+}
+
+function detectedLine(detected) {
     if (detected && Number.isInteger(detected.n_residues) && Number.isInteger(detected.n_frames)) {
         return "Detected: " + counted(detected.n_residues, "residue", "residues")
-            + ", " + counted(detected.n_frames, "frame", "frames") + ".";
+            + " × " + counted(detected.n_frames, "frame", "frames") + ".";
     }
-    if (data.detected === null) return "The size was not counted for this file.";
-    return data.name || "";
+    return "";
+}
+
+function fileReadyNote(name, sizeBytes, detected, undetected) {
+    const parts = [];
+    if (name) parts.push(name);
+    const size = formatBytes(sizeBytes);
+    if (size) parts.push(size);
+    let text = parts.join(" · ");
+    const detectedText = detectedLine(detected);
+    if (detectedText) return text ? text + ". " + detectedText : detectedText;
+    if (undetected) return text ? text + ". The size was not counted for this file." : "The size was not counted for this file.";
+    return text;
+}
+
+function detectedNote(data) {
+    return fileReadyNote(data.name, data.size_bytes, data.detected, data.detected === null);
 }
 
 function hasChosenFile(input) {
@@ -156,7 +240,11 @@ function rememberFailure(input, message) {
 }
 
 function onFileChosen(input) {
-    sampleSlots.delete(input);
+    if (sampleSlots.has(input)) clearSampleSlot(input);
+    else setSampleLoaded(input, false);
+    updateComparableConfirm();
+    updatePdbBoth();
+    updateSubmitButtons();
     if (input.dataset.retryReset === "1") {
         delete input.dataset.retryReset;
         if (!input.files || input.files.length === 0) return;
@@ -209,12 +297,14 @@ async function sendUpload(state) {
         state.path = data.path;
         state.controller = null;
         setUploadNote(state.input, detectedNote(data), false);
+        updateSubmitButtons();
     } catch (error) {
         if (state.dropped || (error && error.name === "AbortError")) return;
         state.path = null;
         state.error = (error && error.message) || "Upload failed.";
         showInputError(state.input, state.error);
         allowRetry(state.input);
+        updateSubmitButtons();
     } finally {
         if (state.resolve) state.resolve();
     }
@@ -223,7 +313,7 @@ async function sendUpload(state) {
 async function pathFor(input) {
     while (true) {
         if (sampleSlots.has(input) && !uploads.get(input)) {
-            return sampleSlots.get(input);
+            return { sample: sampleSlots.get(input).sample };
         }
         const state = uploads.get(input);
         if (!state) throw new Error("Choose a file before starting.");
@@ -233,16 +323,6 @@ async function pathFor(input) {
         if (state.error) throw new Error(state.error);
         throw new Error("Choose a file before starting.");
     }
-}
-
-function resultFileLink(token, name, label) {
-    const link = document.createElement("a");
-    link.href = "/api/results/"
-        + encodeURIComponent(token) + "/"
-        + encodeURIComponent(name);
-    link.download = name;
-    link.textContent = label;
-    return link;
 }
 
 function parentToken() {
@@ -270,16 +350,70 @@ function requestedAnalysis() {
     const sample = params.get("sample");
     if (sample && ANALYSIS_SECTIONS[sample]) return sample;
     if (type && ANALYSIS_SECTIONS[type]) return type;
-    return "preprocessing";
+    return null;
 }
 
 function visibleAnalysisTabs() {
     return [...document.querySelectorAll(".analysis-tab")].filter((tab) => !tab.hidden);
 }
 
+const ANALYSIS_SIDE = {
+    preprocessing: {
+        files: "2 (topology + trajectory)",
+        runKey: "runPreprocess",
+        help: "/help#input-formats",
+        about: "Converts a topology and a trajectory into an aligned backbone PDB and a residue-displacement matrix (CSV). Runs traj2pdb and pdb2csv as one job.",
+    },
+    map: {
+        files: "1 (CSV)",
+        runKey: "runMatrix2map",
+        help: "/help#trajectory-map",
+        about: "Draws a residue-by-frame heatmap from a displacement matrix. Frame 1 is the empty reference, real frames start at 2, and residues start at 1.",
+    },
+    shift: {
+        files: "1 (CSV)",
+        runKey: "runShift",
+        help: "/help#shift-graph",
+        about: "Plots one residue or a residue range over time. Residues start at 1. Frame 1 is the empty reference, so the first real frame is 2.",
+    },
+    average: {
+        files: "",
+        runKey: "runMatrixAverage",
+        help: "/help#matrix-average",
+        about: "Averages two or more compatible CSV matrices of the same shape.",
+    },
+    difference: {
+        files: "2 (CSV)",
+        runKey: "runMatrixSubtract",
+        help: "/help#difference",
+        about: "Subtracts matrix B from matrix A. The download is difference.csv only, not a heatmap image.",
+    },
+};
+
+function updateAnalyzeSide(analysis) {
+    const meta = ANALYSIS_SIDE[analysis] || ANALYSIS_SIDE.preprocessing;
+    const files = document.getElementById("limit-files");
+    const runTime = document.getElementById("limit-run-time");
+    const about = document.getElementById("about-analysis");
+    const help = document.getElementById("about-help");
+    const side = document.querySelector(".analyze-side");
+    if (files) {
+        files.textContent = analysis === "average"
+            ? "2 to " + averageCap + " CSV"
+            : meta.files;
+    }
+    if (runTime && side) {
+        const minutes = side.dataset[meta.runKey];
+        if (minutes) runTime.textContent = minutes + " min";
+    }
+    if (about) about.textContent = meta.about;
+    if (help) help.setAttribute("href", meta.help);
+}
+
 function showAnalysis(analysis) {
-    let chosen = ANALYSIS_SECTIONS[analysis] ? analysis : "preprocessing";
+    let chosen = ANALYSIS_SECTIONS[analysis] ? analysis : null;
     if (parentToken() && chosen !== "map" && chosen !== "shift") chosen = "map";
+    const empty = chosen === null;
     Object.entries(ANALYSIS_SECTIONS).forEach(([key, sectionId]) => {
         const section = document.getElementById(sectionId);
         const tab = document.getElementById("tab-" + key);
@@ -290,6 +424,15 @@ function showAnalysis(analysis) {
             tab.tabIndex = active ? 0 : -1;
         }
     });
+    if (empty) {
+        const first = visibleAnalysisTabs()[0];
+        if (first) first.tabIndex = 0;
+    }
+    const emptyBox = document.getElementById("analysis-empty");
+    const layout = document.getElementById("analyze-layout");
+    if (emptyBox) emptyBox.hidden = !empty;
+    if (layout) layout.hidden = empty;
+    if (!empty) updateAnalyzeSide(chosen);
 }
 
 function bindAnalysisTabs() {
@@ -354,15 +497,59 @@ function shiftText(id, fallback) {
     return value === "" ? fallback : value;
 }
 
-function showSampleName(input, filename) {
-    setUploadNote(input, filename, false);
+function showSampleName(input, entry) {
+    const note = uploadNote(input);
+    const card = uploadCard(input);
+    const detail = fileReadyNote(entry.filename, entry.size_bytes, entry.dimensions, false);
+    note.textContent = "Sample file loaded: " + detail;
+    note.classList.remove("error");
+    note.classList.add("is-sample");
+    setSampleLoaded(input, true);
+    if (card) card.appendChild(note);
+    sampleRemoveButton(input);
 }
 
 function fillSampleSlot(input, entry) {
     cancelUpload(input);
     input.value = "";
-    sampleSlots.set(input, { sample: entry.id });
-    showSampleName(input, entry.filename);
+    sampleSlots.set(input, { sample: entry.id, filename: entry.filename });
+    showSampleName(input, entry);
+    updatePdbBoth();
+    updateComparableConfirm();
+    updateSubmitButtons();
+}
+
+function inputsAreAllSamples(inputs) {
+    return inputs.length > 0 && inputs.every((input) => sampleSlots.has(input));
+}
+
+function setComparableVisible(checkboxId, visible) {
+    const box = document.getElementById(checkboxId);
+    if (!box) return;
+    const row = box.closest(".check-row");
+    const section = box.closest("section");
+    const error = section && section.querySelector('[data-error-for="comparable_confirmed"]');
+    if (row) row.hidden = !visible;
+    if (!visible) {
+        box.checked = false;
+        if (error) {
+            error.textContent = "";
+            error.hidden = true;
+        }
+    }
+}
+
+function updateComparableConfirm() {
+    setComparableVisible("average-comparable", !inputsAreAllSamples(averageEntries()));
+    setComparableVisible("difference-comparable", !inputsAreAllSamples([
+        document.getElementById("diff-a-file"),
+        document.getElementById("diff-b-file"),
+    ]));
+}
+
+function comparableConfirmed(checkboxId, inputs) {
+    if (inputsAreAllSamples(inputs)) return true;
+    return document.getElementById(checkboxId).checked;
 }
 
 function clearExtraAverageRows() {
@@ -375,6 +562,53 @@ function clearExtraAverageRows() {
 }
 
 let sampleFillPending = false;
+
+const SAMPLE_BANNER = {
+    preprocessing: {
+        copy: "The preprocessing sample is filled in. You can now run this job.",
+        href: "/example/preprocessing",
+    },
+    map: {
+        copy: "The trajectory map sample is filled in. You can now run this job.",
+        href: "/example/map",
+    },
+    shift: {
+        copy: "The shift graph sample is filled in. You can now run this job.",
+        href: "/example/shift",
+    },
+    average: {
+        copy: "The matrix average sample is filled in. You can now run this job.",
+        href: "/example/average",
+    },
+    difference: {
+        copy: "The difference sample is filled in. You can now run this job.",
+        href: "/example/difference",
+    },
+};
+
+function showSampleBanner(analysis) {
+    const banner = document.getElementById("sample-banner");
+    const copy = document.getElementById("sample-banner-copy");
+    const read = document.getElementById("sample-banner-read");
+    const info = SAMPLE_BANNER[analysis];
+    if (!banner || !copy || !read || !info) return;
+    copy.textContent = info.copy;
+    read.href = info.href;
+    banner.hidden = false;
+}
+
+function hideSampleBanner() {
+    const banner = document.getElementById("sample-banner");
+    if (banner) banner.hidden = true;
+}
+
+function clearAllSamples() {
+    document.querySelectorAll('input[type="file"]').forEach((input) => {
+        if (sampleSlots.has(input)) clearSampleSlot(input);
+    });
+    hideSampleBanner();
+    updateSubmitButtons();
+}
 
 async function applySampleMode() {
     const analysis = sampleAnalysis();
@@ -418,9 +652,12 @@ async function applySampleMode() {
         fillSampleSlot(document.getElementById("shift-csv-file"), byId.protein_matrix);
         document.getElementById("res1").value = "46";
         document.getElementById("res2").value = "47";
+        document.getElementById("shift-mode-range").checked = true;
         document.getElementById("time1").value = "2";
         document.getElementById("time2").value = "51";
+        document.getElementById("roll-avg-on").checked = true;
         document.getElementById("roll-avg").value = "3";
+        updateShiftMode();
         document.getElementById("shift-color").value = "purple";
         document.getElementById("y-min").value = "0";
         document.getElementById("y-max").value = "2";
@@ -440,7 +677,10 @@ async function applySampleMode() {
         fillSampleSlot(document.getElementById("diff-a-file"), byId.avg_30223);
         fillSampleSlot(document.getElementById("diff-b-file"), byId.avg_30671);
     }
-    note.textContent = "Sample files are filled in. Press Run to start the job.";
+    note.remove();
+    showSampleBanner(analysis);
+    updateComparableConfirm();
+    updateSubmitButtons();
     } catch (e) {
         note.textContent = "Could not load the sample files.";
     } finally {
@@ -486,6 +726,14 @@ function showSectionErrors(section, fields) {
             slot.hidden = false;
         });
     });
+    const range = document.getElementById("shift-mode-range");
+    if (fields.res2 && range && !range.checked) {
+        const visible = section.querySelector('[data-error-for="res1"]');
+        if (visible && visible.hidden) {
+            visible.textContent = fields.res2;
+            visible.hidden = false;
+        }
+    }
 }
 
 function onFieldEdited(event) {
@@ -517,6 +765,9 @@ async function applyFromMode() {
     document.querySelectorAll(".matrix-file").forEach((element) => {
         element.hidden = true;
     });
+    document.querySelectorAll("#map-section .input-files, #shift-section .input-files").forEach((element) => {
+        element.hidden = true;
+    });
     showAnalysis(requestedAnalysis());
     const note = document.createElement("p");
     note.id = "from-note";
@@ -530,6 +781,8 @@ async function applyFromMode() {
         if (!Number.isInteger(meta.n_residues) || !Number.isInteger(meta.n_frames)) return;
         document.getElementById("res1").value = "1";
         document.getElementById("res2").value = String(meta.n_residues);
+        document.getElementById("shift-mode-range").checked = meta.n_residues > 1;
+        updateShiftMode();
         document.getElementById("time1").value = "2";
         document.getElementById("time2").value = String(meta.n_frames + 1);
     } catch (e) {
@@ -539,15 +792,117 @@ async function applyFromMode() {
 
 const sectionBusy = new WeakMap();
 
-// The button stays enabled. A second click in this section does nothing
-// until the first request, including its uploads, has settled.
+const SUBMIT_CONTROLS = {
+    "preprocess-section": { button: "preproc-run", hint: "preproc-hint", label: "Run preprocessing" },
+    "map-section": { button: "map-run", hint: "map-hint", label: "Generate map" },
+    "shift-section": { button: "shift-run", hint: "shift-hint", label: "Generate shift graph" },
+    "average-section": { button: "average-run", hint: "average-hint", label: "Average" },
+    "difference-section": { button: "subtract-run", hint: "difference-hint", label: "Difference (A − B)" },
+};
+
+function inputReady(input) {
+    if (!input) return false;
+    if (sampleSlots.has(input) && !uploads.get(input)) return true;
+    const state = uploads.get(input);
+    return Boolean(state && state.path);
+}
+
+function inputBusy(input) {
+    const state = input ? uploads.get(input) : null;
+    return Boolean(state && !state.path && !state.error);
+}
+
+function inputFailed(input) {
+    const state = input ? uploads.get(input) : null;
+    return Boolean(state && state.error);
+}
+
+function rollingAverageReason() {
+    if (!document.getElementById("roll-avg-on").checked) return "";
+    const windowSize = parseInt(document.getElementById("roll-avg").value, 10);
+    if (!Number.isInteger(windowSize) || windowSize < 1) {
+        return "Set a rolling average window of at least 1.";
+    }
+    return "";
+}
+
+function missingSubmitReason(sectionId) {
+    if (sectionId === "shift-section") {
+        const rollReason = rollingAverageReason();
+        if (rollReason) return rollReason;
+    }
+    if (parentToken() && (sectionId === "map-section" || sectionId === "shift-section")) {
+        return "";
+    }
+    if (sectionId === "preprocess-section") {
+        const topology = document.getElementById("topology-file");
+        const trajectory = document.getElementById("trajectory-file");
+        if (inputBusy(topology) || (!usingOnePdb() && inputBusy(trajectory))) {
+            return "Wait for the upload to finish.";
+        }
+        if (inputFailed(topology) || (!usingOnePdb() && inputFailed(trajectory))) {
+            return "Fix the file error before submitting.";
+        }
+        if (!inputReady(topology)) return "Add a topology file.";
+        if (!usingOnePdb() && !inputReady(trajectory)) return "Add a trajectory file.";
+        return "";
+    }
+    if (sectionId === "map-section" || sectionId === "shift-section") {
+        const csv = document.getElementById(sectionId === "map-section" ? "map-csv-file" : "shift-csv-file");
+        if (inputBusy(csv)) return "Wait for the upload to finish.";
+        if (inputFailed(csv)) return "Fix the file error before submitting.";
+        if (!inputReady(csv)) return "Add a CSV file.";
+        return "";
+    }
+    if (sectionId === "average-section") {
+        const files = averageEntries();
+        if (files.some(inputBusy)) return "Wait for the upload to finish.";
+        if (files.some(inputFailed)) return "Fix the file error before submitting.";
+        if (files.filter(inputReady).length < 2) return "Add at least two CSV matrices.";
+        if (files.some((input) => !inputReady(input))) return "Add a CSV file for every matrix.";
+        return "";
+    }
+    if (sectionId === "difference-section") {
+        const a = document.getElementById("diff-a-file");
+        const b = document.getElementById("diff-b-file");
+        if (inputBusy(a) || inputBusy(b)) return "Wait for the upload to finish.";
+        if (inputFailed(a) || inputFailed(b)) return "Fix the file error before submitting.";
+        if (!inputReady(a) || !inputReady(b)) return "Add matrix A and matrix B.";
+        return "";
+    }
+    return "";
+}
+
+function updateSubmitButtons() {
+    Object.entries(SUBMIT_CONTROLS).forEach(([sectionId, control]) => {
+        const button = document.getElementById(control.button);
+        const hint = document.getElementById(control.hint);
+        if (!button || !hint) return;
+        const section = document.getElementById(sectionId);
+        if (sectionBusy.get(section) || redirecting) {
+            button.disabled = true;
+            button.textContent = "Submitting…";
+            hint.textContent = "";
+            return;
+        }
+        const reason = missingSubmitReason(sectionId);
+        button.disabled = Boolean(reason);
+        button.textContent = control.label;
+        hint.textContent = reason;
+    });
+}
+
+// A second click in this section does nothing until the first request,
+// including its uploads, has settled.
 async function whileRunning(section, action) {
     if (sampleFillPending || sectionBusy.get(section)) return;
     sectionBusy.set(section, true);
+    updateSubmitButtons();
     try {
         await action();
     } finally {
         sectionBusy.set(section, false);
+        updateSubmitButtons();
     }
 }
 
@@ -561,38 +916,20 @@ document.getElementById("preproc-run").addEventListener("click", () => {
             status.textContent = "Waiting for the files...";
             const topologyPath = await pathFor(document.getElementById("topology-file"));
             const trajectoryInput = document.getElementById("trajectory-file");
-            const trajectoryPath = hasChosenFile(trajectoryInput)
-                ? await pathFor(trajectoryInput)
-                : topologyPath;
+            const trajectoryPath = usingOnePdb()
+                ? topologyPath
+                : await pathFor(trajectoryInput);
             const stride = parseInt(document.getElementById("stride").value, 10);
             const molecule = document.getElementById("molecule-type").value;
 
-            status.textContent = "Running preprocessing...";
+            status.textContent = "Submitting…";
             const job = await createJob("preprocess", {
                 topology_path: topologyPath,
                 trajectory_path: trajectoryPath,
                 stride,
                 molecule,
             });
-            const result = await pollJob(job.token, status);
-            if (result.status !== "finished") { status.textContent = failureMessage(result); return; }
-
-            const meta = result.metadata || {};
-            const summary = Number.isInteger(meta.n_residues) && Number.isInteger(meta.n_frames)
-                ? `Done. ${meta.n_residues} residues, ${meta.n_frames} frames. `
-                : "Done. ";
-            const files = result.outputs || [];
-            status.replaceChildren(document.createTextNode(summary));
-            files.forEach((item, index) => {
-                if (index > 0) status.appendChild(document.createTextNode(", "));
-                const label = item.id === "traj2pdb_output.pdb" ? "Aligned trajectory (PDB)" : item.id;
-                status.appendChild(resultFileLink(job.token, item.id, label));
-            });
-            const openResult = document.createElement("a");
-            openResult.href = `/result/${encodeURIComponent(job.token)}`;
-            openResult.textContent = "Open the result";
-            status.appendChild(document.createTextNode(" "));
-            status.appendChild(openResult);
+            redirectToResult(job.token, status);
         } catch (e) {
             status.textContent = e.message;
             showSectionErrors(section, e.fields);
@@ -688,7 +1025,7 @@ document.getElementById("map-run").addEventListener("click", () => {
                     ...fields,
                     csv_path: await pathFor(document.getElementById("map-csv-file")),
                 });
-            goToResults(job.token);
+            redirectToResult(job.token, status);
         } catch (e) {
             showStatusError(status, e);
             showSectionErrors(section, e.fields);
@@ -705,16 +1042,18 @@ document.getElementById("shift-run").addEventListener("click", () => {
         try {
             status.textContent = "Reading the matrix...";
             const fromToken = parentToken();
+            const res1 = parseInt(document.getElementById("res1").value, 10);
+            const range = document.getElementById("shift-mode-range").checked;
             const params = {
-                res1: parseInt(document.getElementById("res1").value, 10),
-                res2: parseInt(document.getElementById("res2").value, 10),
+                res1,
+                res2: range ? parseInt(document.getElementById("res2").value, 10) : res1,
                 time1: parseInt(document.getElementById("time1").value, 10),
                 time2: parseInt(document.getElementById("time2").value, 10),
                 title: shiftText("shift-title", "Shift graph"),
                 label: shiftText("shift-label", "region"),
-                roll_avg: document.getElementById("roll-avg").value.trim() === ""
-                    ? 0
-                    : parseInt(document.getElementById("roll-avg").value, 10),
+                roll_avg: document.getElementById("roll-avg-on").checked
+                    ? parseInt(document.getElementById("roll-avg").value, 10)
+                    : 0,
                 color: document.getElementById("shift-color").value,
             };
             const yMin = document.getElementById("y-min").value;
@@ -727,7 +1066,7 @@ document.getElementById("shift-run").addEventListener("click", () => {
                     ...params,
                     csv_path: await pathFor(document.getElementById("shift-csv-file")),
                 });
-            goToResults(job.token);
+            redirectToResult(job.token, status);
         } catch (e) {
             showStatusError(status, e);
             showSectionErrors(section, e.fields);
@@ -752,6 +1091,8 @@ function applyAverageCap(count) {
     document.getElementById("average-limit").textContent =
         `You can average at most ${count} matrices.`;
     updateAverageControls();
+    const tab = document.getElementById("tab-average");
+    if (tab && tab.getAttribute("aria-selected") === "true") updateAnalyzeSide("average");
 }
 
 async function loadAverageCap() {
@@ -802,7 +1143,7 @@ function renumberAverageRows() {
     });
     [...document.querySelectorAll("#average-extra .average-row")].forEach((row, index) => {
         const letter = matrixLetter(index + 2);
-        row.querySelector(".row-file-label").textContent = `Matrix ${letter} file`;
+        row.querySelector(".row-file-label").textContent = `Matrix ${letter}`;
     });
     if (section) {
         section.querySelectorAll("[data-error-for^='csv_paths[']").forEach((slot) => {
@@ -827,12 +1168,18 @@ document.getElementById("average-add").addEventListener("click", () => {
     row.className = "average-row";
     const fileLabel = document.createElement("label");
     const fileText = document.createElement("span");
-    fileText.className = "row-file-label";
-    fileText.textContent = `Matrix ${letter} file`;
+    fileText.className = "row-file-label upload-name";
+    fileText.textContent = `Matrix ${letter}`;
+    const dropCopy = document.createElement("span");
+    dropCopy.className = "upload-drop-copy";
+    dropCopy.textContent = "Drag & drop a file, or browse";
+    const formats = document.createElement("span");
+    formats.className = "upload-formats";
+    formats.textContent = ".csv · max " + (document.body.dataset.maxFileMib || "") + " MiB";
     const file = document.createElement("input");
     file.type = "file";
     file.setAttribute("data-field", "csv_paths");
-    fileLabel.append(fileText, file);
+    fileLabel.append(fileText, dropCopy, formats, file);
     const error = document.createElement("p");
     error.className = "field-error error";
     error.hidden = true;
@@ -845,6 +1192,8 @@ document.getElementById("average-add").addEventListener("click", () => {
         row.remove();
         renumberAverageRows();
         updateAverageControls();
+        updateComparableConfirm();
+        updateSubmitButtons();
     });
     fileLabel.classList.add("upload-card");
     row.append(fileLabel, error, remove);
@@ -852,6 +1201,8 @@ document.getElementById("average-add").addEventListener("click", () => {
     bindDropzone(fileLabel);
     renumberAverageRows();
     updateAverageControls();
+    updateComparableConfirm();
+    updateSubmitButtons();
 });
 
 document.getElementById("average-run").addEventListener("click", () => {
@@ -866,16 +1217,11 @@ document.getElementById("average-run").addEventListener("click", () => {
                 paths.push(await pathFor(file));
             }
             const params = { csv_paths: paths };
-            if (document.getElementById("average-comparable").checked) {
+            if (comparableConfirmed("average-comparable", averageEntries())) {
                 params.comparable_confirmed = true;
             }
             const job = await createJob("matrix_average", params);
-            status.textContent = "Running...";
-            const result = await pollJob(job.token, status);
-            if (result.status !== "finished") { status.textContent = failureMessage(result); return; }
-            const matrix = (result.outputs || []).find((item) => item.id === "average.csv");
-            if (!matrix) { status.textContent = "The average file is missing."; return; }
-            goToResults(job.token);
+            redirectToResult(job.token, status);
         } catch (e) {
             showStatusError(status, e);
             showSectionErrors(section, e.fields);
@@ -895,16 +1241,14 @@ document.getElementById("subtract-run").addEventListener("click", () => {
                 csv_path_a: await pathFor(document.getElementById("diff-a-file")),
                 csv_path_b: await pathFor(document.getElementById("diff-b-file")),
             };
-            if (document.getElementById("difference-comparable").checked) {
+            if (comparableConfirmed("difference-comparable", [
+                document.getElementById("diff-a-file"),
+                document.getElementById("diff-b-file"),
+            ])) {
                 params.comparable_confirmed = true;
             }
             const job = await createJob("matrix_subtract", params);
-            status.textContent = "Running...";
-            const result = await pollJob(job.token, status);
-            if (result.status !== "finished") { status.textContent = failureMessage(result); return; }
-            const matrix = (result.outputs || []).find((item) => item.id === "difference.csv");
-            if (!matrix) { status.textContent = "The difference file is missing."; return; }
-            goToResults(job.token);
+            redirectToResult(job.token, status);
         } catch (e) {
             showStatusError(status, e);
             showSectionErrors(section, e.fields);
@@ -912,12 +1256,94 @@ document.getElementById("subtract-run").addEventListener("click", () => {
     });
 });
 
+function chosenFileName(input) {
+    if (input && input.files && input.files[0]) return input.files[0].name;
+    const slot = input ? sampleSlots.get(input) : null;
+    return slot && slot.filename ? slot.filename : "";
+}
+
+function fileExtension(name) {
+    const match = /\.([^.]+)$/.exec(name || "");
+    return match ? match[1].toLowerCase() : "";
+}
+
+function usingOnePdb() {
+    const box = document.getElementById("pdb-both");
+    const topology = document.getElementById("topology-file");
+    return Boolean(box && box.checked && fileExtension(chosenFileName(topology)) === "pdb");
+}
+
+function updatePdbBoth() {
+    const topology = document.getElementById("topology-file");
+    const box = document.getElementById("pdb-both");
+    const note = document.getElementById("gro-trajectory-note");
+    const slot = document.getElementById("trajectory-slot");
+    if (!topology || !box || !slot) return;
+    const ext = fileExtension(chosenFileName(topology));
+    const gro = ext === "gro";
+    const pdb = ext === "pdb";
+    box.disabled = gro || (ext !== "" && !pdb);
+    if (box.disabled) box.checked = false;
+    if (note) note.hidden = !gro;
+    slot.hidden = box.checked && !box.disabled;
+}
+
+function bindPdbBoth() {
+    const box = document.getElementById("pdb-both");
+    const topology = document.getElementById("topology-file");
+    if (!box || !topology) return;
+    box.addEventListener("change", () => {
+        updatePdbBoth();
+        updateSubmitButtons();
+    });
+    topology.addEventListener("change", () => {
+        updatePdbBoth();
+        updateSubmitButtons();
+    });
+    updatePdbBoth();
+    updateSubmitButtons();
+}
+
+function updateShiftMode() {
+    const range = document.getElementById("shift-mode-range");
+    const res2Row = document.getElementById("res2-row");
+    const res1Label = document.getElementById("res1-label");
+    const rollOn = document.getElementById("roll-avg-on");
+    const rollRow = document.getElementById("roll-avg-row");
+    if (!range || !res2Row || !rollOn || !rollRow) return;
+    res2Row.hidden = !range.checked;
+    if (res1Label) res1Label.textContent = range.checked ? "First residue" : "Residue";
+    rollRow.hidden = !rollOn.checked;
+}
+
+function bindShiftMode() {
+    document.querySelectorAll('input[name="shift-mode"]').forEach((input) => {
+        input.addEventListener("change", updateShiftMode);
+    });
+    const rollOn = document.getElementById("roll-avg-on");
+    const rollAvg = document.getElementById("roll-avg");
+    if (rollOn) {
+        rollOn.addEventListener("change", () => {
+            updateShiftMode();
+            updateSubmitButtons();
+        });
+    }
+    if (rollAvg) rollAvg.addEventListener("input", updateSubmitButtons);
+    updateShiftMode();
+}
+
 bindAnalysisTabs();
 bindDropzones();
 bindMultiChainDialog();
+bindPdbBoth();
+bindShiftMode();
 showAnalysis(requestedAnalysis());
 renumberAverageRows();
 updateAverageControls();
+updateComparableConfirm();
 loadAverageCap();
 applyFromMode();
 applySampleMode();
+updateSubmitButtons();
+const sampleClear = document.getElementById("sample-clear");
+if (sampleClear) sampleClear.addEventListener("click", clearAllSamples);

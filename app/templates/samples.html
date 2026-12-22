@@ -2,44 +2,111 @@
 {% from "_macros.html" import button %}
 {% block title %}Samples — TrajMap{% endblock %}
 {% block content %}
-<h1>Samples</h1>
-<p>Download the catalog, open a published example, or fill the analyzer with one sample. A sample job starts only when you press Run.</p>
-<p>{{ button("Download all (.zip)", href="/samples/bundle.zip") }}</p>
+{% macro file_size(size_bytes) -%}
+{%- if size_bytes < 1024 -%}
+{{ size_bytes }} B
+{%- elif size_bytes < 1024 * 1024 -%}
+{{ (size_bytes / 1024)|round(1) }} KiB
+{%- else -%}
+{{ (size_bytes / (1024 * 1024))|round(1) }} MiB
+{%- endif -%}
+{%- endmacro %}
+<h1>Sample data &amp; example results</h1>
+<p>Sample inputs prepared by the authors. Use them to check the expected file formats, try any analysis, or view example results.</p>
 
-<section class="page-section" aria-labelledby="analyses-heading">
-    <h2 id="analyses-heading">Published examples</h2>
-    <div class="card-grid">
-        <article class="card">
-            <h3>Preprocessing</h3>
-            <p>Single-chain protein trajectory to a CSV matrix.</p>
-            <p><a href="/example/preprocessing">View example result</a></p>
-            <p><a href="/analyze?sample=preprocessing">Try this sample</a></p>
-        </article>
-        <article class="card">
-            <h3>Trajectory map</h3>
-            <p>Heatmap of the protein sample matrix.</p>
-            <p><a href="/example/map">View example result</a></p>
-            <p><a href="/analyze?sample=map">Try this sample</a></p>
-        </article>
-        <article class="card">
-            <h3>Shift graph</h3>
-            <p>Residue-range shift of the protein sample.</p>
-            <p><a href="/example/shift">View example result</a></p>
-            <p><a href="/analyze?sample=shift">Try this sample</a></p>
-        </article>
-        <article class="card">
-            <h3>Matrix average</h3>
-            <p>Live average of the three DNA 30223 replica matrices, with an interactive example.</p>
-            <p><a href="/example/average">View example result</a></p>
-            <p><a href="/analyze?sample=average">Try this sample</a></p>
-        </article>
-        <article class="card">
-            <h3>Difference</h3>
-            <p>CSV difference of the two DNA averages. There is no difference heatmap.</p>
-            <p><a href="/example/difference">View example result</a></p>
-            <p><a href="/analyze?sample=difference">Try this sample</a></p>
-        </article>
+<section class="card page-section samples-download" aria-labelledby="all-inputs-heading">
+    <div class="samples-download-copy">
+        <h2 id="all-inputs-heading">All sample inputs</h2>
+        <p>Catalog files for the five analyses. A sample job starts only when you press Run.</p>
     </div>
+    <p class="hero-actions">
+        {{ button("Download all (.zip)", href="/samples/bundle.zip") }}
+        {{ button("Try with sample data", variant="secondary", href="/analyze?sample=map") }}
+    </p>
+</section>
+
+{% macro sample_inputs(sample_ids, note="") -%}
+{%- for sample_id in sample_ids -%}
+{%- for item in files if item.id == sample_id -%}
+<p class="sample-file">{{ item.filename }} · {{ file_size(item.size_bytes) }}</p>
+{%- endfor -%}
+{%- endfor -%}
+{%- if note -%}
+<p class="sample-note">{{ note }}</p>
+{%- endif -%}
+<p class="sample-downloads">
+{%- for sample_id in sample_ids -%}
+{%- for item in files if item.id == sample_id -%}
+<a href="/samples/files/{{ item.id }}">{% if sample_ids|length == 1 %}Download files{% else %}Download {{ item.filename }}{% endif %}</a>
+{%- endfor -%}
+{%- endfor -%}
+</p>
+{%- endmacro %}
+<section class="page-section" aria-label="Published examples">
+    <div class="table-wrap">
+        <table class="table samples-table">
+            <thead>
+                <tr>
+                    <th>Analysis</th>
+                    <th>Sample input files</th>
+                    <th>Example output</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td>Preprocessing</td>
+                    <td>{{ sample_inputs(["test_protein"], "Used as both topology and trajectory.") }}</td>
+                    <td>
+                        <p class="sample-output">Matrix CSV</p>
+                        <a href="/example/preprocessing">View example result</a>
+                    </td>
+                    <td>{{ button("Try in analyzer", variant="secondary", href="/analyze?sample=preprocessing") }}</td>
+                </tr>
+                <tr>
+                    <td>Trajectory map</td>
+                    <td>{{ sample_inputs(["protein_matrix"]) }}</td>
+                    <td>
+                        <p class="sample-output">Heatmap PNG</p>
+                        <a href="/example/map">View example result</a>
+                    </td>
+                    <td>{{ button("Try in analyzer", variant="secondary", href="/analyze?sample=map") }}</td>
+                </tr>
+                <tr>
+                    <td>Shift graph</td>
+                    <td>{{ sample_inputs(["protein_matrix"]) }}</td>
+                    <td>
+                        <p class="sample-output">Line graph PNG + CSV</p>
+                        <a href="/example/shift">View example result</a>
+                    </td>
+                    <td>{{ button("Try in analyzer", variant="secondary", href="/analyze?sample=shift") }}</td>
+                </tr>
+                <tr>
+                    <td>Matrix average</td>
+                    <td>{{ sample_inputs(["avg1A", "avg2A", "avg3A"]) }}</td>
+                    <td>
+                        <p class="sample-output">Average CSV + heatmap PNG</p>
+                        <a href="/example/average">View example result</a>
+                    </td>
+                    <td>{{ button("Try in analyzer", variant="secondary", href="/analyze?sample=average") }}</td>
+                </tr>
+                <tr>
+                    <td>Difference</td>
+                    <td>{{ sample_inputs(["avg_30223", "avg_30671"]) }}</td>
+                    <td>
+                        <p class="sample-output">Difference CSV</p>
+                        <a href="/example/difference">View example result</a>
+                    </td>
+                    <td>{{ button("Try in analyzer", variant="secondary", href="/analyze?sample=difference") }}</td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+</section>
+
+<section class="card page-section" aria-labelledby="about-samples-heading">
+    <h2 id="about-samples-heading">About the sample data</h2>
+    <p>The catalog holds a short single-chain protein trajectory, its matrix, and DNA replica matrices used for the average and the difference. Dimensions are listed with each catalog file.</p>
 </section>
 
 <section class="page-section" aria-labelledby="files-heading">
@@ -59,7 +126,7 @@
                 <tr>
                     <td>{{ item.display_name }}</td>
                     <td>{{ item.description }}{% if item.dimensions %}<br>{{ item.dimensions.n_residues }} residues, {{ item.dimensions.n_frames }} frames{% endif %}</td>
-                    <td>{{ item.size_bytes }} bytes</td>
+                    <td>{{ file_size(item.size_bytes) }}</td>
                     <td><a href="/samples/files/{{ item.id }}">Download {{ item.filename }}</a></td>
                 </tr>
             {% endfor %}

@@ -11,37 +11,49 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='css/components.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
-<body>
+<body{% if limits is defined %} data-max-file-mib="{{ limits.max_file_mib }}"{% endif %}>
     <a class="skip-link" href="#main">Skip to content</a>
     <header class="site-header">
         <div class="container site-header-inner">
             <a class="brand" href="/">TrajMap</a>
             <nav class="site-nav" aria-label="Main">
+                <a href="/"{% if request.path == '/' %} aria-current="page"{% endif %}>Home</a>
                 <a href="/analyze"{% if request.path.startswith('/analyze') %} aria-current="page"{% endif %}>Analyze</a>
                 <a href="/samples"{% if request.path.startswith('/samples') or request.path.startswith('/example/') %} aria-current="page"{% endif %}>Samples</a>
                 <a href="/help"{% if request.path.startswith('/help') %} aria-current="page"{% endif %}>Help</a>
             </nav>
             <a class="header-logo" href="https://www.midnadisc.eu/" target="_blank" rel="noopener noreferrer">
-                <img src="{{ url_for('static', filename='img/mi-dna-disc-negative-colour.png') }}" alt="MI-DNA Disc" height="38">
+                <img src="{{ url_for('static', filename='img/mi-dna-disc-negative-colour.webp') }}" alt="MI-DNA Disc" height="60">
             </a>
         </div>
     </header>
     <main id="main" class="container">
         {% block content %}{% endblock %}
     </main>
+    {% block footer %}
     <footer class="site-footer">
         <div class="container site-footer-inner">
-            <p>TrajMap · University of Zagreb, Faculty of Science · MI-DNA Disc</p>
-            <nav aria-label="Footer">
-                <a href="/analyze">Analyze</a>
-                <a href="/samples">Samples</a>
-                <a href="/help">Help</a>
-                <a href="https://github.com/josipmestrovic/trajmap-web">GitHub</a>
-                <a href="https://github.com/josipmestrovic/trajmap-web/blob/main/LICENSE">MIT License</a>
-                <a href="https://doi.org/10.1093/nargab/lqad114">NAR 2024</a>
-            </nav>
+            <div class="site-footer-row">
+                <p class="site-footer-name">TrajMap · University of Zagreb, Faculty of Science · MI-DNA Disc</p>
+                <nav aria-label="Footer">
+                    <a href="/analyze">Analyze</a>
+                    <a href="/samples">Samples</a>
+                    <a href="/help">Help</a>
+                    <a href="https://github.com/josipmestrovic/trajmap-web">GitHub</a>
+                    <a href="https://github.com/josipmestrovic/trajmap-web/blob/main/LICENSE">MIT License</a>
+                    <a href="https://doi.org/10.1093/nargab/lqad114">NAR 2024</a>
+                </nav>
+            </div>
+            <div class="site-footer-row">
+                <p class="site-footer-cite">
+                    Please cite: M. Kožić and B. Bertoša, <cite>NAR Genomics and Bioinformatics</cite>, 6 (2024), 1–8.
+                    <a href="https://doi.org/10.1093/nargab/lqad114" target="_blank" rel="noopener noreferrer">https://doi.org/10.1093/nargab/lqad114</a>
+                </p>
+                <p class="site-footer-note">No login · No tracking · No third-party cookies</p>
+            </div>
         </div>
     </footer>
+    {% endblock %}
     <script src="{{ url_for('static', filename='app.js') }}"></script>
     {% block scripts %}{% endblock %}
 </body>

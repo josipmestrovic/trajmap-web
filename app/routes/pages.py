@@ -11,7 +11,7 @@ back to its parent.
 
 from __future__ import annotations
 
-from flask import Blueprint, abort, render_template, send_file
+from flask import Blueprint, abort, render_template, request, send_file
 
 from ..limits import current_limits
 from ..result_view import build_result, edit_panel, example_edit_panel
@@ -22,6 +22,8 @@ pages_bp = Blueprint("pages", __name__)
 HELP_SECTIONS = (
     ("overview", "Overview"),
     ("input-formats", "Input formats and preprocessing"),
+    ("analyses", "Analyses (workflows)"),
+    ("parameters", "Parameters"),
     ("trajectory-map", "Trajectory map"),
     ("shift-graph", "Shift graph"),
     ("matrix-average", "Matrix average"),
@@ -232,7 +234,10 @@ def example_page(analysis: str):
 
 @pages_bp.route("/samples/examples/<analysis>/<filename>", strict_slashes=False)
 def download_example_file(analysis: str, filename: str):
-    """One published example output. Anything else is 404."""
+    """One published example output. Anything else is 404.
+
+    A PNG with inline=1 is shown in the browser. Every other request is a download.
+    """
     from ..samples import example_output_path, load_examples
 
     if load_examples() is None:
@@ -243,7 +248,7 @@ def download_example_file(analysis: str, filename: str):
     mimetype = _EXAMPLE_TYPES.get(path.suffix.lower())
     if mimetype is None:
         abort(404)
-    inline = path.suffix.lower() == ".png"
+    inline = request.args.get("inline") == "1" and mimetype == "image/png"
     response = send_file(
         path,
         as_attachment=not inline,

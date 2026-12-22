@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import button %}
+{% from "_macros.html" import button, badge, file_size %}
 {% block title %}Example {{ analysis }} — TrajMap{% endblock %}
 {% block content %}
 {% set titles = {
@@ -10,13 +10,26 @@
     "difference": "Difference",
 } %}
 <header class="result-header card">
-    <h1>Example: {{ titles.get(analysis, analysis) }}</h1>
+    <p>{{ badge("Example result", "info") }}</p>
+    <h1>{{ titles.get(analysis, analysis) }}</h1>
     <p>{{ description }}</p>
     <p class="hero-actions">
-        {{ button("Try this sample", href="/analyze?sample=" ~ analysis) }}
         {{ button("Back to samples", variant="secondary", href="/samples") }}
     </p>
+    <p class="example-switch">
+        {% for key, title in titles.items() %}
+        <a href="/example/{{ key }}"{% if key == analysis %} aria-current="page"{% endif %}>{{ title }}</a>
+        {% endfor %}
+    </p>
 </header>
+
+<div class="sample-banner">
+    <p class="sample-banner-kicker">SAMPLE DATA</p>
+    <p>This published example uses catalog files. Try it yourself fills the analyzer and does not start a job.</p>
+    <p class="sample-banner-actions">
+        {{ button("Try it yourself", href="/analyze?sample=" ~ analysis) }}
+    </p>
+</div>
 
 <section class="card result-card">
     <h2>Inputs</h2>
@@ -36,8 +49,48 @@
     {% if parameters %}
     <table class="table">
         <tbody>
+        {% set labels = {
+            "molecule": "Molecule",
+            "stride": "Stride",
+            "title": "Title",
+            "vmin": "vmin",
+            "vmax": "vmax",
+            "cmap": "Colormap",
+            "aspect": "Aspect",
+            "x_major": "X major",
+            "x_minor": "X minor",
+            "y_major": "Y major",
+            "y_minor": "Y minor",
+            "res1": "First residue",
+            "res2": "Last residue",
+            "time1": "First frame",
+            "time2": "Last frame",
+            "roll_avg": "Rolling average",
+            "color": "Color",
+            "label": "Legend label",
+            "y_min": "Y min",
+            "y_max": "Y max",
+            "y_step": "Y step",
+            "y_tick": "Y tick",
+            "x_step": "X step",
+            "x_tick": "X tick",
+        } %}
+        {% set cmap_names = ["magma", "seismic", "viridis capped", "seismic capped", "viridis segmented"] %}
         {% for key, value in parameters.items() %}
-            <tr><th>{{ key }}</th><td>{{ value }}</td></tr>
+            <tr>
+                <th>{{ labels.get(key, key) }}</th>
+                <td>
+                    {% if key == "cmap" and value is number %}
+                        {{ cmap_names[value] if value < cmap_names|length else value }}
+                    {% elif key == "aspect" %}
+                        {{ "square pixels" if value in (1, "1") else "auto" }}
+                    {% elif key == "molecule" %}
+                        {{ "DNA" if (value|string|lower) == "dna" else "Protein" }}
+                    {% else %}
+                        {{ value }}
+                    {% endif %}
+                </td>
+            </tr>
         {% endfor %}
         </tbody>
     </table>
@@ -54,24 +107,34 @@
     {% if edit %}
     <div id="render-downloads" hidden></div>
     {% endif %}
+    {% set preview = namespace(href="", alt="") %}
+    {% for item in outputs %}
+        {% if item.name.endswith(".png") %}
+            {% set preview.alt = "Trajectory map" if item.name == "map.png" else "Shift graph" %}
+            {% if edit and edit.last_good_revision %}
+                {% set preview.href = "/api/examples/" ~ analysis ~ "/renders/" ~ edit.last_good_revision ~ "/" ~ item.name %}
+            {% else %}
+                {% set preview.href = "/samples/examples/" ~ analysis ~ "/" ~ item.name %}
+            {% endif %}
+        {% endif %}
+    {% endfor %}
     <div class="result-workspace{% if edit %} result-workspace--edit{% endif %}">
         <div class="result-main">
+            {% if preview.href %}
+            <figure class="result-preview">
+                <img src="{{ preview.href }}" class="result-image" alt="{{ preview.alt }}">
+                <p><a class="btn btn--secondary" id="open-full-size" href="{{ preview.href }}?inline=1" target="_blank" rel="noopener noreferrer">Open full size</a></p>
+            </figure>
+            {% endif %}
             <ul class="download-list">
             {% for item in outputs %}
             <li>
-            {% if item.name.endswith(".png") %}
-            {% if edit and edit.last_good_revision %}
-            <p><img src="/api/examples/{{ analysis }}/renders/{{ edit.last_good_revision }}/{{ item.name }}" class="result-image" alt="{{ item.name }}"></p>
-            {% else %}
-            <p><img src="/samples/examples/{{ analysis }}/{{ item.name }}" class="result-image" alt="{{ item.name }}"></p>
-            {% endif %}
-            {% endif %}
             {% if edit and item.name in ("map.png", "graph.png", "shift.csv") and edit.last_good_revision %}
-            <p><a data-render-file="{{ item.name }}" href="/api/examples/{{ analysis }}/renders/{{ edit.last_good_revision }}/{{ item.name }}">{{ item.name }}</a> (<span data-render-size="{{ item.name }}">{{ render_sizes.get(item.name, item.size_bytes) }}</span> bytes)</p>
+            <p class="result-line"><a class="btn btn--secondary" data-render-file="{{ item.name }}" href="/api/examples/{{ analysis }}/renders/{{ edit.last_good_revision }}/{{ item.name }}">Download {{ item.name }}</a> <span class="download-size" data-render-size="{{ item.name }}">{{ file_size(render_sizes.get(item.name, item.size_bytes)) }}</span></p>
             {% elif edit and item.name in ("map.png", "graph.png", "shift.csv") %}
-            <p><a data-render-file="{{ item.name }}" href="/samples/examples/{{ analysis }}/{{ item.name }}">{{ item.name }}</a> (<span data-render-size="{{ item.name }}">{{ item.size_bytes }}</span> bytes)</p>
+            <p class="result-line"><a class="btn btn--secondary" data-render-file="{{ item.name }}" href="/samples/examples/{{ analysis }}/{{ item.name }}">Download {{ item.name }}</a> <span class="download-size" data-render-size="{{ item.name }}">{{ file_size(item.size_bytes) }}</span></p>
             {% else %}
-            <p><a href="/samples/examples/{{ analysis }}/{{ item.name }}">{{ item.name }}</a> ({{ item.size_bytes }} bytes)</p>
+            <p class="result-line"><a class="btn btn--secondary" href="/samples/examples/{{ analysis }}/{{ item.name }}">Download {{ item.name }}</a> <span class="download-size">{{ file_size(item.size_bytes) }}</span></p>
             {% endif %}
             </li>
             {% endfor %}

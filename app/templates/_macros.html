@@ -1,4 +1,4 @@
-{# Reusable UI pieces for later page redesigns. Current pages still use plain markup. #}
+{# Reusable UI pieces: buttons, badges, alerts, and Analyze upload cards. #}
 
 {% macro button(label, variant="primary", href=None, type="button", disabled=False, extra_class="") %}
 {% set classes = "btn btn--" ~ variant ~ ((" " ~ extra_class) if extra_class else "") %}
@@ -15,4 +15,23 @@
 
 {% macro alert(body, kind="info") %}
 <div class="alert alert--{{ kind }}" role="status">{{ body }}</div>
+{% endmacro %}
+
+{% macro file_size(size_bytes) -%}
+{%- if size_bytes < 1024 -%}
+{{ size_bytes }} B
+{%- elif size_bytes < 1024 * 1024 -%}
+{{ (size_bytes / 1024)|round(1) }} KiB
+{%- else -%}
+{{ (size_bytes / (1024 * 1024))|round(1) }} MiB
+{%- endif -%}
+{%- endmacro %}
+
+{% macro upload_card(name, formats, input_id, field, extra_class="") %}
+<label class="upload-card{{ (' ' ~ extra_class) if extra_class else '' }}">
+    <span class="upload-name">{{ name }}</span>
+    <span class="upload-drop-copy">Drag &amp; drop a file, or browse</span>
+    <span class="upload-formats">{{ formats }} · max {{ limits.max_file_mib }} MiB</span>
+    <input type="file" id="{{ input_id }}" data-field="{{ field }}">
+</label>
 {% endmacro %}

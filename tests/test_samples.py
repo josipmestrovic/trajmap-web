@@ -114,11 +114,22 @@ def test_samples_page_lists_every_entry_and_the_nav_link():
     assert response.headers.getlist("Set-Cookie") == []
     text = response.get_data(as_text=True)
     assert 'href="/samples"' in text
+    assert "Sample inputs prepared by the authors. Use them to check the expected file formats, try any analysis, or view example results." in text
     assert "/samples/bundle.zip" in text
     for key in ("preprocessing", "map", "shift", "average", "difference"):
         assert "/example/" + key in text
         assert "/analyze?sample=" + key in text
-        assert "Try this sample" in text
+        assert "Try in analyzer" in text
+        assert "View example result" in text
+        assert "Sample data" in text
+        assert " bytes" not in text
+    assert "Matrix CSV" in text
+    assert "Heatmap PNG" in text
+    assert "Line graph PNG + CSV" in text
+    assert "Average CSV + heatmap PNG" in text
+    assert "Difference CSV" in text
+    assert "Difference CSV + PNG" not in text
+    assert "Download files" in text
     assert "coming soon" not in text.lower()
     for entry in load_manifest():
         assert entry["display_name"] in text
@@ -279,7 +290,8 @@ def test_example_pages_and_files_are_public_and_a_miss_is_404(caplog):
         text = response.get_data(as_text=True)
         assert "/samples/files/" in text
         assert "sample_data" not in text
-        assert "Try this sample" in text
+        assert "Try it yourself" in text
+        assert "Example result" in text
         assert "/analyze?sample=" + key in text
         if key in ("map", "shift", "average"):
             assert text.count('data-render-file="map.png"') + text.count('data-render-file="graph.png"') + text.count('data-render-file="shift.csv"') <= 2
@@ -294,11 +306,20 @@ def test_example_pages_and_files_are_public_and_a_miss_is_404(caplog):
     preprocessing = client.get("/example/preprocessing").get_data(as_text=True)
     assert "2-51" in preprocessing
     assert "2-50" not in preprocessing
+    molecule_row = preprocessing.split("<th>Molecule</th>", 1)[1]
+    assert "Protein" in molecule_row.split("</tr>", 1)[0]
     png = client.get("/samples/examples/map/map.png")
     assert png.status_code == 200
     assert png.mimetype == "image/png"
+    assert png.headers["Content-Disposition"].startswith("attachment")
     assert png.headers["X-Content-Type-Options"] == "nosniff"
     assert png.headers.getlist("Set-Cookie") == []
+    inline = client.get("/samples/examples/map/map.png?inline=1")
+    assert inline.status_code == 200
+    assert inline.mimetype == "image/png"
+    assert "attachment" not in inline.headers.get("Content-Disposition", "")
+    csv_inline = client.get("/samples/examples/difference/difference.csv?inline=1")
+    assert csv_inline.headers["Content-Disposition"].startswith("attachment")
     csv_file = client.get("/samples/examples/difference/difference.csv")
     assert csv_file.status_code == 200
     assert csv_file.mimetype == "text/csv"
@@ -320,6 +341,40 @@ def test_example_pages_and_files_are_public_and_a_miss_is_404(caplog):
     client.get("/example/nope")
     after = len(limiter._events.get("127.0.0.1", []))
     assert after == before
+
+
+def test_example_molecule_label_treats_dna_case_insensitively():
+    from flask import render_template
+
+    app, _client_unused = _client()
+    with app.test_request_context("/example/preprocessing"):
+        for value in ("DNA", "dna", "Dna"):
+            page = render_template(
+                "example.html",
+                analysis="preprocessing",
+                description="DNA example",
+                inputs=[],
+                parameters={"molecule": value, "stride": 1},
+                outputs=[],
+                edit=None,
+                render_sizes={},
+            )
+            molecule_row = page.split("<th>Molecule</th>", 1)[1].split("</tr>", 1)[0]
+            assert "DNA" in molecule_row
+            assert "Protein" not in molecule_row
+        protein = render_template(
+            "example.html",
+            analysis="preprocessing",
+            description="Protein example",
+            inputs=[],
+            parameters={"molecule": "protein", "stride": 1},
+            outputs=[],
+            edit=None,
+            render_sizes={},
+        )
+        molecule_row = protein.split("<th>Molecule</th>", 1)[1].split("</tr>", 1)[0]
+        assert "Protein" in molecule_row
+        assert "DNA" not in molecule_row
 
 
 def test_missing_examples_are_404_not_500(caplog):

@@ -193,7 +193,8 @@ def test_sample_preload_cancels_an_earlier_upload_and_waits_for_the_cap():
     assert "sampleSlots.has(input)" in path_for
     assert "sampleFillPending" in script
     assert "Could not load the sample files." in script
-    filled = script.split("Sample files are filled in", 1)[0]
+    filled = script.split("showSampleBanner(analysis);", 1)[0]
+    assert "SAMPLE DATA LOADED" in (Path(__file__).resolve().parents[1] / "app" / "templates" / "analyze.html").read_text(encoding="utf-8")
     assert "await loadAverageCap()" in filled
 
 
@@ -208,7 +209,7 @@ def test_analyze_sample_query_creates_no_job_or_upload():
         before_jobs = connection.execute("select count(*) from jobs").fetchone()[0]
     response = client.get("/analyze?sample=map")
     assert response.status_code == 200
-    assert b"sample=map" in response.data or b"Try map sample" in response.data
+    assert b"Browse samples" in response.data
     with sqlite3.connect(config.DB_PATH) as connection:
         after_jobs = connection.execute("select count(*) from jobs").fetchone()[0]
     assert after_jobs == before_jobs

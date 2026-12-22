@@ -1,142 +1,275 @@
 {% extends "base.html" %}
+{% from "_macros.html" import upload_card with context %}
 {% block title %}Analyze — TrajMap{% endblock %}
 {% block content %}
-<h1>Analyze</h1>
-<p class="sample-bar">
-    <a href="/analyze?sample=preprocessing">Try preprocessing sample</a>
-    <a href="/analyze?sample=map">Try map sample</a>
-    <a href="/analyze?sample=shift">Try shift sample</a>
-    <a href="/analyze?sample=average">Try average sample</a>
-    <a href="/analyze?sample=difference">Try difference sample</a>
-</p>
-
-<div class="analysis-tabs" role="tablist" aria-label="Analysis">
-    <button type="button" class="analysis-tab" role="tab" id="tab-preprocessing" data-analysis="preprocessing" aria-controls="preprocess-section" aria-selected="true">Preprocessing</button>
-    <button type="button" class="analysis-tab" role="tab" id="tab-map" data-analysis="map" aria-controls="map-section" aria-selected="false" tabindex="-1">Trajectory map</button>
-    <button type="button" class="analysis-tab" role="tab" id="tab-shift" data-analysis="shift" aria-controls="shift-section" aria-selected="false" tabindex="-1">Shift graph</button>
-    <button type="button" class="analysis-tab" role="tab" id="tab-average" data-analysis="average" aria-controls="average-section" aria-selected="false" tabindex="-1">Matrix average</button>
-    <button type="button" class="analysis-tab" role="tab" id="tab-difference" data-analysis="difference" aria-controls="difference-section" aria-selected="false" tabindex="-1">Difference</button>
+<h1>New analysis</h1>
+<p class="analyze-intro">Choose an analysis, upload the required files and set the parameters. Plot parameters are fixed at submission.</p>
+<p class="sample-bar"><a href="/samples">Browse samples</a></p>
+<div id="sample-banner" class="sample-banner" hidden>
+    <p class="sample-banner-kicker">SAMPLE DATA LOADED</p>
+    <p id="sample-banner-copy"></p>
+    <p class="sample-banner-actions">
+        <a id="sample-banner-read" href="/samples">Read this sample</a>
+        <button type="button" class="file-like-btn" id="sample-clear">Clear sample</button>
+    </p>
 </div>
 
-<section class="workflow" id="preprocess-section" role="tabpanel" aria-labelledby="tab-preprocessing">
-    <h2>Preprocessing</h2>
-    <p>Convert a raw trajectory into a displacement matrix (CSV).</p>
-    <p>If a later chain starts with a residue number lower than the previous residue, that residue is renumbered to the previous number plus 1.</p>
-    <p><button type="button" class="btn btn--secondary" id="multi-chain-open">How multi-chain numbering works</button></p>
-    <label class="upload-card">Topology (.gro/.pdb). Leave the trajectory empty to use this file for both. <input type="file" id="topology-file" data-field="topology_path"></label>
-    <p class="field-error error" data-error-for="topology_path" hidden></p>
-    <label class="upload-card">Trajectory (.xtc/.nc/.pdb, optional) <input type="file" id="trajectory-file" data-field="trajectory_path"></label>
-    <p class="field-error error" data-error-for="trajectory_path" hidden></p>
-    <label class="field">Stride <input type="number" id="stride" data-field="stride" value="1" min="1"></label>
-    <p class="field-error error" data-error-for="stride" hidden></p>
-    <label class="field">Molecule type
-        <select id="molecule-type" data-field="molecule">
-            <option value="protein">Protein</option>
-            <option value="DNA">DNA</option>
-        </select>
-    </label>
-    <p class="field-error error" data-error-for="molecule" hidden></p>
-    <button class="button" id="preproc-run">Run preprocessing</button>
-    <p id="preproc-status" class="job-status"></p>
+<section class="choose-analysis" aria-labelledby="choose-heading">
+    <h2 id="choose-heading"><span class="step-index" aria-hidden="true">1</span> Choose an analysis</h2>
+    <div class="analysis-tabs" role="tablist" aria-label="Analysis">
+        <button type="button" class="analysis-tab" role="tab" id="tab-preprocessing" data-analysis="preprocessing" aria-controls="preprocess-section" aria-selected="false">
+            <span class="analysis-tab-radio" aria-hidden="true"></span>
+            <span class="analysis-tab-copy">
+                <span class="analysis-tab-name">Preprocessing</span>
+                <span class="analysis-tab-note">Trajectory → PDB + CSV</span>
+            </span>
+        </button>
+        <button type="button" class="analysis-tab" role="tab" id="tab-map" data-analysis="map" aria-controls="map-section" aria-selected="false" tabindex="-1">
+            <span class="analysis-tab-radio" aria-hidden="true"></span>
+            <span class="analysis-tab-copy">
+                <span class="analysis-tab-name">Trajectory map</span>
+                <span class="analysis-tab-note">CSV → heatmap</span>
+            </span>
+        </button>
+        <button type="button" class="analysis-tab" role="tab" id="tab-shift" data-analysis="shift" aria-controls="shift-section" aria-selected="false" tabindex="-1">
+            <span class="analysis-tab-radio" aria-hidden="true"></span>
+            <span class="analysis-tab-copy">
+                <span class="analysis-tab-name">Shift graph</span>
+                <span class="analysis-tab-note">CSV → residue graph</span>
+            </span>
+        </button>
+        <button type="button" class="analysis-tab" role="tab" id="tab-average" data-analysis="average" aria-controls="average-section" aria-selected="false" tabindex="-1">
+            <span class="analysis-tab-radio" aria-hidden="true"></span>
+            <span class="analysis-tab-copy">
+                <span class="analysis-tab-name">Matrix average</span>
+                <span class="analysis-tab-note">2–{{ limits.max_average_matrices }} CSV → CSV</span>
+            </span>
+        </button>
+        <button type="button" class="analysis-tab" role="tab" id="tab-difference" data-analysis="difference" aria-controls="difference-section" aria-selected="false" tabindex="-1">
+            <span class="analysis-tab-radio" aria-hidden="true"></span>
+            <span class="analysis-tab-copy">
+                <span class="analysis-tab-name">Difference</span>
+                <span class="analysis-tab-note">A − B → CSV</span>
+            </span>
+        </button>
+    </div>
 </section>
 
-<section class="workflow" id="map-section" role="tabpanel" aria-labelledby="tab-map" hidden>
-    <h2>Trajectory map</h2>
-    <p>Render a heatmap from a displacement matrix. Frame 1 is the empty reference, real frames start at 2, and residues start at 1. The picture is large and is scaled to fit this page.</p>
-    <label class="matrix-file upload-card">CSV <input type="file" id="map-csv-file" data-field="csv_path"></label>
-    <p class="field-error error" data-error-for="csv_path" hidden></p>
-    <label class="field">Title <input type="text" id="map-title" value="My analysis"></label>
-    <label class="field">vmin <input type="number" id="map-vmin" data-field="vmin" value="0" step="0.1"></label>
-    <p class="field-error error" data-error-for="vmin" hidden></p>
-    <label class="field">vmax <input type="number" id="map-vmax" data-field="vmax" value="7" step="0.1"></label>
-    <p class="field-error error" data-error-for="vmax" hidden></p>
-    <label class="field">Colormap
-        <select id="map-cmap" data-field="cmap">
-            <option value="0">magma (single simulation)</option>
-            <option value="1">seismic (difference map)</option>
-            <option value="2">viridis capped</option>
-            <option value="3">seismic capped</option>
-            <option value="4">viridis segmented</option>
-        </select>
-    </label>
-    <p class="field-error error" data-error-for="cmap" hidden></p>
-    <p>A seismic map keeps the color range symmetric around zero.</p>
-    <p>Frame 1 is the reference. The black edge on the left and bottom is padding added by the TrajMap core.</p>
-    <button class="button" id="map-run">Generate map</button>
-    <p id="map-status" class="job-status"></p>
+<section class="analysis-empty" id="analysis-empty">
+    <p class="analysis-empty-title">Select an analysis above</p>
+    <p>Its inputs, parameters and the current limits will appear here.</p>
 </section>
 
-<section class="workflow" id="shift-section" role="tabpanel" aria-labelledby="tab-shift" hidden>
-    <h2>Shift graph</h2>
-    <p>Plot displacement of a single residue or region over time (inclusive range). Residues start at 1. Frame 1 is the empty reference, so the first real frame is 2.</p>
-    <label class="matrix-file upload-card">CSV <input type="file" id="shift-csv-file" data-field="csv_path"></label>
-    <p class="field-error error" data-error-for="csv_path" hidden></p>
-    <label class="field">Residue 1 <input type="number" id="res1" data-field="res1" value="1" min="1"></label>
-    <p class="field-error error" data-error-for="res1" hidden></p>
-    <label class="field">Residue 2 (same as Residue 1 for a single residue) <input type="number" id="res2" data-field="res2" value="1" min="1"></label>
-    <p class="field-error error" data-error-for="res2" hidden></p>
-    <label class="field">Frame 1 <input type="number" id="time1" data-field="time1" value="2" min="2"></label>
-    <p class="field-error error" data-error-for="time1" hidden></p>
-    <label class="field">Frame 2 <input type="number" id="time2" data-field="time2" value="101" min="2"></label>
-    <p class="field-error error" data-error-for="time2" hidden></p>
-    <label class="field">Rolling average window (empty = off) <input type="number" id="roll-avg" data-field="roll_avg" min="0" placeholder="off"></label>
-    <p class="field-error error" data-error-for="roll_avg" hidden></p>
-    <label class="field">Y min (optional, Å) <input type="number" id="y-min" data-field="y_min" step="0.1"></label>
-    <p class="field-error error" data-error-for="y_min" hidden></p>
-    <label class="field">Y max (optional, Å) <input type="number" id="y-max" data-field="y_max" step="0.1"></label>
-    <p class="field-error error" data-error-for="y_max" hidden></p>
-    <p>Leave Y max empty and the axis grows to fit the data.</p>
-    <label class="field">Color
-        <select id="shift-color" data-field="color">
-            <option value="black">black</option>
-            <option value="blue">blue</option>
-            <option value="red">red</option>
-            <option value="green">green</option>
-            <option value="orange">orange</option>
-            <option value="purple">purple</option>
-            <option value="gray">gray</option>
-        </select>
-    </label>
-    <p class="field-error error" data-error-for="color" hidden></p>
-    <label class="field">Title <input type="text" id="shift-title" data-field="title" value="Shift graph"></label>
-    <p class="field-error error" data-error-for="title" hidden></p>
-    <label class="field">Legend label <input type="text" id="shift-label" data-field="label" value="region"></label>
-    <p class="field-error error" data-error-for="label" hidden></p>
-    <button class="button" id="shift-run">Generate shift graph</button>
-    <p id="shift-status" class="job-status"></p>
-</section>
+<div class="analyze-layout" id="analyze-layout" hidden>
+    <div class="analyze-main">
+        <section class="workflow" id="preprocess-section" role="tabpanel" aria-labelledby="tab-preprocessing" hidden>
+            <div class="input-files">
+                <h2><span class="step-index" aria-hidden="true">2</span> Input files</h2>
+                <p>Convert a raw trajectory into a displacement matrix (CSV).</p>
+                <p>If a later chain starts with a residue number lower than the previous residue, that residue is renumbered to the previous number plus 1.</p>
+                <p><button type="button" class="file-like-btn" id="multi-chain-open">How multi-chain numbering works?</button></p>
+                {{ upload_card("Topology", ".gro, .pdb", "topology-file", "topology_path") }}
+                <p class="field-error error" data-error-for="topology_path" hidden></p>
+                <label class="check-row" id="pdb-both-row">
+                    <input type="checkbox" id="pdb-both">
+                    Use one PDB file as both topology and trajectory
+                </label>
+                <p id="gro-trajectory-note" class="upload-formats" hidden>A .gro file cannot be used as the trajectory. Upload a trajectory file.</p>
+                <div id="trajectory-slot">
+                {{ upload_card("Trajectory", ".xtc, .nc, .pdb", "trajectory-file", "trajectory_path") }}
+                <p class="field-error error" data-error-for="trajectory_path" hidden></p>
+                </div>
+            </div>
+            <div class="parameters">
+                <h2><span class="step-index" aria-hidden="true">3</span> Parameters</h2>
+                <label class="field">Stride <input type="number" id="stride" data-field="stride" value="1" min="1"></label>
+                <p class="field-error error" data-error-for="stride" hidden></p>
+                <label class="field">Molecule type
+                    <select id="molecule-type" data-field="molecule">
+                        <option value="protein">Protein</option>
+                        <option value="DNA">DNA</option>
+                    </select>
+                </label>
+                <p class="field-error error" data-error-for="molecule" hidden></p>
+                <p class="output-note">Output: aligned backbone PDB and displacement matrix CSV. From the result page you can continue to a trajectory map or a shift graph without uploading again.</p>
+            </div>
+            <div class="submit-box">
+                <h2>Submit analysis</h2>
+                <button class="button" id="preproc-run">Run preprocessing</button>
+                <p class="submit-hint" id="preproc-hint"></p>
+                <p id="preproc-status" class="job-status"></p>
+            </div>
+        </section>
 
-<section class="workflow" id="average-section" role="tabpanel" aria-labelledby="tab-average" data-average-cap="{{ limits.max_average_matrices }}" hidden>
-    <h2>Matrix average</h2>
-    <p id="average-intro">Mean of two or more matrices of the same shape, up to {{ limits.max_average_matrices }}.</p>
-    <label class="upload-card">Matrix A <input type="file" id="matrix-a-file" data-field="csv_paths"></label>
-    <p class="field-error error" data-error-for="csv_paths[0]" hidden></p>
-    <label class="upload-card">Matrix B <input type="file" id="matrix-b-file" data-field="csv_paths"></label>
-    <p class="field-error error" data-error-for="csv_paths[1]" hidden></p>
-    <p class="field-error error" data-error-for="csv_paths" hidden></p>
-    <div id="average-extra"></div>
-    <button class="button" type="button" id="average-add">Add matrix</button>
-    <span id="average-limit" hidden>You can average at most {{ limits.max_average_matrices }} matrices.</span>
-    <label class="check-row"><input type="checkbox" id="average-comparable" data-field="comparable_confirmed"> Confirm that the matrices are comparable.</label>
-    <p class="field-error error" data-error-for="comparable_confirmed" hidden></p>
-    <button class="button" id="average-run">Average</button>
-    <p id="average-status" class="job-status"></p>
-</section>
+        <section class="workflow" id="map-section" role="tabpanel" aria-labelledby="tab-map" hidden>
+            <div class="input-files">
+                <h2><span class="step-index" aria-hidden="true">2</span> Input files</h2>
+                <p>Render a heatmap from a displacement matrix. Frame 1 is the empty reference, real frames start at 2, and residues start at 1. The picture is large and is scaled to fit this page.</p>
+                {{ upload_card("CSV", ".csv", "map-csv-file", "csv_path", "matrix-file") }}
+                <p class="field-error error" data-error-for="csv_path" hidden></p>
+            </div>
+            <div class="parameters">
+                <h2><span class="step-index" aria-hidden="true">3</span> Parameters</h2>
+                <label class="field">Title <input type="text" id="map-title" value="My analysis"></label>
+                <label class="field">vmin <input type="number" id="map-vmin" data-field="vmin" value="0" step="0.1"></label>
+                <p class="field-error error" data-error-for="vmin" hidden></p>
+                <label class="field">vmax <input type="number" id="map-vmax" data-field="vmax" value="7" step="0.1"></label>
+                <p class="field-error error" data-error-for="vmax" hidden></p>
+                <label class="field">Colormap
+                    <select id="map-cmap" data-field="cmap">
+                        <option value="0">magma (single simulation)</option>
+                        <option value="1">seismic (difference map)</option>
+                        <option value="2">viridis capped</option>
+                        <option value="3">seismic capped</option>
+                        <option value="4">viridis segmented</option>
+                    </select>
+                </label>
+                <p class="field-error error" data-error-for="cmap" hidden></p>
+                <p>A seismic map keeps the color range symmetric around zero.</p>
+                <p>Frame 1 is the reference. The black edge on the left and bottom is padding added by the TrajMap core.</p>
+                <p class="output-note">Output: PNG (800 DPI).</p>
+            </div>
+            <div class="submit-box">
+                <h2>Submit analysis</h2>
+                <button class="button" id="map-run">Generate map</button>
+                <p class="submit-hint" id="map-hint"></p>
+                <p id="map-status" class="job-status"></p>
+            </div>
+        </section>
 
-<section class="workflow" id="difference-section" role="tabpanel" aria-labelledby="tab-difference" hidden>
-    <h2>Difference</h2>
-    <p>Subtract matrix B from matrix A. The download is <code>difference.csv</code> only, not a heatmap image. To plot it, open that CSV in Trajectory map and choose a seismic colormap.</p>
-    <label class="upload-card">Matrix A <input type="file" id="diff-a-file" data-field="csv_path_a"></label>
-    <p class="field-error error" data-error-for="csv_path_a" hidden></p>
-    <label class="upload-card">Matrix B <input type="file" id="diff-b-file" data-field="csv_path_b"></label>
-    <p class="field-error error" data-error-for="csv_path_b" hidden></p>
-    <p>Positive values mean the residue moved more in A than in B.</p>
-    <p>To compare groups of runs, average each group first, then take the difference of the averages.</p>
-    <label class="check-row"><input type="checkbox" id="difference-comparable" data-field="comparable_confirmed"> Confirm that the matrices are comparable.</label>
-    <p class="field-error error" data-error-for="comparable_confirmed" hidden></p>
-    <button class="button" id="subtract-run">Difference (A − B)</button>
-    <p id="difference-status" class="job-status"></p>
-</section>
+        <section class="workflow" id="shift-section" role="tabpanel" aria-labelledby="tab-shift" hidden>
+            <div class="input-files">
+                <h2><span class="step-index" aria-hidden="true">2</span> Input files</h2>
+                <p>Plot displacement of a single residue or region over time (inclusive range). Residues start at 1. Frame 1 is the empty reference, so the first real frame is 2.</p>
+                {{ upload_card("CSV", ".csv", "shift-csv-file", "csv_path", "matrix-file") }}
+                <p class="field-error error" data-error-for="csv_path" hidden></p>
+            </div>
+            <div class="parameters">
+                <h2><span class="step-index" aria-hidden="true">3</span> Parameters</h2>
+                <fieldset class="shift-mode">
+                    <legend>Residues</legend>
+                    <label class="check-row"><input type="radio" name="shift-mode" id="shift-mode-single" value="single" checked> Single residue</label>
+                    <label class="check-row"><input type="radio" name="shift-mode" id="shift-mode-range" value="range"> Residue range</label>
+                </fieldset>
+                <label class="field"><span id="res1-label">Residue</span> <input type="number" id="res1" data-field="res1" value="1" min="1"></label>
+                <p class="field-error error" data-error-for="res1" hidden></p>
+                <div id="res2-row" hidden>
+                    <label class="field">Last residue <input type="number" id="res2" data-field="res2" value="1" min="1"></label>
+                    <p class="field-error error" data-error-for="res2" hidden></p>
+                </div>
+                <label class="field">Frame 1 <input type="number" id="time1" data-field="time1" value="2" min="2"></label>
+                <p class="field-error error" data-error-for="time1" hidden></p>
+                <label class="field">Frame 2 <input type="number" id="time2" data-field="time2" value="101" min="2"></label>
+                <p class="field-error error" data-error-for="time2" hidden></p>
+                <label class="check-row roll-avg-toggle"><input type="checkbox" id="roll-avg-on"> Rolling average</label>
+                <div id="roll-avg-row" hidden>
+                    <label class="field">Window size <input type="number" id="roll-avg" data-field="roll_avg" min="1" value="3"></label>
+                    <p class="field-error error" data-error-for="roll_avg" hidden></p>
+                </div>
+                <label class="field">Y min (optional, Å) <input type="number" id="y-min" data-field="y_min" step="0.1"></label>
+                <p class="field-error error" data-error-for="y_min" hidden></p>
+                <label class="field">Y max (optional, Å) <input type="number" id="y-max" data-field="y_max" step="0.1"></label>
+                <p class="field-error error" data-error-for="y_max" hidden></p>
+                <p>Leave Y max empty and the axis grows to fit the data.</p>
+                <label class="field">Color
+                    <select id="shift-color" data-field="color">
+                        <option value="black">black</option>
+                        <option value="blue">blue</option>
+                        <option value="red">red</option>
+                        <option value="green">green</option>
+                        <option value="orange">orange</option>
+                        <option value="purple">purple</option>
+                        <option value="gray">gray</option>
+                    </select>
+                </label>
+                <p class="field-error error" data-error-for="color" hidden></p>
+                <label class="field">Title <input type="text" id="shift-title" data-field="title" value="Shift graph"></label>
+                <p class="field-error error" data-error-for="title" hidden></p>
+                <label class="field">Legend label <input type="text" id="shift-label" data-field="label" value="region"></label>
+                <p class="field-error error" data-error-for="label" hidden></p>
+            </div>
+            <div class="submit-box">
+                <h2>Submit analysis</h2>
+                <button class="button" id="shift-run">Generate shift graph</button>
+                <p class="submit-hint" id="shift-hint"></p>
+                <p id="shift-status" class="job-status"></p>
+            </div>
+        </section>
+
+        <section class="workflow" id="average-section" role="tabpanel" aria-labelledby="tab-average" data-average-cap="{{ limits.max_average_matrices }}" hidden>
+            <div class="input-files">
+                <h2><span class="step-index" aria-hidden="true">2</span> Input files</h2>
+                <p id="average-intro">Mean of two or more matrices of the same shape, up to {{ limits.max_average_matrices }}.</p>
+                {{ upload_card("Matrix A", ".csv", "matrix-a-file", "csv_paths") }}
+                <p class="field-error error" data-error-for="csv_paths[0]" hidden></p>
+                {{ upload_card("Matrix B", ".csv", "matrix-b-file", "csv_paths") }}
+                <p class="field-error error" data-error-for="csv_paths[1]" hidden></p>
+                <p class="field-error error" data-error-for="csv_paths" hidden></p>
+                <div id="average-extra"></div>
+                <button class="button" type="button" id="average-add">Add matrix</button>
+                <span id="average-limit" hidden>You can average at most {{ limits.max_average_matrices }} matrices.</span>
+            </div>
+            <div class="parameters">
+                <h2><span class="step-index" aria-hidden="true">3</span> Parameters</h2>
+                <label class="check-row"><input type="checkbox" id="average-comparable" data-field="comparable_confirmed"> Confirm that the matrices are comparable.</label>
+                <p class="field-error error" data-error-for="comparable_confirmed" hidden></p>
+            </div>
+            <div class="submit-box">
+                <h2>Submit analysis</h2>
+                <button class="button" id="average-run">Average</button>
+                <p class="submit-hint" id="average-hint"></p>
+                <p id="average-status" class="job-status"></p>
+            </div>
+        </section>
+
+        <section class="workflow" id="difference-section" role="tabpanel" aria-labelledby="tab-difference" hidden>
+            <div class="input-files">
+                <h2><span class="step-index" aria-hidden="true">2</span> Input files</h2>
+                <p>Subtract matrix B from matrix A. The download is <code>difference.csv</code> only, not a heatmap image. To plot it, open that CSV in Trajectory map and choose a seismic colormap.</p>
+                {{ upload_card("Matrix A", ".csv", "diff-a-file", "csv_path_a") }}
+                <p class="field-error error" data-error-for="csv_path_a" hidden></p>
+                {{ upload_card("Matrix B", ".csv", "diff-b-file", "csv_path_b") }}
+                <p class="field-error error" data-error-for="csv_path_b" hidden></p>
+            </div>
+            <div class="parameters">
+                <h2><span class="step-index" aria-hidden="true">3</span> Parameters</h2>
+                <p>Positive values mean the residue moved more in A than in B.</p>
+                <p>To compare groups of runs, average each group first, then take the difference of the averages.</p>
+                <label class="check-row"><input type="checkbox" id="difference-comparable" data-field="comparable_confirmed"> Confirm that the matrices are comparable.</label>
+                <p class="field-error error" data-error-for="comparable_confirmed" hidden></p>
+            </div>
+            <div class="submit-box">
+                <h2>Submit analysis</h2>
+                <button class="button" id="subtract-run">Difference (A − B)</button>
+                <p class="submit-hint" id="difference-hint"></p>
+                <p id="difference-status" class="job-status"></p>
+            </div>
+        </section>
+    </div>
+
+    <aside class="analyze-side"
+        data-run-preprocess="{{ limits.max_run_minutes.preprocess }}"
+        data-run-matrix2map="{{ limits.max_run_minutes.matrix2map }}"
+        data-run-shift="{{ limits.max_run_minutes.shift }}"
+        data-run-matrix-average="{{ limits.max_run_minutes.matrix_average }}"
+        data-run-matrix-subtract="{{ limits.max_run_minutes.matrix_subtract }}">
+        <section class="side-card" aria-labelledby="limits-heading">
+            <h2 id="limits-heading">Current limits</h2>
+            <dl class="limit-list">
+                <div><dt>Max file size</dt><dd>{{ limits.max_file_mib }} MiB</dd></div>
+                <div><dt>Max total input per job</dt><dd>{{ limits.max_job_input_mib }} MiB</dd></div>
+                <div><dt>Files</dt><dd id="limit-files">2 (topology + trajectory)</dd></div>
+                <div><dt>Max run time</dt><dd id="limit-run-time">{{ limits.max_run_minutes.preprocess }} min</dd></div>
+                <div><dt>Results kept for</dt><dd>{{ limits.retention_days }} days</dd></div>
+            </dl>
+        </section>
+        <section class="side-card" aria-labelledby="about-heading">
+            <h2 id="about-heading">About this analysis</h2>
+            <p id="about-analysis">Converts a topology and a trajectory into an aligned backbone PDB and a residue-displacement matrix (CSV). Runs traj2pdb and pdb2csv as one job.</p>
+            <p><a id="about-help" href="/help#input-formats">Read in Help</a></p>
+        </section>
+    </aside>
+</div>
 
 <dialog id="multi-chain-dialog" aria-labelledby="multi-chain-title">
     <h2 id="multi-chain-title">How multi-chain numbering works</h2>
@@ -147,6 +280,7 @@
     </form>
 </dialog>
 {% endblock %}
+{% block footer %}{% endblock %}
 {% block scripts %}
 <script src="{{ url_for('static', filename='analyze.js') }}"></script>
 {% endblock %}

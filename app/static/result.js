@@ -26,6 +26,14 @@ if (panel) {
         return panel.querySelector(`[data-field="${name}"]`);
     }
 
+    function formatBytes(bytes) {
+        const size = Number(bytes);
+        if (!Number.isFinite(size) || size < 0) return "";
+        if (size < 1024) return size + " B";
+        if (size < 1024 * 1024) return (Math.round((size / 1024) * 10) / 10) + " KiB";
+        return (Math.round((size / (1024 * 1024)) * 10) / 10) + " MiB";
+    }
+
     function clearErrors() {
         panel.querySelectorAll(".field-error").forEach((slot) => {
             slot.textContent = "";
@@ -147,6 +155,7 @@ if (panel) {
         loader.onload = () => {
             if (revision !== swapWanted || revision < shownRevision) return;
             let image = document.querySelector("img.result-image");
+            const fullSize = document.getElementById("open-full-size");
             if (!image) {
                 image = document.createElement("img");
                 image.className = "result-image";
@@ -154,6 +163,7 @@ if (panel) {
                 panel.parentNode.insertBefore(image, panel);
             }
             image.src = url;
+            if (fullSize) fullSize.href = url + (url.includes("?") ? "&" : "?") + "inline=1";
             shownRevision = revision;
             const box = document.getElementById("render-downloads");
             if (box) box.hidden = false;
@@ -164,7 +174,7 @@ if (panel) {
                 link.href = renderUrl(revision, fileName);
                 const size = link.parentNode.querySelector(`[data-render-size="${fileName}"]`)
                     || link.parentNode.querySelector("[data-render-size]");
-                if (size) size.textContent = String(item.size_bytes ?? item.size);
+                if (size) size.textContent = formatBytes(item.size_bytes ?? item.size);
             });
         };
         loader.onerror = () => {

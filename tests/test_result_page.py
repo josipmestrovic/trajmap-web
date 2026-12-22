@@ -234,7 +234,7 @@ def test_each_result_state_shows_only_public_fields(tmp_path):
             "resource_limit": "Stopped: resource limit",
         }
         assert labels[status] in text
-        assert f'id="status-value">{labels[status]}<' in text
+        assert text.count(labels[status]) == 1
         api = client.get("/api/jobs/" + jobs.get_job(job_id)["token"]).get_json()
         assert api["status"] == status
         if code:
@@ -270,20 +270,25 @@ def test_a_finished_map_links_the_file_and_shows_the_image(tmp_path):
         _private(response)
         text = response.get_data(as_text=True)
         assert "map.png" in text
-        assert ">3</span> bytes" in text
+        assert ">3 B</span>" in text
         assert "matrix.csv" in text
         assert f'href="{link}"' in text
         assert f'src="{link}"' in text
         assert 'class="result-image"' in text
         assert 'alt="Trajectory map"' in text
-        item = text[text.index("<li>"):text.index("</li>")]
-        assert item.index("<a ") < item.index("<img ")
-        assert 'class="result-line"' in item
+        assert text.index('class="result-image"') < text.index("<li>")
+        assert "Open full size" in text
+        assert 'id="open-full-size"' in text
+        assert link + "?inline=1" in text
+        assert f'href="{link}"' in text
+        assert 'class="result-line"' in text
         assert 'href="/api/results/files' not in text
         assert job_id not in text
         assert session_id not in text
         assert "sessions/" not in text
-        assert "http://" not in text
+        assert f"http://localhost/result/{token}" in text
+        stripped_link = text.replace(f"http://localhost/result/{token}", "")
+        assert "http://" not in stripped_link
         shell_https = (
             "https://www.midnadisc.eu/",
             "https://github.com/josipmestrovic/trajmap-web/blob/main/LICENSE",
@@ -316,8 +321,9 @@ def test_a_finished_graph_shows_the_shift_image():
     assert f'href="{link}"' in text
     assert f'src="{link}"' in text
     assert 'alt="Shift graph"' in text
-    item = text[text.index("<li>"):text.index("</li>")]
-    assert item.index("<a ") < item.index("<img ")
+    assert text.index('class="result-image"') < text.index("<li>")
+    assert "Open full size" in text
+    assert link + "?inline=1" in text
     assert job_id not in text
     assert session_id not in text
 
@@ -423,7 +429,8 @@ def test_a_finished_shift_names_the_matrix_file():
     jobs.mark_finished(job_id, ["shift.csv", "graph.png"], {"n_points": 3})
     token = jobs.get_job(job_id)["token"]
     text = app.test_client().get("/result/" + token).get_data(as_text=True)
-    assert "Function: Shift graph" in text
+    assert "Shift graph" in text
+    assert "Function:" not in text
     assert "Source: sample_matrix.csv" in text
     assert "uploads/" not in text
     assert session_id not in text
@@ -447,7 +454,8 @@ def test_a_stored_shift_graph_names_its_csv():
     response = app.test_client().get("/result/" + token)
     text = response.get_data(as_text=True)
     assert response.status_code == 200
-    assert "Function: Shift graph" in text
+    assert "Shift graph" in text
+    assert "Function:" not in text
     assert "Source: shift.csv" in text
     assert "shift2graph" not in text
     assert "Shift graph" in text
@@ -463,7 +471,8 @@ def test_a_finished_job_with_no_input_name_omits_the_source_line():
     jobs.mark_finished(job_id, ["map.png"], {})
     token = jobs.get_job(job_id)["token"]
     text = app.test_client().get("/result/" + token).get_data(as_text=True)
-    assert "Function: Trajectory map" in text
+    assert "Trajectory map" in text
+    assert "Function:" not in text
     assert "Source:" not in text
 
 
@@ -539,7 +548,7 @@ def test_a_finished_map_shows_the_last_good_render_image():
     text = app.test_client().get("/result/" + token).get_data(as_text=True)
     assert f"/api/results/{token}/render/1/map.png" in text
     assert text.count('class="result-image"') == 1
-    assert ">6</span> bytes" in text
+    assert ">6 B</span>" in text
 
 
 def test_a_finished_difference_has_a_link_and_no_image():
@@ -558,7 +567,7 @@ def test_a_finished_difference_has_a_link_and_no_image():
     assert "/api/results/" + token + "/difference.csv" in text
     assert 'class="result-image"' not in text
     assert text.count("<img") == 1
-    assert "mi-dna-disc-negative-colour.png" in text
+    assert "mi-dna-disc-negative-colour.webp" in text
     assert job_id not in text
     assert session_id not in text
 
@@ -580,7 +589,7 @@ def test_an_aligned_trajectory_uses_the_pdb_wording():
     assert "/api/results/" + token + "/traj2pdb_output.pdb" in text
     assert 'class="result-image"' not in text
     assert text.count("<img") == 1
-    assert "mi-dna-disc-negative-colour.png" in text
+    assert "mi-dna-disc-negative-colour.webp" in text
     assert job_id not in text
     assert session_id not in text
 
