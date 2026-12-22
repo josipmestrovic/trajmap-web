@@ -19,6 +19,8 @@
 // The page sends at most two uploads at once. A second Run click in a section
 // does nothing until the first one finishes. The submit button stays disabled
 // until the required files are ready, and the hint under it names what is missing.
+// An added average row must be filled or removed. A checked rolling average
+// needs a window of at least 1.
 // While a job runs, the status line shows the elapsed time. Any status other
 // than finished shows error_message, or a fallback that names the status.
 // A rejected upload writes its message once, on the field error under that file.
@@ -815,7 +817,20 @@ function inputFailed(input) {
     return Boolean(state && state.error);
 }
 
+function rollingAverageReason() {
+    if (!document.getElementById("roll-avg-on").checked) return "";
+    const windowSize = parseInt(document.getElementById("roll-avg").value, 10);
+    if (!Number.isInteger(windowSize) || windowSize < 1) {
+        return "Set a rolling average window of at least 1.";
+    }
+    return "";
+}
+
 function missingSubmitReason(sectionId) {
+    if (sectionId === "shift-section") {
+        const rollReason = rollingAverageReason();
+        if (rollReason) return rollReason;
+    }
     if (parentToken() && (sectionId === "map-section" || sectionId === "shift-section")) {
         return "";
     }
@@ -844,6 +859,7 @@ function missingSubmitReason(sectionId) {
         if (files.some(inputBusy)) return "Wait for the upload to finish.";
         if (files.some(inputFailed)) return "Fix the file error before submitting.";
         if (files.filter(inputReady).length < 2) return "Add at least two CSV matrices.";
+        if (files.some((input) => !inputReady(input))) return "Add a CSV file for every matrix.";
         return "";
     }
     if (sectionId === "difference-section") {
@@ -1305,7 +1321,14 @@ function bindShiftMode() {
         input.addEventListener("change", updateShiftMode);
     });
     const rollOn = document.getElementById("roll-avg-on");
-    if (rollOn) rollOn.addEventListener("change", updateShiftMode);
+    const rollAvg = document.getElementById("roll-avg");
+    if (rollOn) {
+        rollOn.addEventListener("change", () => {
+            updateShiftMode();
+            updateSubmitButtons();
+        });
+    }
+    if (rollAvg) rollAvg.addEventListener("input", updateSubmitButtons);
     updateShiftMode();
 }
 

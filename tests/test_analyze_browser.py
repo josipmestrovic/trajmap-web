@@ -339,6 +339,33 @@ def test_average_shows_indexed_errors_and_clears_them_on_edit(page, api, tmp_pat
     assert page.locator("#average-section [data-error-for='csv_paths']").is_hidden()
 
 
+def test_an_empty_added_matrix_keeps_average_submit_disabled(page, tmp_path):
+    _goto(page)
+    page.locator("#tab-average").click()
+    page.locator("#matrix-a-file").set_input_files(_csv(tmp_path, "a.csv"))
+    page.locator("#matrix-b-file").set_input_files(_csv(tmp_path, "b.csv"))
+    page.locator("#average-comparable").check()
+    page.wait_for_function("document.getElementById('average-run').disabled === false")
+    page.locator("#average-add").click()
+    assert page.locator("#average-run").is_disabled()
+    assert page.locator("#average-hint").inner_text() == "Add a CSV file for every matrix."
+    page.locator("#average-extra .remove-row").click()
+    page.wait_for_function("document.getElementById('average-run').disabled === false")
+
+
+def test_a_checked_rolling_average_rejects_a_zero_window(page, tmp_path):
+    _goto(page)
+    page.locator("#tab-shift").click()
+    page.locator("#shift-csv-file").set_input_files(_csv(tmp_path, "matrix.csv"))
+    page.wait_for_selector("#shift-section .upload-note")
+    page.locator("#roll-avg-on").check()
+    page.locator("#roll-avg").fill("0")
+    assert page.locator("#shift-run").is_disabled()
+    assert page.locator("#shift-hint").inner_text() == "Set a rolling average window of at least 1."
+    page.locator("#roll-avg").fill("3")
+    page.wait_for_function("document.getElementById('shift-run').disabled === false")
+
+
 def test_average_navigates_when_average_csv_is_present(page, api, tmp_path):
     api.poll_body = {
         "status": "finished",
