@@ -66,6 +66,9 @@ def test_landing_has_the_citation_hero_and_funding_banner():
     assert _FUNDING in page
     assert "Start analysis" in page
     assert "Browse samples" in page
+    assert "Privacy &amp; data retention" in page
+    assert 'href="https://github.com/josipmestrovic/trajmap-web/blob/main/LICENSE"' in page
+    assert "Read full license" in page
     assert "CSV file" in page
     assert "Upload &amp; set parameters" in page
     assert "Get a private result link" in page

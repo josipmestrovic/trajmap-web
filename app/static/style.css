@@ -533,9 +533,34 @@ a {
 
 .landing-split {
     display: grid;
-    grid-template-columns: minmax(0, 1.4fr) minmax(12rem, 0.6fr);
+    grid-template-columns: minmax(0, 1.4fr) minmax(16rem, 0.8fr);
     gap: var(--space-5);
-    align-items: start;
+    align-items: stretch;
+    margin: var(--space-5) 0;
+}
+
+.landing-note {
+    padding: var(--space-5);
+    border: 1px solid var(--border-default);
+    border-radius: var(--radius-md);
+    background: var(--bg-surface);
+}
+
+.landing-note h2 {
+    margin-top: 0;
+}
+
+.landing-note ul {
+    margin: 0;
+    padding-left: 1.2rem;
+}
+
+.landing-note li + li {
+    margin-top: var(--space-2);
+}
+
+.landing-note p {
+    margin: 0 0 var(--space-2);
 }
 
 @media (max-width: 720px) {
