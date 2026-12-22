@@ -563,6 +563,19 @@ a {
     margin: 0 0 var(--space-2);
 }
 
+.external-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+}
+
+.external-link-icon {
+    display: block;
+    width: 0.75rem;
+    height: 0.75rem;
+    flex-shrink: 0;
+}
+
 @media (max-width: 720px) {
     .landing-split {
         grid-template-columns: 1fr;
