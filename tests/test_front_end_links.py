@@ -90,7 +90,7 @@ def test_the_shell_uses_self_hosted_assets_and_the_brand_links():
         assert 'href="https://www.midnadisc.eu/"' in page
         assert 'target="_blank"' in page
         assert 'rel="noopener noreferrer"' in page
-        assert "img/mi-dna-disc-negative-colour.png" in page
+        assert "img/mi-dna-disc-negative-colour.webp" in page
         assert "img/favicon.png" in page
         assert "img/favicon-192.png" in page
         assert "css/tokens.css" in page
@@ -129,13 +129,13 @@ def test_the_shell_uses_self_hosted_assets_and_the_brand_links():
         "/static/fonts/OFL.txt",
         "/static/img/favicon.png",
         "/static/img/favicon-192.png",
-        "/static/img/mi-dna-disc-negative-colour.png",
-        "/static/img/trajmap-hero-map.png",
-        "/static/img/unizg-logo.png",
-        "/static/img/pmf-logo.png",
-        "/static/img/funded-by-eu.png",
-        "/static/img/trajmap-wordmark-white.png",
-        "/static/img/trajmap-wordmark-dark.png",
+        "/static/img/mi-dna-disc-negative-colour.webp",
+        "/static/img/trajmap-hero-map.webp",
+        "/static/img/unizg-logo.webp",
+        "/static/img/pmf-logo.webp",
+        "/static/img/funded-by-eu.webp",
+        "/static/img/trajmap-wordmark-white.webp",
+        "/static/img/trajmap-wordmark-dark.webp",
     ):
         response = client.get(path)
         assert response.status_code == 200, path

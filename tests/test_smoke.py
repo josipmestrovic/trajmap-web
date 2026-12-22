@@ -65,10 +65,10 @@ def test_landing_has_the_citation_hero_and_funding_banner():
     assert ">GitHub</a>" in page
     assert ">MIT License</a>" in page
     assert ">NAR 2024</a>" in page
-    assert "img/trajmap-hero-map.png" in page
-    assert "img/unizg-logo.png" in page
-    assert "img/pmf-logo.png" in page
-    assert "img/funded-by-eu.png" in page
+    assert "img/trajmap-hero-map.webp" in page
+    assert "img/unizg-logo.webp" in page
+    assert "img/pmf-logo.webp" in page
+    assert "img/funded-by-eu.webp" in page
     assert _FUNDING in page
     assert "Start analysis" in page
     assert "Browse samples" in page
@@ -86,10 +86,10 @@ def test_landing_has_the_citation_hero_and_funding_banner():
         assert "/analyze?type=" + key in page
         assert "/analyze?sample=" + key in client.get("/samples").get_data(as_text=True)
     for path in (
-        "/static/img/trajmap-hero-map.png",
-        "/static/img/unizg-logo.png",
-        "/static/img/pmf-logo.png",
-        "/static/img/funded-by-eu.png",
+        "/static/img/trajmap-hero-map.webp",
+        "/static/img/unizg-logo.webp",
+        "/static/img/pmf-logo.webp",
+        "/static/img/funded-by-eu.webp",
     ):
         response = client.get(path)
         assert response.status_code == 200, path
@@ -181,9 +181,9 @@ def test_funding_banner_is_landing_only():
     for path in ("/samples", "/help", "/analyze"):
         page = client.get(path).get_data(as_text=True)
         assert _FUNDING not in page
-        assert "img/unizg-logo.png" not in page
-        assert "img/pmf-logo.png" not in page
-        assert "img/funded-by-eu.png" not in page
+        assert "img/unizg-logo.webp" not in page
+        assert "img/pmf-logo.webp" not in page
+        assert "img/funded-by-eu.webp" not in page
 
 
 def test_core_import_does_not_prompt_or_write(monkeypatch, tmp_path):
