@@ -7,7 +7,7 @@
 body {
     font-family: var(--font-sans);
     color: var(--text-primary);
-    background: var(--bg-page);
+    background: #fdfdfd;
     margin: 0;
     line-height: var(--line-height-base);
 }
@@ -24,9 +24,10 @@ main.container {
     padding-bottom: 2rem;
 }
 
-h1, h2, h3 {
+h1, h2, h3, h4, h5, h6 {
     line-height: var(--line-height-tight);
     color: var(--text-primary);
+    font-weight: 500;
 }
 
 a {

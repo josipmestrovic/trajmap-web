@@ -68,11 +68,9 @@
 }
 
 .site-nav a:hover,
+.site-nav a:focus-visible,
 .site-nav a[aria-current="page"] {
-    color: var(--brand-accent);
-}
-
-.site-nav a[aria-current="page"] {
+    color: #ffffff;
     text-decoration: underline;
     text-underline-offset: 0.3em;
 }

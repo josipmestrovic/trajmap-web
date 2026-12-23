@@ -240,6 +240,23 @@ def test_action_links_share_the_tertiary_text_link_style():
     assert "color: #ffffff" in secondary_hover
 
 
+def test_page_background_headings_and_header_nav_are_refined():
+    from app import create_app
+
+    client = create_app().test_client()
+    style = client.get("/static/style.css").get_data(as_text=True)
+    components = client.get("/static/css/components.css").get_data(as_text=True)
+    tokens = client.get("/static/css/tokens.css").get_data(as_text=True)
+
+    assert "background: #fdfdfd" in style or "--bg-page: #fdfdfd" in tokens
+    heading_rule = style.split("h1, h2, h3", 1)[1][:220]
+    assert "font-weight: 500" in heading_rule or "font-weight: var(--font-weight-medium)" in heading_rule
+    nav_hover = components.split(".site-nav a:hover", 1)[1][:280]
+    assert "text-decoration: underline" in nav_hover
+    assert "background:" not in nav_hover.split("}", 1)[0]
+    assert "color: var(--brand-accent)" not in nav_hover.split("}", 1)[0]
+
+
 def test_core_import_does_not_prompt_or_write(monkeypatch, tmp_path):
     before = set(tmp_path.iterdir())
     core = _load_core(monkeypatch, tmp_path)
