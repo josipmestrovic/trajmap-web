@@ -184,6 +184,7 @@ a {
 }
 
 .choose-analysis {
+    margin-top: var(--space-6);
     margin-bottom: var(--space-4);
 }
 

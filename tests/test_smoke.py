@@ -272,6 +272,18 @@ def test_buttons_use_the_pill_shape():
     assert "letter-spacing: 0.02em" in file_btn
 
 
+def test_analyze_choose_section_has_extra_top_spacing():
+    from app import create_app
+
+    client = create_app().test_client()
+    page = client.get("/analyze").get_data(as_text=True)
+    style = client.get("/static/style.css").get_data(as_text=True).replace("\r\n", "\n")
+    assert 'id="choose-heading"' in page
+    assert 'class="choose-analysis"' in page
+    rule = style.split(".choose-analysis {", 1)[1][:160]
+    assert "margin-top: var(--space-6)" in rule
+
+
 def test_core_import_does_not_prompt_or_write(monkeypatch, tmp_path):
     before = set(tmp_path.iterdir())
     core = _load_core(monkeypatch, tmp_path)
