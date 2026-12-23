@@ -119,8 +119,15 @@ def test_the_shell_uses_self_hosted_assets_and_the_brand_links():
         assert 'href="/analyze">Analyze</a>' in page
         assert 'href="/samples">Samples</a>' in page
         assert 'href="/help">Help</a>' in page
+        assert "TrajMap scientific core by M. Kožić &amp; B. Bertoša · Web application by" in page
+        assert (
+            '<a href="https://www.e-com.hr" target="_blank" rel="noopener noreferrer">E-COM</a>'
+        ) in page
+        assert "(PMF)" not in page
+        assert 'class="site-footer-credit"' in page
     assert 'class="site-footer"' not in analyze
     assert "Please cite:" not in analyze
+    assert "Web application by" not in analyze
 
     assert 'href="/" aria-current="page"' in landing
     assert 'href="/analyze" aria-current="page"' in analyze
@@ -161,6 +168,9 @@ def test_frontend_files_do_not_load_external_fonts_or_cdns():
         if any(host in text for host in _EXTERNAL_FONT):
             offenders.append(path.name)
     assert offenders == []
+    footer_css = (ROOT / "app" / "static" / "css" / "components.css").read_text(encoding="utf-8")
+    assert ".site-footer-credit" in footer_css
+    assert "text-align: center" in footer_css.split(".site-footer-credit", 1)[1][:200]
     tokens = (ROOT / "app" / "static" / "css" / "tokens.css").read_text(encoding="utf-8")
     assert 'font-family: "Inter"' in tokens
     assert "font-display: swap" in tokens

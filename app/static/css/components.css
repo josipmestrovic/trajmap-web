@@ -122,8 +122,14 @@
 }
 
 .site-footer-cite,
-.site-footer-note {
+.site-footer-note,
+.site-footer-credit {
     font-size: 12px;
+}
+
+.site-footer-credit {
+    text-align: center;
+    color: var(--text-muted);
 }
 
 .site-footer-note {

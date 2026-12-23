@@ -77,6 +77,12 @@ def test_landing_has_the_citation_hero_and_funding_banner():
         '<a href="https://doi.org/10.1093/nargab/lqad114" '
         'target="_blank" rel="noopener noreferrer">NAR 2024</a>'
     ) in page
+    assert "TrajMap scientific core by M. Kožić &amp; B. Bertoša · Web application by" in page
+    assert (
+        '<a href="https://www.e-com.hr" target="_blank" rel="noopener noreferrer">E-COM</a>'
+    ) in page
+    assert "(PMF)" not in page
+    assert 'class="site-footer-credit"' in page
     assert "img/trajmap-hero-map.webp" in page
     assert "img/unizg-logo.webp" in page
     assert "img/pmf-logo.webp" in page
