@@ -142,7 +142,9 @@
     text-align: center;
     color: #ffffff;
     background: var(--brand-primary);
-    padding: var(--space-3) var(--space-4);
+    font-size: 12px;
+    line-height: 1.2;
+    padding: 0.3rem var(--space-4);
 }
 
 .site-footer-note {
