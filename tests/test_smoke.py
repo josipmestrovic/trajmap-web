@@ -186,6 +186,14 @@ def test_analyze_page_has_tabs_dialog_and_average_error_slots():
     assert 'id="about-help"' in page
     assert 'id="multi-chain-dialog"' in page
     assert 'href="/help#multi-chain"' in page
+    assert 'id="average-comparable"' in page
+    assert 'id="difference-comparable"' in page
+    average_html = page.split('id="average-section"', 1)[1].split('id="difference-section"', 1)[0]
+    difference_html = page.split('id="difference-section"', 1)[1]
+    assert "Parameters" not in average_html
+    assert "Parameters" not in difference_html.split("submit-box", 1)[0]
+    assert average_html.index('id="average-comparable"') < average_html.index("submit-box")
+    assert difference_html.index('id="difference-comparable"') < difference_html.index("submit-box")
     assert 'data-error-for="csv_paths[0]"' in page
     assert 'data-error-for="csv_paths[1]"' in page
     assert 'data-error-for="csv_paths"' in page

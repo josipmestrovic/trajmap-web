@@ -208,9 +208,6 @@
                 <div id="average-extra"></div>
                 <button class="button" type="button" id="average-add">Add matrix</button>
                 <span id="average-limit" hidden>You can average at most {{ limits.max_average_matrices }} matrices.</span>
-            </div>
-            <div class="parameters">
-                <h2><span class="step-index" aria-hidden="true">3</span> Parameters</h2>
                 <label class="check-row"><input type="checkbox" id="average-comparable" data-field="comparable_confirmed"> Confirm that the matrices are comparable.</label>
                 <p class="field-error error" data-error-for="comparable_confirmed" hidden></p>
             </div>
@@ -230,9 +227,6 @@
                 <p class="field-error error" data-error-for="csv_path_a" hidden></p>
                 {{ upload_card("Matrix B", ".csv", "diff-b-file", "csv_path_b") }}
                 <p class="field-error error" data-error-for="csv_path_b" hidden></p>
-            </div>
-            <div class="parameters">
-                <h2><span class="step-index" aria-hidden="true">3</span> Parameters</h2>
                 <p>Positive values mean the residue moved more in A than in B.</p>
                 <p>To compare groups of runs, average each group first, then take the difference of the averages.</p>
                 <label class="check-row"><input type="checkbox" id="difference-comparable" data-field="comparable_confirmed"> Confirm that the matrices are comparable.</label>
