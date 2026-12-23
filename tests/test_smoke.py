@@ -244,8 +244,9 @@ def test_action_links_share_the_tertiary_text_link_style():
     assert "text-decoration: underline" in css.split(".text-link:hover", 1)[1][:180]
     assert ".btn--ghost" not in css
     secondary_hover = css.split("\n.btn--secondary:hover {", 1)[1][:180]
-    assert "background: var(--brand-primary)" in secondary_hover
+    assert "background: rgb(39 35 96 / 0.7)" in secondary_hover
     assert "color: #ffffff" in secondary_hover
+    assert "opacity:" not in secondary_hover
 
 
 def test_page_background_headings_and_header_nav_are_refined():
