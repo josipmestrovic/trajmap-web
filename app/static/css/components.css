@@ -172,7 +172,8 @@
 .site-footer-credit a:hover,
 .site-footer-credit a:focus-visible {
     color: #ffffff;
-    text-decoration: none;
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
 }
 
 .text-link {
