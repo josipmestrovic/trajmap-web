@@ -235,6 +235,8 @@ def test_difference_continuation_opens_the_map_with_seismic(page, api):
     _visible(page, "map")
     assert page.locator("#tab-shift").is_hidden()
     assert page.locator("#map-cmap").input_value() == "1"
+    assert page.locator("#map-vmin").input_value() == "-7"
+    assert page.locator("#map-vmax").input_value() == "7"
     assert "difference.csv" in page.locator("#map-section .from-preload").inner_text()
 
 

@@ -816,7 +816,9 @@ async function applyFromMode() {
         if (data.function === "matrix_subtract") {
             const shiftTab = document.getElementById("tab-shift");
             if (shiftTab) shiftTab.hidden = true;
-            document.getElementById("map-cmap").value = "1";
+            const cmap = document.getElementById("map-cmap");
+            cmap.value = "1";
+            cmap.dispatchEvent(new Event("change"));
             showAnalysis("map");
             note.textContent = "The matrix comes from the finished difference result.";
         } else if (data.function === "matrix_average") {
