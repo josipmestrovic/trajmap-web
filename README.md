@@ -15,7 +15,7 @@ This is a development version.
 
 TrajMap web turns molecular dynamics trajectories into displacement matrices, trajectory maps, and shift graphs in the browser, without requiring an account.
 
-Only the homepage (`/`) is meant to be indexed. `/robots.txt` allows `/` and `/static/`, and disallows the other routes. Every response except `/` sends `X-Robots-Tag: noindex, nofollow`. Other HTML pages also send `<meta name="robots" content="noindex, nofollow">`. The homepage has a title, a meta description, and JSON-LD `WebApplication` markup.
+Only the homepage (`/`) is meant to be indexed. `/robots.txt` allows crawling so other routes can be fetched and their noindex rules read. Every response except `/` sends `X-Robots-Tag: noindex, nofollow`. Other HTML pages also send `<meta name="robots" content="noindex, nofollow">`. The homepage has a title, a meta description, and JSON-LD `WebApplication` markup.
 
 Available analyses:
 

@@ -1,7 +1,7 @@
 """Server-rendered pages (Jinja). No frontend build step.
 
-/robots.txt allows the homepage and static files, and disallows the other
-routes. /result/<token> is the public result page. It does not look up a session.
+/robots.txt allows crawling so non-home routes can be fetched and their
+noindex headers read. /result/<token> is the public result page. It does not look up a session.
 A miss and an extra path segment share one HTML 404. An expired job shows
 only the expiry sentence. The page shows a readable status label; the job
 API still returns the raw status. A finished page links each output and
@@ -81,20 +81,13 @@ _EXPIRED = (
 
 
 _ROBOTS_TXT = """User-agent: *
-Allow: /$
-Allow: /static/
-Disallow: /analyze
-Disallow: /samples
-Disallow: /help
-Disallow: /example
-Disallow: /result
-Disallow: /api
+Allow: /
 """
 
 
 @pages_bp.route("/robots.txt")
 def robots_txt():
-    """Crawler rules: only the homepage is meant to be indexed."""
+    """Crawler rules: pages other than the homepage stay crawlable so noindex is read."""
     return Response(_ROBOTS_TXT, mimetype="text/plain")
 
 

@@ -8,7 +8,7 @@ _DESCRIPTION = (
 )
 
 
-def test_robots_txt_allows_the_homepage_and_static_files_only():
+def test_robots_txt_allows_crawling_so_noindex_can_be_read():
     from app import create_app
 
     response = create_app().test_client().get("/robots.txt")
@@ -16,14 +16,8 @@ def test_robots_txt_allows_the_homepage_and_static_files_only():
     assert response.mimetype == "text/plain"
     text = response.get_data(as_text=True)
     assert "User-agent: *" in text
-    assert "Allow: /$" in text
-    assert "Allow: /static/" in text
-    assert "Disallow: /analyze" in text
-    assert "Disallow: /samples" in text
-    assert "Disallow: /help" in text
-    assert "Disallow: /example" in text
-    assert "Disallow: /result" in text
-    assert "Disallow: /api" in text
+    assert "Allow: /" in text
+    assert "Disallow:" not in text
     assert "Sitemap:" not in text
 
 
