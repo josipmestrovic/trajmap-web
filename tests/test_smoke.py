@@ -284,6 +284,26 @@ def test_analyze_choose_section_has_extra_top_spacing():
     assert "margin-top: var(--space-6)" in rule
 
 
+def test_form_controls_share_width_chevron_and_radio_spacing():
+    from app import create_app
+
+    client = create_app().test_client()
+    analyze = client.get("/analyze").get_data(as_text=True)
+    components = client.get("/static/css/components.css").get_data(as_text=True).replace("\r\n", "\n")
+    style = client.get("/static/style.css").get_data(as_text=True).replace("\r\n", "\n")
+
+    for select_id in ("molecule-type", "map-cmap", "shift-color"):
+        assert f'id="{select_id}"' in analyze
+    select_rule = components.split(".field select {", 1)[1][:420]
+    assert "appearance: none" in select_rule
+    assert "padding-right:" in select_rule
+    assert "background-image:" in select_rule
+    width_rule = components.split(".field input[type=\"text\"]", 1)[1][:280]
+    assert "width: 100%" in width_rule
+    tab_rule = style.split(".analysis-tab {", 1)[1][:220]
+    assert "gap: var(--space-3)" in tab_rule or "gap: var(--space-4)" in tab_rule
+
+
 def test_core_import_does_not_prompt_or_write(monkeypatch, tmp_path):
     before = set(tmp_path.iterdir())
     core = _load_core(monkeypatch, tmp_path)
