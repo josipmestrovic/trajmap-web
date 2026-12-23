@@ -172,6 +172,7 @@
 .site-footer-credit a:hover,
 .site-footer-credit a:focus-visible {
     color: #ffffff;
+    text-decoration: none;
 }
 
 .text-link {
