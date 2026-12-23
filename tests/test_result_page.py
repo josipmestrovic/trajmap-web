@@ -287,6 +287,12 @@ def test_a_finished_map_links_the_file_and_shows_the_image(tmp_path):
         assert session_id not in text
         assert "sessions/" not in text
         assert f"http://localhost/result/{token}" in text
+        assert 'class="btn btn--primary" id="copy-result-link"' in text
+        assert "This page opens with the link alone. No login is required." in text
+        assert (
+            "Save or bookmark this link. If you close this page and lose the link, "
+            "you cannot return to this result."
+        ) in text
         stripped_link = text.replace(f"http://localhost/result/{token}", "")
         assert "http://" not in stripped_link
         shell_https = (
@@ -294,6 +300,7 @@ def test_a_finished_map_links_the_file_and_shows_the_image(tmp_path):
             "https://github.com/josipmestrovic/trajmap-web/blob/main/LICENSE",
             "https://github.com/josipmestrovic/trajmap-web",
             "https://doi.org/10.1093/nargab/lqad114",
+            "https://www.e-com.hr",
         )
         stripped = text
         for url in shell_https:
