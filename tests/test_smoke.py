@@ -257,6 +257,21 @@ def test_page_background_headings_and_header_nav_are_refined():
     assert "color: var(--brand-accent)" not in nav_hover.split("}", 1)[0]
 
 
+def test_buttons_use_the_pill_shape():
+    from app import create_app
+
+    client = create_app().test_client()
+    components = client.get("/static/css/components.css").get_data(as_text=True).replace("\r\n", "\n")
+    style = client.get("/static/style.css").get_data(as_text=True).replace("\r\n", "\n")
+    btn_rule = components.split(".btn,\n.button {", 1)[1][:400]
+    assert "border-radius: 999px" in btn_rule
+    assert "padding: 0.5rem 2rem" in btn_rule
+    assert "letter-spacing: 0.02em" in btn_rule
+    file_btn = style.split(".file-like-btn {", 1)[1][:360]
+    assert "border-radius: 999px" in file_btn
+    assert "letter-spacing: 0.02em" in file_btn
+
+
 def test_core_import_does_not_prompt_or_write(monkeypatch, tmp_path):
     before = set(tmp_path.iterdir())
     core = _load_core(monkeypatch, tmp_path)

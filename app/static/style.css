@@ -388,12 +388,13 @@ a {
 .file-like-btn {
     margin-right: var(--space-3);
     min-height: 2rem;
-    padding: 0.3rem 0.7rem;
+    padding: 0.5rem 2rem;
     border: 1px solid var(--brand-primary);
-    border-radius: var(--radius-sm);
+    border-radius: 999px;
     background: var(--bg-surface);
     color: var(--brand-primary);
     font: var(--font-weight-semibold) var(--font-size-small) / 1 var(--font-sans);
+    letter-spacing: 0.02em;
     cursor: pointer;
 }
 
