@@ -574,7 +574,7 @@ def test_a_finished_difference_has_a_link_and_no_image():
     assert "/api/results/" + token + "/difference.csv" in text
     assert 'class="result-image"' not in text
     assert text.count("<img") == 2
-    assert "trajmap-logo.svg" in text
+    assert "trajmap-logo.png" in text
     assert "mi-dna-disc-negative-colour.webp" in text
     assert job_id not in text
     assert session_id not in text
@@ -597,7 +597,7 @@ def test_an_aligned_trajectory_uses_the_pdb_wording():
     assert "/api/results/" + token + "/traj2pdb_output.pdb" in text
     assert 'class="result-image"' not in text
     assert text.count("<img") == 2
-    assert "trajmap-logo.svg" in text
+    assert "trajmap-logo.png" in text
     assert "mi-dna-disc-negative-colour.webp" in text
     assert job_id not in text
     assert session_id not in text
