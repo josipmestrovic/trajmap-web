@@ -25,6 +25,7 @@
                 <a href="/samples"{% if request.path.startswith('/samples') or request.path.startswith('/example/') %} aria-current="page"{% endif %}>Samples</a>
                 <a href="/help"{% if request.path.startswith('/help') %} aria-current="page"{% endif %}>Help</a>
             </nav>
+            <span class="header-divider" aria-hidden="true"></span>
             <a class="header-logo" href="https://www.midnadisc.eu/" target="_blank" rel="noopener noreferrer">
                 <img src="{{ url_for('static', filename='img/mi-dna-disc-negative-colour.webp') }}" alt="MI-DNA Disc" height="60">
             </a>

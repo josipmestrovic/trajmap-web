@@ -75,6 +75,14 @@
     text-underline-offset: 0.3em;
 }
 
+.header-divider {
+    width: 2px;
+    height: 2.25rem;
+    background: rgba(255, 255, 255, 0.5);
+    flex-shrink: 0;
+    align-self: center;
+}
+
 .header-logo {
     display: inline-flex;
     align-items: center;

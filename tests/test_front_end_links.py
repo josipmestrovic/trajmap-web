@@ -91,6 +91,9 @@ def test_the_shell_uses_self_hosted_assets_and_the_brand_links():
         assert 'target="_blank"' in page
         assert 'rel="noopener noreferrer"' in page
         assert "img/mi-dna-disc-negative-colour.webp" in page
+        assert 'class="header-divider"' in page
+        assert page.index('class="site-nav"') < page.index('class="header-divider"')
+        assert page.index('class="header-divider"') < page.index('class="header-logo"')
         assert "img/favicon.png" in page
         assert "img/favicon-192.png" in page
         assert "css/tokens.css" in page
@@ -169,6 +172,9 @@ def test_frontend_files_do_not_load_external_fonts_or_cdns():
             offenders.append(path.name)
     assert offenders == []
     footer_css = (ROOT / "app" / "static" / "css" / "components.css").read_text(encoding="utf-8")
+    divider = footer_css.split(".header-divider", 1)[1][:220]
+    assert "width: 2px" in divider
+    assert "rgba(255, 255, 255, 0.5)" in divider
     assert ".site-footer-credit" in footer_css
     assert "text-align: center" in footer_css.split(".site-footer-credit", 1)[1][:200]
     tokens = (ROOT / "app" / "static" / "css" / "tokens.css").read_text(encoding="utf-8")
