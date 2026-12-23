@@ -2,8 +2,9 @@
 // Open /analyze?from=<token> to use a finished preprocessing result.
 // After the server accepts a job, every analysis says Redirecting to result page
 // and then opens /result/<token>.
-// /analyze?from=<token> shows only the map and the shift graph, hides their
-// file pickers, and sends that token instead of a matrix path. When that
+// /analyze?from=<token> shows only the map and the shift graph, keeps Step 2
+// visible with the preloaded CSV, hides the file pickers, and sends that token
+// instead of a matrix path. When that
 // result stores a residue count and a frame count, the shift form uses them. Average
 // is its own section. Its cap comes from GET /api/limits and falls back to
 // eight. /analyze?sample=<analysis> fills catalog files after that list loads
@@ -752,6 +753,39 @@ document.addEventListener("change", (event) => {
     if (event.target && event.target.type === "file") onFileChosen(event.target);
 });
 
+function parentCsvName(data) {
+    const outputs = (data && data.outputs) || [];
+    for (const item of outputs) {
+        if (item && typeof item.id === "string" && item.id.endsWith(".csv")) {
+            return item.label || item.id;
+        }
+    }
+    return "matrix.csv";
+}
+
+function showFromPreload(sectionId, filename) {
+    const section = document.getElementById(sectionId);
+    if (!section) return;
+    const box = section.querySelector(".input-files");
+    if (!box) return;
+    box.hidden = false;
+    const card = section.querySelector(".matrix-file");
+    if (card) card.hidden = true;
+    let preload = box.querySelector(".from-preload");
+    if (!preload) {
+        preload = document.createElement("div");
+        preload.className = "upload-card is-sample from-preload";
+        preload.innerHTML = (
+            '<span class="upload-name">CSV</span>'
+            + '<span class="upload-note is-sample"></span>'
+            + '<span class="upload-formats">Preloaded automatically from the previous analysis.</span>'
+        );
+        if (card) card.after(preload);
+        else box.appendChild(preload);
+    }
+    preload.querySelector(".upload-note").textContent = filename;
+}
+
 async function applyFromMode() {
     const token = parentToken();
     if (!token) return;
@@ -765,9 +799,8 @@ async function applyFromMode() {
     document.querySelectorAll(".matrix-file").forEach((element) => {
         element.hidden = true;
     });
-    document.querySelectorAll("#map-section .input-files, #shift-section .input-files").forEach((element) => {
-        element.hidden = true;
-    });
+    showFromPreload("map-section", "matrix.csv");
+    showFromPreload("shift-section", "matrix.csv");
     showAnalysis(requestedAnalysis());
     const note = document.createElement("p");
     note.id = "from-note";
@@ -777,6 +810,9 @@ async function applyFromMode() {
         const res = await fetch(`/api/jobs/${encodeURIComponent(token)}`);
         if (!res.ok) return;
         const data = await res.json();
+        const filename = parentCsvName(data);
+        showFromPreload("map-section", filename);
+        showFromPreload("shift-section", filename);
         const meta = data.metadata || {};
         if (!Number.isInteger(meta.n_residues) || !Number.isInteger(meta.n_frames)) return;
         document.getElementById("res1").value = "1";

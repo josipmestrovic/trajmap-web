@@ -206,9 +206,17 @@ def test_from_mode_hides_other_analyses_and_prefills_the_shift(page, api):
     assert page.locator("#tab-preprocessing").is_hidden()
     assert page.locator("#tab-average").is_hidden()
     assert page.locator("#tab-difference").is_hidden()
+    assert page.locator("#map-section .input-files").is_visible()
     assert page.locator("#map-section .matrix-file").is_hidden()
+    assert page.locator("#map-section .from-preload").is_visible()
+    assert "matrix.csv" in page.locator("#map-section .from-preload").inner_text()
+    assert "Preloaded automatically from the previous analysis." in page.locator(
+        "#map-section .from-preload"
+    ).inner_text()
     _visible(page, "map")
     page.locator("#tab-shift").click()
+    assert page.locator("#shift-section .input-files").is_visible()
+    assert page.locator("#shift-section .from-preload").is_visible()
     page.wait_for_function("document.getElementById('res2').value === '60'")
     assert page.locator("#res1").input_value() == "1"
     assert page.locator("#res2").input_value() == "60"
