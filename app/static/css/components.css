@@ -146,6 +146,29 @@
     color: var(--brand-accent-dark);
 }
 
+.site-footer a:hover,
+.site-footer a:focus-visible {
+    color: var(--brand-primary);
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+}
+
+.text-link {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    font-weight: var(--font-weight-semibold);
+    text-decoration: none;
+    color: var(--brand-accent-dark);
+}
+
+.text-link:hover,
+.text-link:focus-visible {
+    color: var(--brand-primary);
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+}
+
 .site-footer cite {
     font-style: italic;
 }
@@ -192,14 +215,12 @@ a.button:hover {
     color: #ffffff;
 }
 
-a.btn--secondary,
-a.btn--secondary:hover {
+a.btn--secondary {
     color: var(--brand-primary);
 }
 
-a.btn--ghost,
-a.btn--ghost:hover {
-    color: var(--brand-accent-dark);
+a.btn--secondary:hover {
+    color: #ffffff;
 }
 
 .btn--secondary {
@@ -209,14 +230,9 @@ a.btn--ghost:hover {
 }
 
 .btn--secondary:hover {
-    background: var(--brand-primary-soft);
-}
-
-.btn--ghost {
-    background: transparent;
-    color: var(--brand-accent-dark);
-    border-color: transparent;
-    text-decoration: underline;
+    background: var(--brand-primary);
+    color: #ffffff;
+    border-color: var(--brand-primary);
 }
 
 .btn:disabled,

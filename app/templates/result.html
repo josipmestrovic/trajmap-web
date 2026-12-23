@@ -7,13 +7,13 @@
 {% block content %}
 {% if blocked %}
 <div class="alert alert--error" role="status">{{ message }}</div>
-<p><a href="/analyze">Back to Analyze</a></p>
+<p><a class="text-link" href="/analyze">Back to Analyze</a></p>
 {% elif not_found %}
 <div class="alert alert--error" role="status">{{ message }}</div>
-<p><a href="/analyze">Back to Analyze</a></p>
+<p><a class="text-link" href="/analyze">Back to Analyze</a></p>
 {% elif expired %}
 <div class="alert alert--warning" role="status">{{ message }}</div>
-<p><a href="/analyze">Back to Analyze</a></p>
+<p><a class="text-link" href="/analyze">Back to Analyze</a></p>
 {% else %}
 <header class="result-header card">
     <p id="status-line">{{ badge(status_label, status_badge) }}</p>
@@ -22,7 +22,7 @@
     <p>{{ badge("Sample data", "info") }}</p>
     {% endif %}
     {% if view.parent_token %}
-    <p>From job <a href="{{ url_for('pages.result_page', token=view.parent_token) }}">view source job</a></p>
+    <p>From job <a class="text-link" href="{{ url_for('pages.result_page', token=view.parent_token) }}">view source job</a></p>
     {% endif %}
 </header>
 
@@ -96,7 +96,7 @@
                 {% endif %}
             </article>
         </div>
-        <p><a href="/analyze">Start a new analysis</a></p>
+        <p><a class="text-link" href="/analyze">Start a new analysis</a></p>
     </section>
     {% endif %}
     {% if view.function == "matrix_average" %}
@@ -164,7 +164,7 @@
 <section class="card result-card">
     <p class="error">{{ view.error_message or ("The job ended with status " ~ view.status ~ ".") }}</p>
     <p>Reference ID: {{ view.reference_id }}</p>
-    <p><a href="/analyze">Back to Analyze</a></p>
+    <p><a class="text-link" href="/analyze">Back to Analyze</a></p>
 </section>
 {% endif %}
 {% endif %}

@@ -90,6 +90,10 @@ def test_landing_has_the_citation_hero_and_funding_banner():
     assert _FUNDING in page
     assert "Start analysis" in page
     assert "Browse samples" in page
+    assert 'class="text-link"' in page
+    assert 'class="text-link card-start"' in page
+    assert 'class="text-link external-link"' in page
+    assert "btn--ghost" not in page
     assert "Privacy &amp; data retention" in page
     assert 'href="https://github.com/josipmestrovic/trajmap-web/blob/main/LICENSE"' in page
     assert "Read full license" in page
@@ -202,6 +206,38 @@ def test_funding_banner_is_landing_only():
         assert "img/unizg-logo.webp" not in page
         assert "img/pmf-logo.webp" not in page
         assert "img/funded-by-eu.webp" not in page
+
+
+def test_action_links_share_the_tertiary_text_link_style():
+    from app import create_app
+
+    client = create_app().test_client()
+    landing = client.get("/").get_data(as_text=True)
+    analyze = client.get("/analyze").get_data(as_text=True)
+    samples = client.get("/samples").get_data(as_text=True)
+    help_page = client.get("/help").get_data(as_text=True)
+    css = (
+        (ROOT / "app" / "static" / "css" / "components.css").read_text(encoding="utf-8")
+        + (ROOT / "app" / "static" / "style.css").read_text(encoding="utf-8")
+    )
+
+    assert landing.count('class="text-link card-start"') == 5
+    assert 'href="/samples">Browse samples</a>' in landing
+    assert 'class="btn btn--ghost"' not in landing
+    assert 'class="text-link" href="/samples">Browse samples</a>' in analyze
+    assert 'id="sample-banner-read" class="text-link"' in analyze
+    assert 'id="about-help" class="text-link"' in analyze
+    assert 'class="text-link" href="/help#multi-chain"' in analyze
+    assert samples.count('class="text-link" href="/example/') == 5
+    assert 'class="text-link" href="/samples/files/' in samples
+    assert 'class="text-link" href="/samples">Browse the sample catalog</a>' in help_page
+    assert ".text-link" in css
+    assert ".text-link:hover" in css
+    assert "text-decoration: underline" in css.split(".text-link:hover", 1)[1][:180]
+    assert ".btn--ghost" not in css
+    secondary_hover = css.split("\n.btn--secondary:hover {", 1)[1][:180]
+    assert "background: var(--brand-primary)" in secondary_hover
+    assert "color: #ffffff" in secondary_hover
 
 
 def test_core_import_does_not_prompt_or_write(monkeypatch, tmp_path):

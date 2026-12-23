@@ -398,7 +398,9 @@ a {
 
 .upload-card input[type="file"]::file-selector-button:hover,
 .file-like-btn:hover {
-    background: var(--brand-primary-soft);
+    background: var(--brand-primary);
+    color: #ffffff;
+    border-color: var(--brand-primary);
 }
 
 .file-like-btn:focus-visible {
@@ -603,7 +605,7 @@ a {
 .external-link {
     display: inline-flex;
     align-items: center;
-    gap: 0.3rem;
+    gap: var(--space-2);
 }
 
 .external-link-icon {
@@ -704,15 +706,8 @@ a {
     margin-bottom: 0;
 }
 
-.card-start {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-2);
-    font-weight: var(--font-weight-semibold);
-    text-decoration: none;
-}
-
-.card-start:hover span {
+.card-start:hover span,
+.text-link:hover span {
     transform: translateX(0.15rem);
 }
 

@@ -18,7 +18,7 @@
     </p>
     <p class="example-switch">
         {% for key, title in titles.items() %}
-        <a href="/example/{{ key }}"{% if key == analysis %} aria-current="page"{% endif %}>{{ title }}</a>
+        <a class="text-link" href="/example/{{ key }}"{% if key == analysis %} aria-current="page"{% endif %}>{{ title }}</a>
         {% endfor %}
     </p>
 </header>
@@ -38,7 +38,7 @@
     <li>
         <p><strong>{{ item.display_name }}</strong></p>
         <p>{{ item.description }}</p>
-        <p><a href="/samples/files/{{ item.id }}">Download {{ item.filename }}</a></p>
+        <p><a class="text-link" href="/samples/files/{{ item.id }}">Download {{ item.filename }}</a></p>
     </li>
     {% endfor %}
     </ul>
