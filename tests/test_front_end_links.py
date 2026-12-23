@@ -104,9 +104,21 @@ def test_the_shell_uses_self_hosted_assets_and_the_brand_links():
         assert ">GitHub</a>" in page
         assert ">MIT License</a>" in page
         assert ">NAR 2024</a>" in page
-        assert 'href="https://github.com/josipmestrovic/trajmap-web"' in page
-        assert 'href="https://github.com/josipmestrovic/trajmap-web/blob/main/LICENSE"' in page
-        assert 'href="https://doi.org/10.1093/nargab/lqad114"' in page
+        assert (
+            '<a href="https://github.com/josipmestrovic/trajmap-web" '
+            'target="_blank" rel="noopener noreferrer">GitHub</a>'
+        ) in page
+        assert (
+            '<a href="https://github.com/josipmestrovic/trajmap-web/blob/main/LICENSE" '
+            'target="_blank" rel="noopener noreferrer">MIT License</a>'
+        ) in page
+        assert (
+            '<a href="https://doi.org/10.1093/nargab/lqad114" '
+            'target="_blank" rel="noopener noreferrer">NAR 2024</a>'
+        ) in page
+        assert 'href="/analyze">Analyze</a>' in page
+        assert 'href="/samples">Samples</a>' in page
+        assert 'href="/help">Help</a>' in page
     assert 'class="site-footer"' not in analyze
     assert "Please cite:" not in analyze
 
