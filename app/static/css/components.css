@@ -91,7 +91,9 @@
 .header-logo {
     display: inline-flex;
     align-items: center;
-    margin-left: 0;
+    /* The logo file has transparent padding; pull it in so the visible mark
+       sits the same distance from the divider as Help does. */
+    margin-left: calc(var(--header-logo-height) * -52 / 159);
 }
 
 .header-logo img {

@@ -903,7 +903,7 @@ a {
     }
 
     .header-logo {
-        margin-left: 0;
+        margin-left: calc(var(--header-logo-height) * -52 / 159);
     }
 
     .hero,
