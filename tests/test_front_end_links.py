@@ -83,6 +83,9 @@ def test_the_shell_uses_self_hosted_assets_and_the_brand_links():
         assert "Skip to content" in page
         assert 'class="site-header"' in page
         assert 'class="brand"' in page
+        assert 'src="/static/img/trajmap-logo.svg"' in page
+        assert 'alt="TrajMap"' in page
+        assert ">TrajMap</a>" not in page
         assert "TrajMap" in page
         assert 'href="/"' in page
         assert ">Home</a>" in page
@@ -158,6 +161,7 @@ def test_the_shell_uses_self_hosted_assets_and_the_brand_links():
         "/static/img/funded-by-eu.webp",
         "/static/img/trajmap-wordmark-white.webp",
         "/static/img/trajmap-wordmark-dark.webp",
+        "/static/img/trajmap-logo.svg",
     ):
         response = client.get(path)
         assert response.status_code == 200, path

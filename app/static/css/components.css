@@ -34,17 +34,20 @@
 }
 
 .site-header .brand {
-    font-family: var(--font-mono);
-    font-weight: var(--font-weight-bold);
-    font-size: 1.4rem;
-    letter-spacing: 0.08em;
+    display: inline-flex;
+    align-items: center;
     text-decoration: none;
-    color: #ffffff;
+}
+
+.site-header .brand img {
+    display: block;
+    height: 2.75rem;
+    width: auto;
 }
 
 .site-header .brand:hover,
 .site-header .brand:focus-visible {
-    color: var(--brand-accent);
+    opacity: 0.92;
 }
 
 .site-header a:focus-visible,
