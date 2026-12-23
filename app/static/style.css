@@ -709,13 +709,14 @@ a {
     margin-bottom: 0;
 }
 
-.card-start:hover span,
-.text-link:hover span {
+.card-start:hover span[aria-hidden="true"],
+.card-start:focus-visible span[aria-hidden="true"] {
     transform: translateX(0.15rem);
 }
 
-.card-start span {
+.card-start span[aria-hidden="true"] {
     display: inline-block;
+    text-decoration: none;
     transition: transform 0.15s ease;
 }
 

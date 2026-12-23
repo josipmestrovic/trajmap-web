@@ -180,6 +180,17 @@
     text-underline-offset: 0.2em;
 }
 
+.text-link.card-start:hover,
+.text-link.card-start:focus-visible {
+    text-decoration: none;
+}
+
+.card-start:hover .card-start-label,
+.card-start:focus-visible .card-start-label {
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+}
+
 .site-footer cite {
     font-style: italic;
 }
