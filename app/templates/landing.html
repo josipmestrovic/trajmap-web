@@ -1,6 +1,21 @@
 {% extends "base.html" %}
 {% from "_macros.html" import button %}
-{% block title %}TrajMap — MD trajectory visualization{% endblock %}
+{% block title %}TrajMap — analyze molecular dynamics trajectory maps{% endblock %}
+{% block robots %}{% endblock %}
+{% block head %}
+<meta name="description" content="TrajMap analyzes molecular dynamics simulations in the browser. Build a displacement matrix, draw a trajectory map, and inspect residue shifts without an account.">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "WebApplication",
+  "name": "TrajMap",
+  "description": "TrajMap analyzes molecular dynamics simulations in the browser. Build a displacement matrix, draw a trajectory map, and inspect residue shifts without an account.",
+  "applicationCategory": "ScientificApplication",
+  "operatingSystem": "Web",
+  "url": {{ request.url_root|tojson }}
+}
+</script>
+{% endblock %}
 {% block content %}
 <p class="citation-bar">
     M. Kožić and B. Bertoša, <cite>NAR Genomics and Bioinformatics</cite>, 6 (2024), 1–8.

@@ -1,6 +1,7 @@
 """Server-rendered pages (Jinja). No frontend build step.
 
-/result/<token> is the public result page. It does not look up a session.
+/robots.txt allows the homepage and static files, and disallows the other
+routes. /result/<token> is the public result page. It does not look up a session.
 A miss and an extra path segment share one HTML 404. An expired job shows
 only the expiry sentence. The page shows a readable status label; the job
 API still returns the raw status. A finished page links each output and
@@ -11,7 +12,7 @@ back to its parent.
 
 from __future__ import annotations
 
-from flask import Blueprint, abort, render_template, request, send_file
+from flask import Blueprint, Response, abort, render_template, request, send_file
 
 from ..limits import current_limits
 from ..result_view import build_result, edit_panel, example_edit_panel
@@ -76,6 +77,24 @@ _EXPIRED = (
     "Session expired. Your files and results are no longer available. "
     "Please upload your files again to start a new analysis."
 )
+
+
+_ROBOTS_TXT = """User-agent: *
+Allow: /$
+Allow: /static/
+Disallow: /analyze
+Disallow: /samples
+Disallow: /help
+Disallow: /example
+Disallow: /result
+Disallow: /api
+"""
+
+
+@pages_bp.route("/robots.txt")
+def robots_txt():
+    """Crawler rules: only the homepage is meant to be indexed."""
+    return Response(_ROBOTS_TXT, mimetype="text/plain")
 
 
 @pages_bp.route("/")

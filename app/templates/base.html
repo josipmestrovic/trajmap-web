@@ -4,6 +4,9 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{% block title %}TrajMap{% endblock %}</title>
+    {% block robots %}
+    <meta name="robots" content="noindex, nofollow">
+    {% endblock %}
     <link rel="icon" href="{{ url_for('static', filename='img/favicon.png') }}" type="image/png" sizes="64x64">
     <link rel="icon" href="{{ url_for('static', filename='img/favicon-192.png') }}" type="image/png" sizes="192x192">
     {% block head %}{% endblock %}
