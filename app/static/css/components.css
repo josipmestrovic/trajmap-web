@@ -257,7 +257,7 @@ a.btn--secondary {
 }
 
 a.btn--secondary:hover {
-    color: #ffffff;
+    color: var(--brand-primary);
 }
 
 .btn--secondary {
@@ -267,9 +267,9 @@ a.btn--secondary:hover {
 }
 
 .btn--secondary:hover {
-    background: rgb(39 35 96 / 0.7);
-    color: #ffffff;
-    border-color: rgb(39 35 96 / 0.7);
+    background: rgb(39 35 96 / 0.08);
+    color: var(--brand-primary);
+    border-color: rgb(39 35 96 / 0.08);
 }
 
 .btn:disabled,
