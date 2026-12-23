@@ -414,7 +414,14 @@ def _handle_matrix_average(params: dict, session_id: str, job_id: str) -> dict:
     result = average(matrices)
     output_path = _out_path(session_id, job_id, "average.csv")
     result.to_csv(output_path, index=False)
-    return {"outputs": ["average.csv"], "metadata": {"n_matrices": len(matrices)}}
+    return {
+        "outputs": ["average.csv"],
+        "metadata": {
+            "n_matrices": len(matrices),
+            "n_residues": int(result.shape[0]),
+            "n_frames": int(result.shape[1]),
+        },
+    }
 
 
 def _handle_matrix_subtract(params: dict, session_id: str, job_id: str) -> dict:

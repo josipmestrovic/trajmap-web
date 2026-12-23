@@ -153,6 +153,8 @@ def test_dispatcher_writes_average_and_difference_csv(monkeypatch, tmp_path):
 
     assert averaged["outputs"] == ["average.csv"]
     assert averaged["metadata"]["n_matrices"] == 2
+    assert averaged["metadata"]["n_residues"] == 2
+    assert averaged["metadata"]["n_frames"] == 2
     assert subtracted["outputs"] == ["difference.csv"]
 
     results = data / "sessions" / session_id / "results"
