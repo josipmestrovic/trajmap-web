@@ -83,6 +83,9 @@ def test_the_shell_uses_self_hosted_assets_and_the_brand_links():
         assert "Skip to content" in page
         assert 'class="site-header"' in page
         assert 'class="brand"' in page
+        assert 'src="/static/img/trajmap-logo.png"' in page
+        assert 'alt="TrajMap"' in page
+        assert ">TrajMap</a>" not in page
         assert "TrajMap" in page
         assert 'href="/"' in page
         assert ">Home</a>" in page
@@ -91,6 +94,9 @@ def test_the_shell_uses_self_hosted_assets_and_the_brand_links():
         assert 'target="_blank"' in page
         assert 'rel="noopener noreferrer"' in page
         assert "img/mi-dna-disc-negative-colour.webp" in page
+        assert 'class="header-divider"' in page
+        assert page.index('class="site-nav"') < page.index('class="header-divider"')
+        assert page.index('class="header-divider"') < page.index('class="header-logo"')
         assert "img/favicon.png" in page
         assert "img/favicon-192.png" in page
         assert "css/tokens.css" in page
@@ -104,11 +110,30 @@ def test_the_shell_uses_self_hosted_assets_and_the_brand_links():
         assert ">GitHub</a>" in page
         assert ">MIT License</a>" in page
         assert ">NAR 2024</a>" in page
-        assert 'href="https://github.com/josipmestrovic/trajmap-web"' in page
-        assert 'href="https://github.com/josipmestrovic/trajmap-web/blob/main/LICENSE"' in page
-        assert 'href="https://doi.org/10.1093/nargab/lqad114"' in page
+        assert (
+            '<a href="https://github.com/josipmestrovic/trajmap-web" '
+            'target="_blank" rel="noopener noreferrer">GitHub</a>'
+        ) in page
+        assert (
+            '<a href="https://github.com/josipmestrovic/trajmap-web/blob/main/LICENSE" '
+            'target="_blank" rel="noopener noreferrer">MIT License</a>'
+        ) in page
+        assert (
+            '<a href="https://doi.org/10.1093/nargab/lqad114" '
+            'target="_blank" rel="noopener noreferrer">NAR 2024</a>'
+        ) in page
+        assert 'href="/analyze">Analyze</a>' in page
+        assert 'href="/samples">Samples</a>' in page
+        assert 'href="/help">Help</a>' in page
+        assert "TrajMap scientific core by M. Kožić &amp; B. Bertoša · Web application by" in page
+        assert (
+            '<a href="https://www.e-com.hr" target="_blank" rel="noopener noreferrer">E-COM</a>'
+        ) in page
+        assert "(PMF)" not in page
+        assert 'class="site-footer-credit"' in page
     assert 'class="site-footer"' not in analyze
     assert "Please cite:" not in analyze
+    assert "Web application by" not in analyze
 
     assert 'href="/" aria-current="page"' in landing
     assert 'href="/analyze" aria-current="page"' in analyze
@@ -136,6 +161,7 @@ def test_the_shell_uses_self_hosted_assets_and_the_brand_links():
         "/static/img/funded-by-eu.webp",
         "/static/img/trajmap-wordmark-white.webp",
         "/static/img/trajmap-wordmark-dark.webp",
+        "/static/img/trajmap-logo.png",
     ):
         response = client.get(path)
         assert response.status_code == 200, path
@@ -149,6 +175,12 @@ def test_frontend_files_do_not_load_external_fonts_or_cdns():
         if any(host in text for host in _EXTERNAL_FONT):
             offenders.append(path.name)
     assert offenders == []
+    footer_css = (ROOT / "app" / "static" / "css" / "components.css").read_text(encoding="utf-8")
+    divider = footer_css.split(".header-divider", 1)[1][:220]
+    assert "width: 2px" in divider
+    assert "rgba(255, 255, 255, 0.5)" in divider
+    assert ".site-footer-credit" in footer_css
+    assert "text-align: center" in footer_css.split(".site-footer-credit", 1)[1][:200]
     tokens = (ROOT / "app" / "static" / "css" / "tokens.css").read_text(encoding="utf-8")
     assert 'font-family: "Inter"' in tokens
     assert "font-display: swap" in tokens

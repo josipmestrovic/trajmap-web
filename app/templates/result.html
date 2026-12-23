@@ -7,13 +7,13 @@
 {% block content %}
 {% if blocked %}
 <div class="alert alert--error" role="status">{{ message }}</div>
-<p><a href="/analyze">Back to Analyze</a></p>
+<p><a class="text-link" href="/analyze">Back to Analyze</a></p>
 {% elif not_found %}
 <div class="alert alert--error" role="status">{{ message }}</div>
-<p><a href="/analyze">Back to Analyze</a></p>
+<p><a class="text-link" href="/analyze">Back to Analyze</a></p>
 {% elif expired %}
 <div class="alert alert--warning" role="status">{{ message }}</div>
-<p><a href="/analyze">Back to Analyze</a></p>
+<p><a class="text-link" href="/analyze">Back to Analyze</a></p>
 {% else %}
 <header class="result-header card">
     <p id="status-line">{{ badge(status_label, status_badge) }}</p>
@@ -22,16 +22,17 @@
     <p>{{ badge("Sample data", "info") }}</p>
     {% endif %}
     {% if view.parent_token %}
-    <p>From job <a href="{{ url_for('pages.result_page', token=view.parent_token) }}">view source job</a></p>
+    <p>From job <a class="text-link" href="{{ url_for('pages.result_page', token=view.parent_token) }}">view source job</a></p>
     {% endif %}
 </header>
 
 <section class="card result-link-card" aria-labelledby="result-link-heading">
     <h2 id="result-link-heading">Private result link</h2>
     <p>This page opens with the link alone. No login is required.</p>
+    <p>Save or bookmark this link. If you close this page and lose the link, you cannot return to this result.</p>
     <p><code id="result-link-url">{{ request.url_root.rstrip("/") }}/result/{{ token }}</code></p>
     <p class="hero-actions">
-        <button type="button" class="btn btn--secondary" id="copy-result-link">Copy link</button>
+        <button type="button" class="btn btn--primary" id="copy-result-link">Copy link</button>
         <span id="copy-result-status" hidden>Link copied.</span>
     </p>
     <p>Expires: <time datetime="{{ view.expires_at }}">{{ when(view.expires_at) }}</time></p>
@@ -96,13 +97,50 @@
                 {% endif %}
             </article>
         </div>
-        <p><a href="/analyze">Start a new analysis</a></p>
+        <p><a class="text-link" href="/analyze">Start a new analysis</a></p>
     </section>
     {% endif %}
     {% if view.function == "matrix_average" %}
-    <p>Plot the averaged CSV in Trajectory map or Shift graph if you want a picture.</p>
+    <section class="next-step" aria-labelledby="next-step-heading">
+        <h2 id="next-step-heading">Next step</h2>
+        <p>Create a trajectory map or a shift graph from the averaged CSV without uploading again.</p>
+        <div class="card-grid">
+            <article class="card">
+                <h3>Trajectory map</h3>
+                {% if view.continuations and view.continuations.matrix2map %}
+                <p><a class="btn btn--primary" href="{{ url_for('pages.result_page', token=view.continuations.matrix2map) }}">View trajectory map</a></p>
+                {% else %}
+                <p><a class="btn btn--primary" href="{{ url_for('pages.analyze') }}?from={{ token }}">Continue to trajectory map</a></p>
+                {% endif %}
+            </article>
+            <article class="card">
+                <h3>Shift graph</h3>
+                {% if view.continuations and view.continuations.shift %}
+                <p><a class="btn btn--primary" href="{{ url_for('pages.result_page', token=view.continuations.shift) }}">View shift graph</a></p>
+                {% else %}
+                <p><a class="btn btn--primary" href="{{ url_for('pages.analyze') }}?from={{ token }}&amp;type=shift">Continue to shift graph</a></p>
+                {% endif %}
+            </article>
+        </div>
+        <p><a class="text-link" href="/analyze">Start a new analysis</a></p>
+    </section>
     {% elif view.function == "matrix_subtract" %}
-    <p>Difference writes <code>difference.csv</code> only. There is no heatmap image. To plot it, open that CSV in Trajectory map and choose a seismic colormap.</p>
+    <p>Difference writes <code>difference.csv</code> only. There is no heatmap image.</p>
+    <section class="next-step" aria-labelledby="next-step-heading">
+        <h2 id="next-step-heading">Next step</h2>
+        <p>Create a trajectory map from <code>difference.csv</code> without uploading again. The seismic colormap is selected by default.</p>
+        <div class="card-grid">
+            <article class="card">
+                <h3>Trajectory map</h3>
+                {% if view.continuations and view.continuations.matrix2map %}
+                <p><a class="btn btn--primary" href="{{ url_for('pages.result_page', token=view.continuations.matrix2map) }}">View trajectory map</a></p>
+                {% else %}
+                <p><a class="btn btn--primary" href="{{ url_for('pages.analyze') }}?from={{ token }}">Continue to trajectory map</a></p>
+                {% endif %}
+            </article>
+        </div>
+        <p><a class="text-link" href="/analyze">Start a new analysis</a></p>
+    </section>
     {% endif %}
 </section>
 
@@ -164,7 +202,7 @@
 <section class="card result-card">
     <p class="error">{{ view.error_message or ("The job ended with status " ~ view.status ~ ".") }}</p>
     <p>Reference ID: {{ view.reference_id }}</p>
-    <p><a href="/analyze">Back to Analyze</a></p>
+    <p><a class="text-link" href="/analyze">Back to Analyze</a></p>
 </section>
 {% endif %}
 {% endif %}

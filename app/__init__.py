@@ -9,6 +9,8 @@ TRAJMAP_COOKIE_SECURE (default true) so plain HTTP can turn the flag off.
 The help page reads the retention setting from the app config.
 An unknown browser URL renders the Page not found page. An unknown URL
 under /api/ stays a JSON 404. /result/<token> keeps its own not-found page.
+Only the homepage is indexable. Every other response sends
+X-Robots-Tag: noindex, nofollow.
 """
 
 from __future__ import annotations
@@ -110,6 +112,13 @@ def create_app(*, debug: bool = False) -> Flask:
         response.headers["X-Robots-Tag"] = "noindex, nofollow"
         response.headers["Referrer-Policy"] = "no-referrer"
         response.headers["Cache-Control"] = "no-store"
+        return response
+
+    @app.after_request
+    def _index_homepage_only(response):
+        """Keep search engines on the landing page. Other routes stay out of the index."""
+        if request.path != "/":
+            response.headers.setdefault("X-Robots-Tag", "noindex, nofollow")
         return response
 
     @app.after_request

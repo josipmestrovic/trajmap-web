@@ -287,6 +287,12 @@ def test_a_finished_map_links_the_file_and_shows_the_image(tmp_path):
         assert session_id not in text
         assert "sessions/" not in text
         assert f"http://localhost/result/{token}" in text
+        assert 'class="btn btn--primary" id="copy-result-link"' in text
+        assert "This page opens with the link alone. No login is required." in text
+        assert (
+            "Save or bookmark this link. If you close this page and lose the link, "
+            "you cannot return to this result."
+        ) in text
         stripped_link = text.replace(f"http://localhost/result/{token}", "")
         assert "http://" not in stripped_link
         shell_https = (
@@ -294,6 +300,7 @@ def test_a_finished_map_links_the_file_and_shows_the_image(tmp_path):
             "https://github.com/josipmestrovic/trajmap-web/blob/main/LICENSE",
             "https://github.com/josipmestrovic/trajmap-web",
             "https://doi.org/10.1093/nargab/lqad114",
+            "https://www.e-com.hr",
         )
         stripped = text
         for url in shell_https:
@@ -566,7 +573,8 @@ def test_a_finished_difference_has_a_link_and_no_image():
     text = app.test_client().get("/result/" + token).get_data(as_text=True)
     assert "/api/results/" + token + "/difference.csv" in text
     assert 'class="result-image"' not in text
-    assert text.count("<img") == 1
+    assert text.count("<img") == 2
+    assert "trajmap-logo.png" in text
     assert "mi-dna-disc-negative-colour.webp" in text
     assert job_id not in text
     assert session_id not in text
@@ -588,7 +596,8 @@ def test_an_aligned_trajectory_uses_the_pdb_wording():
     assert "Aligned trajectory (PDB)" in text
     assert "/api/results/" + token + "/traj2pdb_output.pdb" in text
     assert 'class="result-image"' not in text
-    assert text.count("<img") == 1
+    assert text.count("<img") == 2
+    assert "trajmap-logo.png" in text
     assert "mi-dna-disc-negative-colour.webp" in text
     assert job_id not in text
     assert session_id not in text
@@ -618,3 +627,31 @@ def test_a_queued_result_page_polls_the_token_status():
     assert "2000" in script
     finished = client.get("/result/" + jobs.get_job(finished_id)["token"]).get_data(as_text=True)
     assert '"/api/jobs/"' not in finished
+
+
+def test_average_and_difference_results_offer_next_step_links():
+    from app import create_app, jobs
+
+    _ready()
+    app = create_app()
+    session_id = "ab" * 16
+    average_id = jobs.create_job(session_id, "matrix_average", {})
+    jobs.mark_finished(average_id, ["average.csv"], {})
+    difference_id = jobs.create_job(session_id, "matrix_subtract", {})
+    jobs.mark_finished(difference_id, ["difference.csv"], {})
+    client = app.test_client()
+    average_token = jobs.get_job(average_id)["token"]
+    difference_token = jobs.get_job(difference_id)["token"]
+    average_page = client.get("/result/" + average_token).get_data(as_text=True)
+    difference_page = client.get("/result/" + difference_token).get_data(as_text=True)
+    assert "Next step" in average_page
+    assert f'href="/analyze?from={average_token}"' in average_page
+    assert f'href="/analyze?from={average_token}&amp;type=shift"' in average_page
+    assert "Continue to trajectory map" in average_page
+    assert "Continue to shift graph" in average_page
+    assert "Plot the averaged CSV" not in average_page
+    assert "Next step" in difference_page
+    assert f'href="/analyze?from={difference_token}"' in difference_page
+    assert "Continue to trajectory map" in difference_page
+    assert "Continue to shift graph" not in difference_page
+    assert "seismic" in difference_page

@@ -206,14 +206,55 @@ def test_from_mode_hides_other_analyses_and_prefills_the_shift(page, api):
     assert page.locator("#tab-preprocessing").is_hidden()
     assert page.locator("#tab-average").is_hidden()
     assert page.locator("#tab-difference").is_hidden()
+    assert page.locator("#map-section .input-files").is_visible()
     assert page.locator("#map-section .matrix-file").is_hidden()
+    assert page.locator("#map-section .from-preload").is_visible()
+    assert "matrix.csv" in page.locator("#map-section .from-preload").inner_text()
+    assert "Preloaded automatically from the previous analysis." in page.locator(
+        "#map-section .from-preload"
+    ).inner_text()
     _visible(page, "map")
     page.locator("#tab-shift").click()
+    assert page.locator("#shift-section .input-files").is_visible()
+    assert page.locator("#shift-section .from-preload").is_visible()
     page.wait_for_function("document.getElementById('res2').value === '60'")
     assert page.locator("#res1").input_value() == "1"
     assert page.locator("#res2").input_value() == "60"
     assert page.locator("#time1").input_value() == "2"
     assert page.locator("#time2").input_value() == "51"
+
+
+def test_difference_continuation_opens_the_map_with_seismic(page, api):
+    api.poll_body = {
+        "status": "finished",
+        "function": "matrix_subtract",
+        "outputs": [{"id": "difference.csv", "label": "difference.csv", "size_bytes": 9}],
+    }
+    _goto(page, f"/analyze?from={TOKEN}")
+    page.wait_for_selector("#from-note")
+    _visible(page, "map")
+    assert page.locator("#tab-shift").is_hidden()
+    assert page.locator("#map-cmap").input_value() == "1"
+    assert page.locator("#map-vmin").input_value() == "-7"
+    assert page.locator("#map-vmax").input_value() == "7"
+    assert "difference.csv" in page.locator("#map-section .from-preload").inner_text()
+
+
+def test_average_continuation_prefills_the_shift_range(page, api):
+    api.poll_body = {
+        "status": "finished",
+        "function": "matrix_average",
+        "metadata": {"n_residues": 40, "n_frames": 250},
+        "outputs": [{"id": "average.csv", "label": "average.csv", "size_bytes": 9}],
+    }
+    _goto(page, f"/analyze?from={TOKEN}&type=shift")
+    page.wait_for_selector("#from-note")
+    _visible(page, "shift")
+    page.wait_for_function("document.getElementById('res2').value === '40'")
+    assert page.locator("#res1").input_value() == "1"
+    assert page.locator("#res2").input_value() == "40"
+    assert page.locator("#time1").input_value() == "2"
+    assert page.locator("#time2").input_value() == "251"
 
 
 def test_from_and_type_shift_opens_the_shift_tab(page, api):

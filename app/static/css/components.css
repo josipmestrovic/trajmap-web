@@ -34,17 +34,20 @@
 }
 
 .site-header .brand {
-    font-family: var(--font-mono);
-    font-weight: var(--font-weight-bold);
-    font-size: 1.4rem;
-    letter-spacing: 0.08em;
+    display: inline-flex;
+    align-items: center;
     text-decoration: none;
-    color: #ffffff;
+}
+
+.site-header .brand img {
+    display: block;
+    height: 2.75rem;
+    width: auto;
 }
 
 .site-header .brand:hover,
 .site-header .brand:focus-visible {
-    color: var(--brand-accent);
+    opacity: 0.92;
 }
 
 .site-header a:focus-visible,
@@ -68,19 +71,29 @@
 }
 
 .site-nav a:hover,
+.site-nav a:focus-visible,
 .site-nav a[aria-current="page"] {
-    color: var(--brand-accent);
-}
-
-.site-nav a[aria-current="page"] {
+    color: #ffffff;
     text-decoration: underline;
     text-underline-offset: 0.3em;
+}
+
+.header-divider {
+    width: 2px;
+    height: 2.25rem;
+    margin-left: -0.25rem;
+    margin-right: -0.25rem;
+    background: rgba(255, 255, 255, 0.5);
+    flex-shrink: 0;
+    align-self: center;
 }
 
 .header-logo {
     display: inline-flex;
     align-items: center;
-    margin-left: var(--space-4);
+    /* The logo file has transparent padding; pull it in so the visible mark
+       sits the same distance from the divider as Help does. */
+    margin-left: calc(var(--header-logo-height) * -52 / 159);
 }
 
 .header-logo img {
@@ -90,7 +103,7 @@
 }
 
 .site-footer {
-    margin-top: var(--space-8);
+    margin-top: auto;
     background: var(--bg-subtle);
     color: var(--text-secondary);
     font-size: var(--font-size-small);
@@ -122,8 +135,18 @@
 }
 
 .site-footer-cite,
-.site-footer-note {
+.site-footer-note,
+.site-footer-credit {
     font-size: 12px;
+}
+
+.site-footer-credit {
+    text-align: center;
+    color: #ffffff;
+    background: var(--brand-primary);
+    font-size: 12px;
+    line-height: 1.2;
+    padding: 0.3rem var(--space-4);
 }
 
 .site-footer-note {
@@ -138,6 +161,48 @@
 
 .site-footer a {
     color: var(--brand-accent-dark);
+}
+
+.site-footer a:hover,
+.site-footer a:focus-visible {
+    color: var(--brand-primary);
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+}
+
+.site-footer-credit a,
+.site-footer-credit a:hover,
+.site-footer-credit a:focus-visible {
+    color: #ffffff;
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+}
+
+.text-link {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    font-weight: var(--font-weight-semibold);
+    text-decoration: none;
+    color: var(--brand-accent-dark);
+}
+
+.text-link:hover,
+.text-link:focus-visible {
+    color: var(--brand-primary);
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+}
+
+.text-link.card-start:hover,
+.text-link.card-start:focus-visible {
+    text-decoration: none;
+}
+
+.card-start:hover .card-start-label,
+.card-start:focus-visible .card-start-label {
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
 }
 
 .site-footer cite {
@@ -157,10 +222,11 @@
     justify-content: center;
     gap: var(--space-2);
     min-height: 2.5rem;
-    padding: 0.5rem 1rem;
+    padding: 0.5rem 2rem;
     border: 1px solid transparent;
-    border-radius: var(--radius-sm);
+    border-radius: 999px;
     font: var(--font-weight-semibold) var(--font-size-body) / 1 var(--font-sans);
+    letter-spacing: 0.02em;
     text-decoration: none;
     cursor: pointer;
 }
@@ -186,14 +252,12 @@ a.button:hover {
     color: #ffffff;
 }
 
-a.btn--secondary,
-a.btn--secondary:hover {
+a.btn--secondary {
     color: var(--brand-primary);
 }
 
-a.btn--ghost,
-a.btn--ghost:hover {
-    color: var(--brand-accent-dark);
+a.btn--secondary:hover {
+    color: var(--brand-primary);
 }
 
 .btn--secondary {
@@ -203,14 +267,9 @@ a.btn--ghost:hover {
 }
 
 .btn--secondary:hover {
-    background: var(--brand-primary-soft);
-}
-
-.btn--ghost {
-    background: transparent;
-    color: var(--brand-accent-dark);
-    border-color: transparent;
-    text-decoration: underline;
+    background: rgb(39 35 96 / 0.08);
+    color: var(--brand-primary);
+    border-color: rgb(39 35 96 / 0.08);
 }
 
 .btn:disabled,
@@ -314,6 +373,24 @@ a.btn--ghost:hover {
     font: inherit;
     color: var(--text-primary);
     background: var(--bg-surface);
+}
+
+.field input[type="text"],
+.field input[type="number"],
+.field select,
+.field textarea {
+    width: 100%;
+    max-width: 100%;
+}
+
+.field select {
+    appearance: none;
+    padding-right: 2.25rem;
+    background-color: var(--bg-surface);
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.2 6 6.2 11 1.2' fill='none' stroke='%231a1d26' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 0.75rem center;
+    background-size: 0.75rem 0.5rem;
 }
 
 .table {

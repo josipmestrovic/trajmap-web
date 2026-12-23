@@ -14,10 +14,10 @@ row queued.
 
 result_view.build_result is the only public view of a job. Callers inside
 the app still receive the full row. create_child_job inserts a map or a
-shift linked to a preprocess job. The lookup of an existing child and the
-insert are one transaction. The analyze page does not reuse an earlier
-matrix; a new analysis uploads its CSVs, or a map or shift reads the
-parent matrix through from_token.
+shift linked to a preprocess, average, or difference job. The lookup of an
+existing child and the insert are one transaction. The analyze page does
+not reuse an earlier matrix; a new analysis uploads its CSVs, or a map or
+shift reads the parent CSV through from_token.
 """
 
 from __future__ import annotations

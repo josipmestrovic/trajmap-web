@@ -4,6 +4,9 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{% block title %}TrajMap{% endblock %}</title>
+    {% block robots %}
+    <meta name="robots" content="noindex, nofollow">
+    {% endblock %}
     <link rel="icon" href="{{ url_for('static', filename='img/favicon.png') }}" type="image/png" sizes="64x64">
     <link rel="icon" href="{{ url_for('static', filename='img/favicon-192.png') }}" type="image/png" sizes="192x192">
     {% block head %}{% endblock %}
@@ -15,13 +18,16 @@
     <a class="skip-link" href="#main">Skip to content</a>
     <header class="site-header">
         <div class="container site-header-inner">
-            <a class="brand" href="/">TrajMap</a>
+            <a class="brand" href="/">
+                <img src="{{ url_for('static', filename='img/trajmap-logo.png') }}" alt="TrajMap">
+            </a>
             <nav class="site-nav" aria-label="Main">
                 <a href="/"{% if request.path == '/' %} aria-current="page"{% endif %}>Home</a>
                 <a href="/analyze"{% if request.path.startswith('/analyze') %} aria-current="page"{% endif %}>Analyze</a>
                 <a href="/samples"{% if request.path.startswith('/samples') or request.path.startswith('/example/') %} aria-current="page"{% endif %}>Samples</a>
                 <a href="/help"{% if request.path.startswith('/help') %} aria-current="page"{% endif %}>Help</a>
             </nav>
+            <span class="header-divider" aria-hidden="true"></span>
             <a class="header-logo" href="https://www.midnadisc.eu/" target="_blank" rel="noopener noreferrer">
                 <img src="{{ url_for('static', filename='img/mi-dna-disc-negative-colour.webp') }}" alt="MI-DNA Disc" height="60">
             </a>
@@ -39,9 +45,9 @@
                     <a href="/analyze">Analyze</a>
                     <a href="/samples">Samples</a>
                     <a href="/help">Help</a>
-                    <a href="https://github.com/josipmestrovic/trajmap-web">GitHub</a>
-                    <a href="https://github.com/josipmestrovic/trajmap-web/blob/main/LICENSE">MIT License</a>
-                    <a href="https://doi.org/10.1093/nargab/lqad114">NAR 2024</a>
+                    <a href="https://github.com/josipmestrovic/trajmap-web" target="_blank" rel="noopener noreferrer">GitHub</a>
+                    <a href="https://github.com/josipmestrovic/trajmap-web/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">MIT License</a>
+                    <a href="https://doi.org/10.1093/nargab/lqad114" target="_blank" rel="noopener noreferrer">NAR 2024</a>
                 </nav>
             </div>
             <div class="site-footer-row">
@@ -52,6 +58,10 @@
                 <p class="site-footer-note">No login · No tracking · No third-party cookies</p>
             </div>
         </div>
+        <p class="site-footer-credit">
+            TrajMap scientific core by M. Kožić &amp; B. Bertoša · Web application by
+            <a href="https://www.e-com.hr" target="_blank" rel="noopener noreferrer">E-COM</a>
+        </p>
     </footer>
     {% endblock %}
     <script src="{{ url_for('static', filename='app.js') }}"></script>

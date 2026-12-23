@@ -70,7 +70,7 @@ def test_sample_api_lists_files_without_paths_or_a_cookie():
     response = client.get("/api/samples")
     assert response.status_code == 200
     assert response.headers.getlist("Set-Cookie") == []
-    assert "X-Robots-Tag" not in response.headers
+    assert response.headers["X-Robots-Tag"] == "noindex, nofollow"
     assert "Cache-Control" not in response.headers or response.headers.get("Cache-Control") != "no-store"
     body = response.get_json()
     ids = [item["id"] for item in body["files"]]
@@ -281,7 +281,7 @@ def test_example_pages_and_files_are_public_and_a_miss_is_404(caplog):
         response = client.get("/example/" + key)
         assert response.status_code == 200
         assert response.headers.getlist("Set-Cookie") == []
-        assert "X-Robots-Tag" not in response.headers
+        assert response.headers["X-Robots-Tag"] == "noindex, nofollow"
         if key in ("map", "shift", "average"):
             assert response.headers.get("Cache-Control") == "no-store"
             assert response.headers.get("Vary") == "Cookie"

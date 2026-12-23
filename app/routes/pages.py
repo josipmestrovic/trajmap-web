@@ -1,17 +1,19 @@
 """Server-rendered pages (Jinja). No frontend build step.
 
-/result/<token> is the public result page. It does not look up a session.
+/robots.txt allows crawling so non-home routes can be fetched and their
+noindex headers read. /result/<token> is the public result page. It does not look up a session.
 A miss and an extra path segment share one HTML 404. An expired job shows
 only the expiry sentence. The page shows a readable status label; the job
 API still returns the raw status. A finished page links each output and
-shows the map and the shift graph. A finished preprocess job also links on
-to a map and a shift, or to the child that already exists. A child links
-back to its parent.
+shows the map and the shift graph. A finished preprocess or average job
+also links on to a map and a shift, and a finished difference job links on
+to a map, or to the child that already exists. A child links back to its
+parent.
 """
 
 from __future__ import annotations
 
-from flask import Blueprint, abort, render_template, request, send_file
+from flask import Blueprint, Response, abort, render_template, request, send_file
 
 from ..limits import current_limits
 from ..result_view import build_result, edit_panel, example_edit_panel
@@ -76,6 +78,17 @@ _EXPIRED = (
     "Session expired. Your files and results are no longer available. "
     "Please upload your files again to start a new analysis."
 )
+
+
+_ROBOTS_TXT = """User-agent: *
+Allow: /
+"""
+
+
+@pages_bp.route("/robots.txt")
+def robots_txt():
+    """Crawler rules: pages other than the homepage stay crawlable so noindex is read."""
+    return Response(_ROBOTS_TXT, mimetype="text/plain")
 
 
 @pages_bp.route("/")

@@ -7,8 +7,11 @@
 body {
     font-family: var(--font-sans);
     color: var(--text-primary);
-    background: var(--bg-page);
+    background: #fdfdfd;
     margin: 0;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
     line-height: var(--line-height-base);
 }
 
@@ -20,13 +23,15 @@ body {
 }
 
 main.container {
+    flex: 1 0 auto;
     padding-top: 1.5rem;
     padding-bottom: 2rem;
 }
 
-h1, h2, h3 {
+h1, h2, h3, h4, h5, h6 {
     line-height: var(--line-height-tight);
     color: var(--text-primary);
+    font-weight: 500;
 }
 
 a {
@@ -183,6 +188,7 @@ a {
 }
 
 .choose-analysis {
+    margin-top: var(--space-6);
     margin-bottom: var(--space-4);
 }
 
@@ -219,7 +225,7 @@ a {
 .analysis-tab {
     display: flex;
     align-items: center;
-    gap: var(--space-2);
+    gap: var(--space-3);
     padding: 0.75rem;
     border: 1px solid var(--border-default);
     border-radius: var(--radius-md);
@@ -387,18 +393,21 @@ a {
 .file-like-btn {
     margin-right: var(--space-3);
     min-height: 2rem;
-    padding: 0.3rem 0.7rem;
+    padding: 0.5rem 2rem;
     border: 1px solid var(--brand-primary);
-    border-radius: var(--radius-sm);
+    border-radius: 999px;
     background: var(--bg-surface);
     color: var(--brand-primary);
     font: var(--font-weight-semibold) var(--font-size-small) / 1 var(--font-sans);
+    letter-spacing: 0.02em;
     cursor: pointer;
 }
 
 .upload-card input[type="file"]::file-selector-button:hover,
 .file-like-btn:hover {
-    background: var(--brand-primary-soft);
+    background: var(--brand-primary);
+    color: #ffffff;
+    border-color: var(--brand-primary);
 }
 
 .file-like-btn:focus-visible {
@@ -603,7 +612,7 @@ a {
 .external-link {
     display: inline-flex;
     align-items: center;
-    gap: 0.3rem;
+    gap: var(--space-2);
 }
 
 .external-link-icon {
@@ -704,20 +713,14 @@ a {
     margin-bottom: 0;
 }
 
-.card-start {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-2);
-    font-weight: var(--font-weight-semibold);
-    text-decoration: none;
-}
-
-.card-start:hover span {
+.card-start:hover span[aria-hidden="true"],
+.card-start:focus-visible span[aria-hidden="true"] {
     transform: translateX(0.15rem);
 }
 
-.card-start span {
+.card-start span[aria-hidden="true"] {
     display: inline-block;
+    text-decoration: none;
     transition: transform 0.15s ease;
 }
 
@@ -900,7 +903,7 @@ a {
     }
 
     .header-logo {
-        margin-left: 0;
+        margin-left: calc(var(--header-logo-height) * -52 / 159);
     }
 
     .hero,

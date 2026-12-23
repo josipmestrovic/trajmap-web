@@ -94,12 +94,17 @@ def workspace_bytes(job: dict) -> int:
     if isinstance(parent_id, str):
         parent = jobs.get_job(parent_id)
         if parent is not None:
+            csv_name = {
+                "preprocess": "matrix.csv",
+                "matrix_average": "average.csv",
+                "matrix_subtract": "difference.csv",
+            }.get(parent.get("function"), "matrix.csv")
             matrix = (
                 config.SESSIONS_DIR
                 / parent["session_id"]
                 / "results"
                 / parent["id"]
-                / "matrix.csv"
+                / csv_name
             )
             if matrix not in seen:
                 total += _file_size(matrix)
