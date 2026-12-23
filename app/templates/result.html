@@ -101,9 +101,46 @@
     </section>
     {% endif %}
     {% if view.function == "matrix_average" %}
-    <p>Plot the averaged CSV in Trajectory map or Shift graph if you want a picture.</p>
+    <section class="next-step" aria-labelledby="next-step-heading">
+        <h2 id="next-step-heading">Next step</h2>
+        <p>Create a trajectory map or a shift graph from the averaged CSV without uploading again.</p>
+        <div class="card-grid">
+            <article class="card">
+                <h3>Trajectory map</h3>
+                {% if view.continuations and view.continuations.matrix2map %}
+                <p><a class="btn btn--primary" href="{{ url_for('pages.result_page', token=view.continuations.matrix2map) }}">View trajectory map</a></p>
+                {% else %}
+                <p><a class="btn btn--primary" href="{{ url_for('pages.analyze') }}?from={{ token }}">Continue to trajectory map</a></p>
+                {% endif %}
+            </article>
+            <article class="card">
+                <h3>Shift graph</h3>
+                {% if view.continuations and view.continuations.shift %}
+                <p><a class="btn btn--primary" href="{{ url_for('pages.result_page', token=view.continuations.shift) }}">View shift graph</a></p>
+                {% else %}
+                <p><a class="btn btn--primary" href="{{ url_for('pages.analyze') }}?from={{ token }}&amp;type=shift">Continue to shift graph</a></p>
+                {% endif %}
+            </article>
+        </div>
+        <p><a class="text-link" href="/analyze">Start a new analysis</a></p>
+    </section>
     {% elif view.function == "matrix_subtract" %}
-    <p>Difference writes <code>difference.csv</code> only. There is no heatmap image. To plot it, open that CSV in Trajectory map and choose a seismic colormap.</p>
+    <p>Difference writes <code>difference.csv</code> only. There is no heatmap image.</p>
+    <section class="next-step" aria-labelledby="next-step-heading">
+        <h2 id="next-step-heading">Next step</h2>
+        <p>Create a trajectory map from <code>difference.csv</code> without uploading again. The seismic colormap is selected by default.</p>
+        <div class="card-grid">
+            <article class="card">
+                <h3>Trajectory map</h3>
+                {% if view.continuations and view.continuations.matrix2map %}
+                <p><a class="btn btn--primary" href="{{ url_for('pages.result_page', token=view.continuations.matrix2map) }}">View trajectory map</a></p>
+                {% else %}
+                <p><a class="btn btn--primary" href="{{ url_for('pages.analyze') }}?from={{ token }}">Continue to trajectory map</a></p>
+                {% endif %}
+            </article>
+        </div>
+        <p><a class="text-link" href="/analyze">Start a new analysis</a></p>
+    </section>
     {% endif %}
 </section>
 

@@ -1,4 +1,4 @@
-"""A map or a shift can read the matrix of a finished preprocess job.
+"""A map or a shift can read the CSV of a finished preprocess, average, or difference job.
 
 The child may sit in another session. csv_from_job is that job's id.
 A path sent beside it is not used.
@@ -491,3 +491,55 @@ def test_cleanup_keeps_the_parent_while_the_child_has_not_expired(status):
     assert matrix.is_file()
     assert jobs.get_job(parent_id) is not None
     assert jobs.get_job(child_id) is not None
+
+
+def _parent_output(function, filename):
+    from app import config, jobs
+
+    _ready()
+    job_id = jobs.create_job(PARENT_SESSION, function, {})
+    folder = config.SESSIONS_DIR / PARENT_SESSION / "results" / job_id
+    folder.mkdir(parents=True)
+    (folder / filename).write_text(MATRIX, encoding="utf-8")
+    jobs.mark_finished(job_id, [filename], {})
+    return job_id
+
+
+def test_average_and_difference_parents_can_start_a_map():
+    from app import jobs
+
+    average_id = _parent_output("matrix_average", "average.csv")
+    difference_id = _parent_output("matrix_subtract", "difference.csv")
+    client, _caller_id = _caller()
+    mapped = client.post("/api/jobs", json={
+        "function": "matrix2map",
+        "from_token": jobs.get_job(average_id)["token"],
+        "params": {"title": "Average map"},
+    })
+    shifted = client.post("/api/jobs", json={
+        "function": "shift",
+        "from_token": jobs.get_job(average_id)["token"],
+        "params": {
+            "res1": 1, "res2": 1, "time1": 2, "time2": 3,
+            "title": "Shift", "label": "region", "roll_avg": 0, "color": "black",
+        },
+    })
+    diff_map = client.post("/api/jobs", json={
+        "function": "matrix2map",
+        "from_token": jobs.get_job(difference_id)["token"],
+        "params": {"title": "Difference map", "cmap": 1},
+    })
+    diff_shift = client.post("/api/jobs", json={
+        "function": "shift",
+        "from_token": jobs.get_job(difference_id)["token"],
+        "params": {
+            "res1": 1, "res2": 1, "time1": 2, "time2": 3,
+            "title": "Shift", "label": "region", "roll_avg": 0, "color": "black",
+        },
+    })
+    assert mapped.status_code == 200
+    assert shifted.status_code == 200
+    assert diff_map.status_code == 200
+    assert jobs.get_job(mapped.get_json()["job_id"])["params"]["csv_from_job"] == average_id
+    assert jobs.get_job(diff_map.get_json()["job_id"])["params"]["csv_from_job"] == difference_id
+    assert diff_shift.status_code == 400

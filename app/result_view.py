@@ -54,6 +54,10 @@ def _source_label(job: dict) -> str:
         parent = jobs.get_job(parent_id)
         if parent is not None and parent.get("function") == "preprocess":
             return jobs._job_source(parent)
+        if parent is not None and parent.get("function") == "matrix_average":
+            return "average.csv"
+        if parent is not None and parent.get("function") == "matrix_subtract":
+            return "difference.csv"
     # csv_path is the matrix for a shift job. shift_csv_path is the input a
     # stored shift2graph row kept. The first name that is set is shown.
     for key in ("csv_path", "shift_csv_path", "trajectory_path", "topology_path"):
@@ -663,8 +667,8 @@ def _parent_token(job: dict) -> str:
 
 
 def _continuations(job: dict) -> dict[str, str]:
-    """Live children of a preprocess job, one token per function."""
-    if job.get("function") != "preprocess":
+    """Live children of a preprocess, average, or difference job, one token per function."""
+    if job.get("function") not in ("preprocess", "matrix_average", "matrix_subtract"):
         return {}
     found = {}
     for child in jobs.children_of(job["id"]):

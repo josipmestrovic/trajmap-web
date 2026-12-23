@@ -7,7 +7,7 @@ same JSON 404 for anything else, including a 32-hex id. That response sets
 no cookie and sends the privacy headers.
 
 POST /api/jobs accepts from_token for matrix2map and shift. The child reads
-the parent's matrix and expires with the parent. A miss on that parent is
+the parent's CSV and expires with the parent. A miss on that parent is
 the same 404 as an unknown job. A second live child of the same function
 is 409 after those checks and before storage, the queue, and the rate,
 so a duplicate records no rate event. A lost race can record one and
@@ -284,14 +284,19 @@ def _has_output(job: dict, name: str) -> bool:
     return isinstance(names, list) and name in names
 
 
+_PARENT_CSV = {
+    "preprocess": "matrix.csv",
+    "matrix_average": "average.csv",
+    "matrix_subtract": "difference.csv",
+}
+
+
 def _usable_parent(parent: dict | None) -> bool:
-    """A finished preprocess job that still has matrix.csv listed."""
-    return (
-        parent is not None
-        and jobs.effective_status(parent) == jobs.STATUS_FINISHED
-        and parent.get("function") == "preprocess"
-        and _has_output(parent, "matrix.csv")
-    )
+    """A finished preprocess, average, or difference job that still lists its CSV."""
+    if parent is None or jobs.effective_status(parent) != jobs.STATUS_FINISHED:
+        return False
+    name = _PARENT_CSV.get(parent.get("function"))
+    return bool(name) and _has_output(parent, name)
 
 
 @api_bp.route("/jobs", methods=["POST"])
@@ -343,6 +348,8 @@ def create_job():
     parent = jobs.get_job_by_token(payload.get("from_token"))
     if not _usable_parent(parent):
         return _job_not_found()
+    if parent.get("function") == "matrix_subtract" and function != "matrix2map":
+        return jsonify({"error": "A difference result can continue only to a trajectory map."}), 400
     errors = validate_params(
         function,
         params,

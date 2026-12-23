@@ -1,6 +1,7 @@
 """Dispatcher: turns {function, params} from the web into function calls and
 resolves every path inside the session directory. A map or a shift may
-instead read matrix.csv from a finished preprocess job named by csv_from_job.
+instead read the parent CSV from a finished preprocess, average, or difference
+job named by csv_from_job.
 That file is taken from the parent row, not from the caller's session.
 Preprocessing calls Matej Kožić's traj2pdb2csv, and the trajectory map calls
 his matrix2map. Average and difference go through the adapter into
@@ -151,20 +152,29 @@ def _output_names(job: dict) -> list:
     return names
 
 
-def _parent_matrix_path(parent_id: str) -> str:
-    """matrix.csv of a finished preprocess job, or an error. Never a client path.
+_PARENT_CSV = {
+    "preprocess": "matrix.csv",
+    "matrix_average": "average.csv",
+    "matrix_subtract": "difference.csv",
+}
 
-    The stored status is what counts. A running child is not expired, and this
-    parent may already be past its expiry while that child is still reading.
+
+def _parent_matrix_path(parent_id: str) -> str:
+    """CSV of a finished preprocess, average, or difference job, or an error.
+
+    Never a client path. The stored status is what counts. A running child is
+    not expired, and this parent may already be past its expiry while that
+    child is still reading.
     """
     if not sessions.is_hex_id(parent_id):
         raise TrajMapError(_SOURCE_MATRIX)
     parent = jobs.get_job(parent_id)
+    name = _PARENT_CSV.get(parent.get("function") if parent else None)
     if (
         parent is None
-        or parent.get("function") != "preprocess"
+        or not name
         or parent.get("status") != jobs.STATUS_FINISHED
-        or "matrix.csv" not in _output_names(parent)
+        or name not in _output_names(parent)
     ):
         raise TrajMapError(_SOURCE_MATRIX)
     session_id = parent.get("session_id") or ""
@@ -173,7 +183,7 @@ def _parent_matrix_path(parent_id: str) -> str:
     try:
         results = (config.SESSIONS_DIR / session_id / "results").resolve()
         folder = (results / parent_id).resolve()
-        candidate = (folder / "matrix.csv").resolve()
+        candidate = (folder / name).resolve()
     except (OSError, RuntimeError, ValueError) as exc:
         raise TrajMapError(_SOURCE_MATRIX) from exc
     if results not in folder.parents or folder not in candidate.parents:
@@ -279,7 +289,7 @@ def _adjusted_shift(params: dict, session_id: str) -> pd.DataFrame:
     The form uses the core's numbers: residue 1 is row 0, frame 2 is column 0.
     The extra 2 is the empty reference frame. Callers write shift.csv from this
     series and draw the graph from it, without reading that file back.
-    csv_from_job names a finished preprocess job and is not a path.
+    csv_from_job names a finished preprocess, average, or difference job and is not a path.
     """
     return _shift_series(_analysis_csv(params, session_id), params)
 

@@ -224,6 +224,20 @@ def test_from_mode_hides_other_analyses_and_prefills_the_shift(page, api):
     assert page.locator("#time2").input_value() == "51"
 
 
+def test_difference_continuation_opens_the_map_with_seismic(page, api):
+    api.poll_body = {
+        "status": "finished",
+        "function": "matrix_subtract",
+        "outputs": [{"id": "difference.csv", "label": "difference.csv", "size_bytes": 9}],
+    }
+    _goto(page, f"/analyze?from={TOKEN}")
+    page.wait_for_selector("#from-note")
+    _visible(page, "map")
+    assert page.locator("#tab-shift").is_hidden()
+    assert page.locator("#map-cmap").input_value() == "1"
+    assert "difference.csv" in page.locator("#map-section .from-preload").inner_text()
+
+
 def test_from_and_type_shift_opens_the_shift_tab(page, api):
     api.poll_body = {
         "status": "finished",

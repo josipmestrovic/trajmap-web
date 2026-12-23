@@ -627,3 +627,31 @@ def test_a_queued_result_page_polls_the_token_status():
     assert "2000" in script
     finished = client.get("/result/" + jobs.get_job(finished_id)["token"]).get_data(as_text=True)
     assert '"/api/jobs/"' not in finished
+
+
+def test_average_and_difference_results_offer_next_step_links():
+    from app import create_app, jobs
+
+    _ready()
+    app = create_app()
+    session_id = "ab" * 16
+    average_id = jobs.create_job(session_id, "matrix_average", {})
+    jobs.mark_finished(average_id, ["average.csv"], {})
+    difference_id = jobs.create_job(session_id, "matrix_subtract", {})
+    jobs.mark_finished(difference_id, ["difference.csv"], {})
+    client = app.test_client()
+    average_token = jobs.get_job(average_id)["token"]
+    difference_token = jobs.get_job(difference_id)["token"]
+    average_page = client.get("/result/" + average_token).get_data(as_text=True)
+    difference_page = client.get("/result/" + difference_token).get_data(as_text=True)
+    assert "Next step" in average_page
+    assert f'href="/analyze?from={average_token}"' in average_page
+    assert f'href="/analyze?from={average_token}&amp;type=shift"' in average_page
+    assert "Continue to trajectory map" in average_page
+    assert "Continue to shift graph" in average_page
+    assert "Plot the averaged CSV" not in average_page
+    assert "Next step" in difference_page
+    assert f'href="/analyze?from={difference_token}"' in difference_page
+    assert "Continue to trajectory map" in difference_page
+    assert "Continue to shift graph" not in difference_page
+    assert "seismic" in difference_page

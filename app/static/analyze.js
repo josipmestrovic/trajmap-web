@@ -1,5 +1,5 @@
 // /analyze page: choosing a file uploads it. Run waits for that upload.
-// Open /analyze?from=<token> to use a finished preprocessing result.
+// Open /analyze?from=<token> to use a finished preprocess, average, or difference result.
 // After the server accepts a job, every analysis says Redirecting to result page
 // and then opens /result/<token>.
 // /analyze?from=<token> shows only the map and the shift graph, keeps Step 2
@@ -813,6 +813,15 @@ async function applyFromMode() {
         const filename = parentCsvName(data);
         showFromPreload("map-section", filename);
         showFromPreload("shift-section", filename);
+        if (data.function === "matrix_subtract") {
+            const shiftTab = document.getElementById("tab-shift");
+            if (shiftTab) shiftTab.hidden = true;
+            document.getElementById("map-cmap").value = "1";
+            showAnalysis("map");
+            note.textContent = "The matrix comes from the finished difference result.";
+        } else if (data.function === "matrix_average") {
+            note.textContent = "The matrix comes from the finished average result.";
+        }
         const meta = data.metadata || {};
         if (!Number.isInteger(meta.n_residues) || !Number.isInteger(meta.n_frames)) return;
         document.getElementById("res1").value = "1";
