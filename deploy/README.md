@@ -2,7 +2,7 @@
 
 This is for one Linux machine (Ubuntu or Debian), plain HTTP, no nginx and no HTTPS yet. The laptop instructions stay in the project README.
 
-There is no login. Anyone who can open the port can upload a file and start a job. Allow that port only from Josip's address and the client's address.
+There is no login. Anyone who can open the port can upload a file and start a job. The app listens publicly on port 8000. If a host firewall is on, allow 8000/tcp. Any network firewall in front of the server is outside this guide. nginx with HTTPS on ports 80 and 443 is a later step.
 
 ## 1. Check Python
 
@@ -26,22 +26,24 @@ On Ubuntu 24.04:
 
 ```bash
 sudo apt update
-sudo apt install -y python3 python3-venv python3-dev build-essential
+sudo apt install -y python3 python3-venv python3-dev build-essential git
 ```
 
-On Ubuntu 22.04, Python 3.12 is already installed from section 1. Install the build tools:
+On Ubuntu 22.04, Python 3.12 is already installed from section 1. Install the build tools and git:
 
 ```bash
-sudo apt install -y build-essential
+sudo apt install -y build-essential git
 ```
 
 If `pip install` later fails while building mdtraj, read the error and install the library it names (often an HDF5 package). Stop and read the error. Do not ignore it.
 
 ## 3. The account and the checkout
 
-These steps use the account `trajmap-web` and the directory `/home/trajmap-web/trajmap-web`. If you change them, use the same paths in both systemd units.
+These steps use the account `trajmap-web` and the directory `/home/trajmap-web/trajmap-web`. If you change them, use the same paths in the three systemd units.
 
-You are the admin user. Create the account first. `chown` and `sudo -u` fail if it does not exist yet.
+If the `trajmap-web` account already exists (it may even have sudo), skip the adduser, mkdir, and chown steps and run the steps as that account.
+
+If the account does not exist yet, you are the admin user. Create the account first. `chown` and `sudo -u` fail if it does not exist yet.
 
 ```bash
 sudo adduser --disabled-password --gecos "" trajmap-web
@@ -54,14 +56,17 @@ You are now `trajmap-web`. Stay in this shell through the end of section 4.
 
 ```bash
 cd /home/trajmap-web
-git clone https://github.com/josipmestrovic/trajmap-web.git
+git clone --branch v0.1.0 https://github.com/josipmestrovic/trajmap-web.git
 cd trajmap-web
+git describe --tags
 python3 -m venv .venv
 . .venv/bin/activate
 pip install -r requirements.txt
 python scripts/build_samples.py zip
 python scripts/build_samples.py examples
 ```
+
+`git describe --tags` should print `v0.1.0`.
 
 The examples command writes the published example pages. A visitor can redraw the map, shift, and average examples. Those previews live in `data/sample-previews/` and are deleted after `TRAJMAP_SAMPLE_PREVIEW_TTL_HOURS`. The job worker's cleanup does that. The published files under `data/samples/` stay.
 
@@ -86,7 +91,7 @@ mkdir -p /home/trajmap-web/trajmap-web/data/tmp
 exit
 ```
 
-`exit` returns you to the admin user. The next section needs `sudo`, which this account does not have.
+`exit` returns you to the admin user. If this account has no sudo, switch back to the admin user for the next section.
 
 A large upload is written to `TMPDIR` and then copied into `data/sessions/.../uploads`. The disk needs about twice the size of the largest file at the same time, and an upload is refused when free space cannot cover that plus `TRAJMAP_MIN_FREE_DISK_GIB`. The check uses the disk that holds `data/`. Keep `TMPDIR` on that same disk. `data/` is created by the app and is not in git. Keep it on a local disk, not a network share. The SQLite database is `data/trajmap.db`.
 
@@ -119,15 +124,15 @@ The page is `http://<this-machine>:8000` when you keep the bind address in `guni
 
 Press Ctrl+C to leave the log. The services keep running.
 
-On the firewall, allow port 8000 once for each address that may open the page. Replace `<ip>` with Josip's address, run it, then run it again with the client's address. Do not leave the port open to the whole internet for this test.
+If a host firewall is on, allow 8000/tcp:
 
 ```bash
-sudo ufw allow from <ip> to any port 8000
+sudo ufw allow 8000/tcp
 ```
 
 ## 7. Update to a new release
 
-The server runs a tag, not whatever `main` happens to be. The first planned tag is `v0.1.0`.
+The server runs a tag, not whatever `main` happens to be. The current release tag is `v0.1.0`.
 
 You are the admin user. Stop the services first:
 
@@ -141,7 +146,7 @@ Back up the database before the update. The backup runs as `trajmap-web`, from t
 sudo -u trajmap-web -H bash -c 'cd /home/trajmap-web/trajmap-web && test -f data/trajmap.db && . .venv/bin/activate && python -c "import sqlite3; s=sqlite3.connect('"'"'data/trajmap.db'"'"'); d=sqlite3.connect('"'"'data/trajmap.db.bak'"'"'); s.backup(d); d.close(); s.close()"'
 ```
 
-To restore, stop both services again, copy the backup over the database, and delete the WAL files if they are there:
+To restore, stop the three services again, copy the backup over the database, and delete the WAL files if they are there:
 
 ```bash
 sudo systemctl stop trajmap-web.service trajmap-worker.service trajmap-render-worker.service
@@ -186,7 +191,7 @@ Steps 3 to 6 interrupt running jobs, so run them before real users arrive or ann
 sudo systemctl status trajmap-web trajmap-worker trajmap-render-worker
 ```
 
-Both units show `Active: active (running)`.
+The three units show `Active: active (running)`.
 
 ```bash
 curl -I http://localhost:8000/
@@ -194,7 +199,7 @@ curl -I http://localhost:8000/
 
 The first line is `HTTP/1.1 200 OK`.
 
-From an address you allowed through the firewall, open `http://<this-machine>:8000/` in a browser. Open the trajectory map sample link. The analyze form shows the sample file name and does not start a job. Press `Generate map`. The browser then opens `/result/<token>`. You should see the `Finished` badge, `Sample data`, a map picture, and a link `map.png`. If you open the page a moment earlier, the badge is `Running` and the page shows a running clock. It reloads by itself when the status changes and then shows `Finished`.
+Open `http://<this-machine>:8000/` in a browser. Open the trajectory map sample link. The analyze form shows the sample file name and does not start a job. Press `Generate map`. The browser then opens `/result/<token>`. You should see the `Finished` badge, `Sample data`, a map picture, and a link `map.png`. If you open the page a moment earlier, the badge is `Running` and the page shows a running clock. It reloads by itself when the status changes and then shows `Finished`.
 
 ### 2. Normal job
 
@@ -291,7 +296,7 @@ The result page for that job, if you have it open, reloads once. The badge is `I
 
 ### 6. Reboot
 
-Optional. Do this only when nobody is using the server.
+Optional. Do this only when nobody is using the server. On a shared server a reboot needs the server admin's agreement.
 
 ```bash
 sudo reboot
